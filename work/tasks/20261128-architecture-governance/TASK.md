@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-11-28
 updated: 2026-11-29
 branch: codex/architecture-governance-20261128
-pr: -
+pr: 255
 owner: claude
 ---
 # VoiceOS 架构治理
@@ -18,7 +18,7 @@ owner: claude
 
 ## 决策
 
-以日常版源码 `964c164` 起步，在独立 worktree 开发。PR #254 已合并，A01 至 A15 已随 `d540257` 进入 main。A16 起的提交在治理分支独立交付。
+以日常版源码 `964c164` 起步，在独立 worktree 开发。PR #254 已合并，A01 至 A15 已随 `d540257` 进入 main。A16–A54 已进入 main。A55–A59 随 PR #255 审查。
 
 ## 当前状态
 
@@ -30,7 +30,7 @@ A54 已进入 main。后续核查发现材料展示数据仍有两套写入实�
 
 ## 下一步
 
-准备用户已要求的本轮集成。后续继续检查工作区派生索引的失效边界。
+本批在 PR #255 审查。工作区派生索引的失效边界留作后续治理。
 
 ## 验证
 

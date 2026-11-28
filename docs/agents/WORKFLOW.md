@@ -17,7 +17,7 @@
 
 - 项目级。`work/TODO.md` 列尚未开始的工作和优先级。`work/STATUS.md` 是唯一的当前状态，记录基线、进行中、阻塞、风险和下一步。`work/PROGRESS.md` 是唯一的已合并历史，只追加。
 - 任务级。`work/tasks/<YYYYMMDD>-<slug>/TASK.md` 记录目标、范围、决策、当前状态和交接；`CHECKPOINTS.md` 记录这个任务的检查点。
-- 交付级。PR 保存 diff、审查和 CI 结果；稳定文档保存长期事实。
+- 交付级。PR 保存 diff、审查和验证结果；稳定文档保存长期事实。
 
 一个事实只出现一次。待办只在 TODO，当前状态只在 STATUS，已完成只在 PROGRESS，任务细节只在任务目录。
 
@@ -29,7 +29,7 @@
 2. **开始。** 从最新 `main` 或明确的父 PR 分支切 `codex/<slug>-<YYYYMMDD>`。任务卡填 `branch` 和父分支；状态改为 `in_progress`，追加第一条检查点。主会话刷新 `work/STATUS.md` 的基线、进行中和下一步。
 3. **推进。** 每完成一个可验证单元就提交代码和任务记录，并追加检查点。任务卡的 `## 当前状态` 和 `## 下一步` 随时保持可交接。主会话在检查点、阻塞或交接时更新 `STATUS.md`。
 4. **审查。** 开 PR 后状态改为 `in_review`，在任务卡填 `pr`。PR 描述链接任务目录，按 [PR 模板](../../.github/pull_request_template.md) 写。
-5. **合并。** 任务 PR 以 `in_review` 状态合并，不在任务 PR 里写 `done`，也不声称已进入 `main`。合并后，主会话开一个只改 `work/` 的关闭 PR。关闭 PR 把任务状态改为 `done`，在 `work/PROGRESS.md` 追加一条记录，刷新 `work/STATUS.md` 的基线和进行中。非 Swift 改动用 CI 快速路径，关闭 PR 成本很低。
+5. **合并。** 任务 PR 以 `in_review` 状态合并，不在任务 PR 里写 `done`，也不声称已进入 `main`。合并后，主会话开一个只改 `work/` 的关闭 PR。关闭 PR 把任务状态改为 `done`，在 `work/PROGRESS.md` 追加一条记录，刷新 `work/STATUS.md` 的基线和进行中。纯文档改动核对内容、链接与差异。
 6. **放弃。** 状态改为 `abandoned`，写清原因，更新 `STATUS.md`。已有 PR 时把记录随 PR 合并；没有 PR 时把任务卡提交在分支上，并在下一个任务的 `## 链接` 里引用。放弃的任务没有合并改动，不写入 `PROGRESS.md`。
 
 ## 状态
@@ -97,7 +97,7 @@ rg -n '^status: (planning|in_progress|blocked|in_review)$' work/tasks/*/TASK.md 
 ## 与其他记录的关系
 
 - `work/` 保存跨会话的项目状态、任务状态和交接，是 agent 的工作记忆。
-- PR 保存交付内容、审查和 CI 结果。
+- PR 保存交付内容、审查和验证结果。
 - 稳定文档保存长期事实。README 写当前行为和运行方式，ADR 写技术决策，`docs/product/` 写产品定义。
 - 同一个事实只放在权威文档里。任务记录链接过去，不复制。
 

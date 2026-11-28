@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-11-28
 updated: 2026-11-28
 branch: codex/note-highlight-palette-20261128
-pr: -
+pr: 255
 owner: codex
 ---
 # 笔记标记配色
@@ -22,7 +22,7 @@ owner: codex
 
 ## 下一步
 
-按发布安排集成并更新日常版。
+配色随 PR #255 进入审查。
 
 ## 改动
 
