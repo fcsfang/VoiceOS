@@ -159,3 +159,4 @@
 - A51 日键格式归一：九处 `yyyy-MM-dd` 构造归一到缓存的 `TimestampFormatting.dayString/dayDate`，合并 `47b9154`；593 项 Swift 测试通过。
 - A52 删除 17 个零引用函数（115 行），合并 `1125c2a`；593 项 Swift 测试通过。
 - A53 删除四个冗余不变量包装（25 行），合并 `f9e93a9`；593 项 Swift 测试通过。
+- PR #255（A55–A59 与笔记配色、文档校准）合并 `f4a5c31`；593 项 Swift、20 项 Python 测试通过。

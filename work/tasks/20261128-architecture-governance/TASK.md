@@ -1,9 +1,9 @@
 ---
-status: in_review
+status: in_progress
 started: 2026-11-28
 updated: 2026-11-29
 branch: codex/architecture-governance-20261128
-pr: 255
+pr: 255 (merged f4a5c31)
 owner: claude
 ---
 # VoiceOS 架构治理
@@ -21,6 +21,8 @@ owner: claude
 以日常版源码 `964c164` 起步，在独立 worktree 开发。PR #254 已合并，A01 至 A15 已随 `d540257` 进入 main。A16–A54 已进入 main。A55–A59 随 PR #255 审查。
 
 ## 当前状态
+
+2026-11-29 PR #255 合并入 main（`f4a5c31`），A55–A59 发布。下一项：工作区派生索引的失效边界。
 
 A54 已进入 main。后续核查发现材料展示数据仍有两套写入实现。A55 在本分支完成归一。A56 合并材料、行动与每周回顾的等价日期展示。A57 归一排期锚点与提醒期限的带时区标签。A58 排期与提醒关联共用定向投影。A59 工作区通过批次复用排期预览读到的资料。UI 间距与图标令牌化仍待设计决策。
 
