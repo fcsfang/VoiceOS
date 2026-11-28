@@ -44,6 +44,11 @@ RULES = (
         "Day-key formatting belongs in",
     ),
     (
+        (Path("Sources/VoiceOSCore/TimestampFormatting.swift"),),
+        re.compile(r'\.dateFormat\s*=\s*"yyyy-MM-dd HH:mm:ss"'),
+        "Zoned time display formatting belongs in",
+    ),
+    (
         (Path("Sources/VoiceOSCore/Digest.swift"),),
         re.compile(r'"%02x"'),
         "Hex-encoded SHA-256 belongs in",

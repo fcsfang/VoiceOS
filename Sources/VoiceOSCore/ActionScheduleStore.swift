@@ -18,11 +18,8 @@ public struct ActionScheduleIntent: Identifiable, Sendable {
     public let validity: String
     public let eligibleForPlanning: Bool
     public var anchorSummary: String {
-        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "zh_CN")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(identifier: anchorTimeZone)
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: anchorEventTime) + " · " + anchorTimeZone
+        TimestampFormatting.zonedSummary(anchorEventTime, timeZone: TimeZone(identifier: anchorTimeZone),
+                                         zoneLabel: anchorTimeZone)
     }
 }
 extension VoiceOSStore {

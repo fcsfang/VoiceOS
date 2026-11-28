@@ -22,6 +22,14 @@ public enum TimestampFormatting {
         formatter.timeZone = timeZone
         return formatter.string(from: date)
     }
+    static func zonedSummary(_ date: Date, timeZone: TimeZone?, zoneLabel: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter.string(from: date) + " · " + zoneLabel
+    }
     public static let dayKey: DateFormatter = dayFormatter(timeZone: .current, calendar: Calendar(identifier: .gregorian))
     private static let dayFormatters = NSCache<NSString, DateFormatter>()
     /// Day-key strings ("yyyy-MM-dd") for a given zone and calendar. One
