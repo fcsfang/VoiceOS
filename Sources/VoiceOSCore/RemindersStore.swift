@@ -117,8 +117,27 @@ extension VoiceOSStore {
         return lines.joined(separator: "\n\n")
     }
     public func reminderLinks() throws -> [ReminderLink] {
-        try db.query("SELECT l.*,o.id AS observation_id,o.marker_valid,o.title AS remote_title,o.completed AS remote_completed,o.created_at AS observed_at FROM reminder_links l LEFT JOIN reminder_observations o ON o.id=(SELECT id FROM reminder_observations WHERE link_id=l.id ORDER BY sequence DESC LIMIT 1) ORDER BY l.created_at,l.id").map {
-            ReminderLink(id: $0["id"]!, actionID: $0["action_id"]!, calendarID: $0["calendar_id"]!, state: $0["state"]!, externalID: $0["external_id"], remoteTitle: $0["remote_title"], remoteCompleted: $0["remote_completed"].map { $0 == "1" }, lastObservedAt: $0["observed_at"], lastCheckedAt: $0["last_checked_at"], lastObservationID: $0["observation_id"], remoteMarkerValid: $0["marker_valid"].map { $0 == "1" }, remoteDueDate: try storedReminderDue(observationID: $0["observation_id"]))
+        try readReminderLinks()
+    }
+
+    func reminderLink(actionID: String) throws -> ReminderLink? {
+        try readReminderLinks(scope: "WHERE l.action_id=?", arguments: [actionID]).first
+    }
+
+    func reminderLink(id: String) throws -> ReminderLink? {
+        try readReminderLinks(scope: "WHERE l.id=?", arguments: [id]).first
+    }
+
+    private func readReminderLinks(scope: String = "", arguments: [String] = []) throws -> [ReminderLink] {
+        try db.query("""
+            SELECT l.*,o.id AS observation_id,o.marker_valid,o.title AS remote_title,o.completed AS remote_completed,
+                   o.created_at AS observed_at,t.due_json AS observed_due_json
+            FROM reminder_links l
+            LEFT JOIN reminder_observations o ON o.id=(SELECT id FROM reminder_observations WHERE link_id=l.id ORDER BY sequence DESC LIMIT 1)
+            LEFT JOIN reminder_time_observations t ON t.id=o.id
+            \(scope) ORDER BY l.created_at,l.id
+            """, arguments).map {
+            ReminderLink(id: $0["id"]!, actionID: $0["action_id"]!, calendarID: $0["calendar_id"]!, state: $0["state"]!, externalID: $0["external_id"], remoteTitle: $0["remote_title"], remoteCompleted: $0["remote_completed"].map { $0 == "1" }, lastObservedAt: $0["observed_at"], lastCheckedAt: $0["last_checked_at"], lastObservationID: $0["observation_id"], remoteMarkerValid: $0["marker_valid"].map { $0 == "1" }, remoteDueDate: try Self.decodeReminderDue($0["observed_due_json"]))
         }
     }
     /// Links whose last readback could not confirm a single Apple reminder, plus
@@ -395,7 +414,12 @@ extension VoiceOSStore {
     }
     func storedReminderDue(observationID: String?) throws -> ReminderDueDate? {
         guard let observationID, let row = try db.query("SELECT due_json FROM reminder_time_observations WHERE id=?", [observationID]).first else { return nil }
-        let due = try JSONDecoder().decode(ReminderDueDate.self, from: Data(row["due_json"]!.utf8))
+        return try Self.decodeReminderDue(row["due_json"])
+    }
+
+    private static func decodeReminderDue(_ json: String?) throws -> ReminderDueDate? {
+        guard let json else { return nil }
+        let due = try JSONDecoder().decode(ReminderDueDate.self, from: Data(json.utf8))
         try due.validate()
         return due
     }

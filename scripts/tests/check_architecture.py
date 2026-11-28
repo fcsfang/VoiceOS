@@ -84,6 +84,11 @@ RULES = (
         "Use a material ID lookup from",
     ),
     (
+        (),
+        re.compile(r"\b(?:actionScheduleIntents|reminderLinks)\(\)\s*\.first\s*(?:\(where:\s*)?\{\s*\$0\.(?:actionID|id)\s*=="),
+        "Use a schedule or reminder ID lookup from",
+    ),
+    (
         (Path("Sources/VoiceOSCore/TranscriptRevision.swift"),),
         re.compile(
             r"\b(?:INSERT\s+INTO\s+(?:transcripts|transcript_versions)\b|"

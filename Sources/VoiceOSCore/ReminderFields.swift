@@ -268,7 +268,7 @@ extension VoiceOSStore {
     }
     public func updateReminderFields(actionID: String, expectedVersion: Int, expected: ReminderSnapshot, desired: ReminderFields,
                                      expectedAccessVersion: Int, using port: any RemindersFieldsPort) async throws {
-        guard let access = try reminderAccess(), let link = try reminderLinks().first(where: { $0.actionID == actionID }),
+        guard let access = try reminderAccess(), let link = try reminderLink(actionID: actionID),
               link.calendarID == access.calendarID, link.state == "linked", link.externalID == expected.id,
               expected.marker == "voiceos-action:" + link.id, expected.fields != nil,
               !activeReminderLinks.contains(link.id) else { throw VoiceOSError("请先核对提醒事项设置") }
