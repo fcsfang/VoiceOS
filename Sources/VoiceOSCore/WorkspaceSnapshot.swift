@@ -126,15 +126,14 @@ extension VoiceOSStore {
             let freezesBefore = frozenContextCount
             result.correctionImpacts = try StartupTrace.measure("snapshot.correctionImpacts") { try correctionActionImpacts() }
             result.outcomeFollowups = try StartupTrace.measure("snapshot.outcomeFollowups") { try pendingOutcomeFollowups() }
-            result.scheduleIntents = try StartupTrace.measure("snapshot.scheduleIntents") { try actionScheduleIntents() }
+            if !wantsCore { result.reminderAccess = try reminderAccess() }
+            let schedule = try StartupTrace.measure("snapshot.scheduleIntents") {
+                try workspaceSchedulePreviews(access: result.reminderAccess, links: wantsCore ? result.reminderLinks : nil)
+            }
+            result.scheduleIntents = schedule.intents
+            result.schedulePreviews = schedule.previews
             result.scheduleOperations = try StartupTrace.measure("snapshot.scheduleOperations") { try reminderScheduleOperations() }
             result.scheduleGrants = try StartupTrace.measure("snapshot.scheduleGrants") { try reminderScheduleGrants() }
-            if !wantsCore { result.reminderAccess = try reminderAccess() }
-            if let access = result.reminderAccess, access.enabled {
-                for intent in result.scheduleIntents {
-                    result.schedulePreviews[intent.id] = try? previewReminderSchedule(intentID: intent.id, expectedAccessVersion: access.version)
-                }
-            }
             result.briefing = try StartupTrace.measure("snapshot.briefing") { try workspaceBriefing() }
             result.recordingFollowups = try StartupTrace.measure("snapshot.recordingFollowups") { try recordingFollowups() }
             result.contextValidityChanged = frozenContextCount != freezesBefore

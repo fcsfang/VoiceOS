@@ -94,6 +94,10 @@ extension VoiceOSStore {
     }
 
     public func actionScheduleIntents(includeHistory: Bool = false) throws -> [ActionScheduleIntent] {
+        try actionScheduleEntries(includeHistory: includeHistory).map(\.intent)
+    }
+
+    private func actionScheduleEntries(includeHistory: Bool = false) throws -> [(intent: ActionScheduleIntent, action: ActionRecord?)] {
         try refreshScheduleValidity()
         let rows = try actionScheduleRows(includeHistory: includeHistory)
         guard !rows.isEmpty else { return [] }
@@ -101,7 +105,8 @@ extension VoiceOSStore {
         let records = try withoutContextValidation { try actions(ids: actionIDs, includeHistory: true) }
         let actionsByID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
         return try rows.map { row in
-            try Self.projectScheduleIntent(row, action: actionsByID[row["action_id"]!])
+            let action = actionsByID[row["action_id"]!]
+            return (try Self.projectScheduleIntent(row, action: action), action)
         }
     }
 
@@ -143,9 +148,53 @@ extension VoiceOSStore {
     public func previewReminderSchedule(intentID: String, expectedAccessVersion: Int) throws -> ReminderScheduleDecision {
         guard let selected = try currentActionSchedule(id: intentID),
               let link = try reminderLink(actionID: selected.intent.actionID) else { throw VoiceOSError("没有当前排期或提醒事项关联") }
-        let intent = selected.intent
         try checkReminderAccess(calendarID: link.calendarID, expectedVersion: expectedAccessVersion)
         let sourcesAllowed = try selected.action.flatMap { try eligibleReminderClaim(for: $0) } != nil
+        return try scheduleDecision(intent: selected.intent, link: link, sourcesAllowed: sourcesAllowed)
+    }
+
+    /// A display-only preview batch. The connector's authorization still uses
+    /// the single-intent entry point and reloads facts after its suspension points.
+    func workspaceSchedulePreviews(access: ReminderAccess?, links: [ReminderLink]?) throws
+        -> (intents: [ActionScheduleIntent], previews: [String: ReminderScheduleDecision]) {
+        let entries = try actionScheduleEntries()
+        let intents = entries.map(\.intent)
+        guard !entries.isEmpty, let access, access.enabled else { return (intents, [:]) }
+
+        let actionIDs = Set(intents.map(\.actionID))
+        let cachedLinks = links ?? (try? reminderLinks(actionIDs: actionIDs))
+        let linksByAction = cachedLinks.map { Dictionary(uniqueKeysWithValues: $0.map { ($0.actionID, $0) }) }
+        let generation = db.writeGeneration
+        var ledgerMemo: (generation: Int64, values: [String: ActionReviewLedger])?
+        func reviewLedgers() throws -> [String: ActionReviewLedger] {
+            if let ledgerMemo, ledgerMemo.generation == db.writeGeneration { return ledgerMemo.values }
+            let values = try actionReviewLedgers()
+            ledgerMemo = (db.writeGeneration, values)
+            return values
+        }
+
+        var decisions: [String: ReminderScheduleDecision] = [:]
+        for entry in entries {
+            let actionID = entry.intent.actionID
+            let link = linksByAction == nil ? try? reminderLink(actionID: actionID) : linksByAction?[actionID]
+            guard let link, link.calendarID == access.calendarID else { continue }
+            // Preflight may freeze a claim while building a previous preview.
+            let selected = db.writeGeneration == generation ? entry : try? currentActionSchedule(id: entry.intent.id)
+            guard let selected else { continue }
+            do {
+                let sourcesAllowed = try selected.action.flatMap {
+                    try eligibleReminderClaim(for: $0, loadReviewLedgers: reviewLedgers)
+                } != nil
+                decisions[entry.intent.id] = try scheduleDecision(intent: selected.intent, link: link,
+                                                                  sourcesAllowed: sourcesAllowed)
+            } catch {
+                continue
+            }
+        }
+        return (intents, decisions)
+    }
+
+    private func scheduleDecision(intent: ActionScheduleIntent, link: ReminderLink, sourcesAllowed: Bool) throws -> ReminderScheduleDecision {
         let proposal = try ReminderScheduleProposal(due: intent.due, authority: intent.authority,
                                                     rawExpression: intent.rawExpression, anchorEventTime: intent.anchorEventTime)
         if intent.eligibleForPlanning, sourcesAllowed, link.state == "linked", link.remoteMarkerValid == true,

@@ -128,6 +128,11 @@ extension VoiceOSStore {
         try readReminderLinks(scope: "WHERE l.id=?", arguments: [id]).first
     }
 
+    func reminderLinks(actionIDs: Set<String>) throws -> [ReminderLink] {
+        try readReminderLinks(scope: "WHERE l.action_id IN (SELECT value FROM json_each(?))",
+                              arguments: [try Self.relevanceJSON(actionIDs.sorted())])
+    }
+
     private func readReminderLinks(scope: String = "", arguments: [String] = []) throws -> [ReminderLink] {
         try db.query("""
             SELECT l.*,o.id AS observation_id,o.marker_valid,o.title AS remote_title,o.completed AS remote_completed,
@@ -245,9 +250,10 @@ extension VoiceOSStore {
     }
     /// Read the claim once for permission and freshness checks at each preflight.
     /// Callers re-enter after an await wherever the operation requires revalidation.
-    func eligibleReminderClaim(for action: ActionRecord, requiresLatest: Bool = true) throws -> CandidateClaim? {
+    func eligibleReminderClaim(for action: ActionRecord, requiresLatest: Bool = true,
+                               loadReviewLedgers: (() throws -> [String: ActionReviewLedger])? = nil) throws -> CandidateClaim? {
         guard let claim = try candidateClaim(id: action.claimID), !claim.references.isEmpty else { return nil }
-        let ledgers = try actionReviewLedgers()
+        let ledgers = try (loadReviewLedgers ?? actionReviewLedgers)()
         var checkedSources = Set<String>()
         for ref in claim.references where checkedSources.insert(ref.sourceID).inserted {
             guard let source=try db.query("SELECT local_only,presentation_json FROM sources WHERE id=?", [ref.sourceID]).first,source["local_only"] == "0" else { return nil }
