@@ -603,7 +603,7 @@ struct WeeklyReviewView: View {
                 if index > 0 { WorkspaceListDivider() }
                 if row.isTaskAvailable {
                     reviewRow(title: row.taskTitle, subtitle: row.relationLabel, detail: row.text,
-                              trailing: dayLabel(row.date),
+                              trailing: WorkspaceDateLabels.monthDay(row.date),
                               highlighted: isReviewHighlighted("progress", row.id)) { openTask(row.actionID) }
                         .id(reviewRowID("progress", row.id))
                 } else {
@@ -667,7 +667,7 @@ struct WeeklyReviewView: View {
     }
 
     private func weekCompletedRow(_ action: ActionRecord, highlighted: Bool) -> some View {
-        let subtitle = completedDate(action).map { "完成于 " + dayLabel($0) } ?? "完成时间未知"
+        let subtitle = completedDate(action).map { "完成于 " + WorkspaceDateLabels.monthDay($0) } ?? "完成时间未知"
         let pending = model.visibleOutcomeFollowups.contains { $0.id == action.id }
         let expanded = expandedOutcomeID == action.id
         return VStack(alignment: .leading, spacing: 12) {
@@ -984,12 +984,6 @@ struct WeeklyReviewView: View {
             return "创建时间未知"
         }
         return "\(days) 天前创建"
-    }
-    private func dayLabel(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M月d日"
-        return formatter.string(from: date)
     }
 }
 private typealias ReviewKeySelection = WorkspaceKeyboardSelection

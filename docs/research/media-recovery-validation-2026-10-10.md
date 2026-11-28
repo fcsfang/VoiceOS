@@ -47,7 +47,7 @@ V01 使用此前保留的 26.9 秒 MP4 视频副本，A01 使用此前导出的 
 
 公开[最终证据](evidence/media-recovery-2026-10-10.json)包含检查点、恢复前/后快照、次数、原生元数据和判定；没有原始路径、媒体内容、转写或原件 hash。每个案例的文件/数据库/完整摘要与诊断在 Git 忽略的 `runtime/test-runs/media-recovery-2026-10-10-v3/`。原用户文件及前轮样本 hash 在全部测试后核对未变；无云调用、ASR 重跑、录制或提醒事项操作。
 
-源文件：[恢复驱动](../../scripts/probes/media-recovery-probe.py)、[容器/解码验证](../../scripts/probes/media-container-probe.swift)。按前轮原生工具链编译 validator 后，用如下参数复现；输出必须为新的私有目录，拒绝覆盖：
+探针保存在历史提交 `4e95e28` 的 `scripts/probes/`，文件名为 `media-recovery-probe.py` 和 `media-container-probe.swift`。按前轮原生工具链编译 validator 后，用如下参数复现；输出必须为新的私有目录，拒绝覆盖：
 
 ```sh
 python3 scripts/probes/media-recovery-probe.py \

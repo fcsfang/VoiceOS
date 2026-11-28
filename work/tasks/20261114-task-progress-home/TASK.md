@@ -13,7 +13,7 @@ owner: coordinator
 ## 背景与证据
 
 - 用户反馈：从没主动填过行动反馈，首页却出现多条；围绕行动闭环跟踪的功能是需要的，但现在的呈现不知道是干什么的、不知道去哪跟踪、没有主线。
-- 实时库查证：20 条反馈全部来自「整理」录音时的自动接续（`OrganizedPodcast` 调用 [TaskContinuation.swift](Sources/VoiceOSCore/TaskContinuation.swift) 的 `recordTaskContinuation`），把原话逐字摘录与任务关联，关系分再次提及、实际进展、收获与结果；没有一条是手打。
+- 实时库查证：20 条反馈全部来自「整理」录音时的自动接续（`OrganizedPodcast` 调用 [TaskContinuation.swift](../../../Sources/VoiceOSCore/TaskContinuation.swift) 的 `recordTaskContinuation`），把原话逐字摘录与任务关联，关系分再次提及、实际进展、收获与结果；没有一条是手打。
 - 问题定位：数据层的关联记录被当成一种内容类型塞进阅读首页，没有任务名、没有跳转；任务页本来已有「实际进展与收获」时间线。
 
 ## 决定（用户选定）

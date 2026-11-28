@@ -82,10 +82,7 @@ public enum ReminderDueDate: Equatable, Sendable, Codable {
         case let .dateOnly(date, _): return date + " · 仅日期"
         case let .instant(utc, zone):
             guard let date = TimestampFormatting.isoFractional.date(from: utc), let timeZone = TimeZone(identifier: zone) else { return "期限未能核对" }
-            let formatter = DateFormatter(); formatter.locale = Locale(identifier: "zh_CN")
-            formatter.calendar = Calendar(identifier: .gregorian); formatter.timeZone = timeZone
-            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-            return formatter.string(from: date) + " · " + zone
+            return TimestampFormatting.zonedSummary(date, timeZone: timeZone, zoneLabel: zone)
         }
     }
 }

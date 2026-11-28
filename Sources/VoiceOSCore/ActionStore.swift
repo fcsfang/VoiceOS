@@ -99,18 +99,21 @@ extension VoiceOSStore {
     }
 
     public func action(id: String, includeHistory: Bool = false) throws -> ActionRecord? {
-        try readActions(includeHistory: includeHistory, id: id).first
+        try readActions(includeHistory: includeHistory, scope: " AND a.id=?", arguments: [id]).first
     }
 
-    private func readActions(includeHistory: Bool, id: String? = nil) throws -> [ActionRecord] {
+    func actions(ids: Set<String>, includeHistory: Bool) throws -> [ActionRecord] {
+        try readActions(includeHistory: includeHistory, scope: " AND a.id IN (SELECT value FROM json_each(?))",
+                        arguments: [try Self.relevanceJSON(ids.sorted())])
+    }
+
+    private func readActions(includeHistory: Bool, scope: String = "", arguments: [String] = []) throws -> [ActionRecord] {
         // A conversation or earlier outcome can invalidate actions in another
         // context. Refresh the complete claim-context verdict before applying the
         // row scope, without decoding claims that the caller will not use.
         try validateClaimContexts()
         let visibility = includeHistory ? "" : " AND a.validity='current' AND a.state='open'"
-        let identity = id == nil ? "" : " AND a.id=?"
-        let bindings = id.map { [$0] } ?? []
-        return try db.query("SELECT a.*,\(Self.completedAtColumn) FROM actions a WHERE a.removed=0\(visibility)\(identity) ORDER BY a.created_at,a.id", bindings).map(Self.actionRecord)
+        return try db.query("SELECT a.*,\(Self.completedAtColumn) FROM actions a WHERE a.removed=0\(visibility)\(scope) ORDER BY a.created_at,a.id", arguments).map(Self.actionRecord)
     }
 
     private static func actionRecord(_ row: [String: String]) throws -> ActionRecord {

@@ -33,7 +33,7 @@ A01 产生中文文本；未经原音逐句人工听证/金标准对齐，不能
 
 公开[元数据证据](evidence/existing-media-2026-10-10.json)保留比较结果、时长、轨道、全帧信号指标和调用范围，不包含实际转写、私有路径或原件摘要。完整原件摘要、实际路径、片段、转写结果/文本留在 `runtime/test-runs/existing-media-2026-10-10/`，由 Git 忽略；用户可本地复核。
 
-探针源文件：[导入/提取](../../scripts/probes/media-import-probe.swift)、[本地转写](../../scripts/probes/local-transcription.swift)、[信号/完整解码](../../scripts/probes/audio-signal-probe.swift)。本机环境为 macOS 27.0.1（26A434），显式 macOS SDK 26.5 编译，部署目标 arm64 macOS 26；正式最低系统仍未冻结。
+探针保存在历史提交 `28be902` 的 `scripts/probes/`，文件名依次为 `media-import-probe.swift`、`local-transcription.swift`、`audio-signal-probe.swift`。本机环境为 macOS 27.0.1（26A434），显式 macOS SDK 26.5 编译，部署目标 arm64 macOS 26；正式最低系统仍未冻结。
 
 参数契约：导入探针接收 `输入文件、新的临时目录、起始秒数、最大秒数`，已存在输出目录拒绝覆盖；转写探针接收 `音频文件、locale、synthetic/existing-media`，省略第三项保持原合成探针兼容；信号探针接收一个本地音频文件。原件不移动/修改，导出是衍生测试片段，不代替原始文件。
 

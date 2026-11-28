@@ -157,7 +157,7 @@ extension VoiceOSStore {
                 if presentation.automaticInput == nil {
                     presentation.automaticInput = .init(inbox: transcriptionCorrection ? "corrected-recording" : "requested-recording", recordedAt: source.expressedDate?.ISO8601Format(), discoveredAt: Self.now())
                 }
-                try saveExpressionPresentation(presentation, sourceID: id)
+                try savePresentation(presentation, sourceID: id)
                 try invalidateCognition(sourceID: id)
             }
         }

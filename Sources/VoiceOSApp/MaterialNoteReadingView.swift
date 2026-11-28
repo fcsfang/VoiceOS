@@ -399,11 +399,11 @@ struct MaterialNoteReadingView: View {
     }
 
     private func annotationView(_ annotation: MaterialNote.Annotation) -> some View {
-        let ink = annotationColor(annotation.kind)
+        let tint = annotationTint(annotation.kind)
         return VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Text("AI 批注").vosFont(WorkspaceText.caption.size, weight: .semibold)
-                        .foregroundStyle(ink)
+                        .foregroundStyle(tint.ink)
                     if let label = Self.annotationKindLabel(annotation.kind) {
                         Text(label).vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
                     }
@@ -427,10 +427,10 @@ struct MaterialNoteReadingView: View {
         .padding(12)
         .padding(.leading, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ink.opacity(0.09), in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
+        .background(tint.fill, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
         .overlay(alignment: .leading) {
             RoundedRectangle(cornerRadius: 1)
-                .fill(ink.opacity(0.60))
+                .fill(tint.ink.opacity(0.60))
                 .frame(width: 2)
                 .padding(.vertical, 12)
                 .padding(.leading, 10)
@@ -440,7 +440,7 @@ struct MaterialNoteReadingView: View {
         .accessibilityLabel("AI 批注" + (Self.annotationKindLabel(annotation.kind).map { "，" + $0 } ?? ""))
     }
 
-    private func annotationColor(_ kind: String) -> Color {
+    private func annotationTint(_ kind: String) -> WorkspacePalette.NoteTint {
         switch kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "question", "analysis", "distinction", "research_frame": return palette.noteBlue
         case "pattern", "theory", "insight", "reflection": return palette.noteViolet
@@ -633,7 +633,7 @@ struct MaterialNoteReadingView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(markInk(block.tone).opacity(0.12), in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
+                .background(markTint(block.tone).fill, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
         }
     }
 
@@ -677,7 +677,6 @@ struct MaterialNoteReadingView: View {
     }
 
     private func apply(_ mark: MaterialNote.InlineMark, to attributed: inout AttributedString, range: Range<AttributedString.Index>) {
-        let ink = markInk(mark.tone)
         switch (mark.style ?? "marker").lowercased() {
         case "underline":
             attributed[range].underlineStyle = .single
@@ -686,15 +685,15 @@ struct MaterialNoteReadingView: View {
         case "italic":
             attributed[range].inlinePresentationIntent = .emphasized
         default:
-            attributed[range].backgroundColor = ink.opacity(0.24)
+            attributed[range].backgroundColor = markTint(mark.tone).highlight
         }
     }
 
-    private func markInk(_ tone: String?) -> Color {
+    private func markTint(_ tone: String?) -> WorkspacePalette.NoteTint {
         switch tone?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "accent", "blue": return palette.noteBlue
-        case "muted", "violet", "purple": return palette.noteViolet
-        case "green", "mint": return palette.noteGreen
+        case "accent", "cool", "blue", "sky", "cyan": return palette.noteBlue
+        case "muted", "violet", "purple", "lavender": return palette.noteViolet
+        case "green", "mint", "teal": return palette.noteGreen
         case "rose", "pink": return palette.noteRose
         default: return palette.noteAmber
         }

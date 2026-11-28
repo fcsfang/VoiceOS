@@ -351,7 +351,7 @@ extension VoiceOSStore {
         let pairing=RecordingContext(personalSourceID:personalSourceID,externalSourceID:externalSourceID,sessionID:sessionID,offsetMS:offsetMS,personalVersionID:personalVersion,externalVersionID:externalVersion,personalPolicyVersion:personal.policyVersion,externalPolicyVersion:external.policyVersion)
         if let old=presentation.recordingContext,try Self.relevanceJSON(old) == Self.relevanceJSON(pairing) { return }
         presentation.recordingContext=pairing;presentation.contextLinks=nil
-        try saveExpressionPresentation(presentation,sourceID:personalSourceID)
+        try savePresentation(presentation,sourceID:personalSourceID)
     }
     public func recordingContext(sourceID: String) throws -> RecordingContext? {
         try recordingContext(sourceID: sourceID, catalog: recordingContextCatalog(sourceIDs: [sourceID]))

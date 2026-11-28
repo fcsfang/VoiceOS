@@ -44,6 +44,11 @@ RULES = (
         "Day-key formatting belongs in",
     ),
     (
+        (Path("Sources/VoiceOSCore/TimestampFormatting.swift"),),
+        re.compile(r'\.dateFormat\s*=\s*"yyyy-MM-dd HH:mm:ss"'),
+        "Zoned time display formatting belongs in",
+    ),
+    (
         (Path("Sources/VoiceOSCore/Digest.swift"),),
         re.compile(r'"%02x"'),
         "Hex-encoded SHA-256 belongs in",
@@ -79,6 +84,11 @@ RULES = (
         "Use a material ID lookup from",
     ),
     (
+        (),
+        re.compile(r"\b(?:actionScheduleIntents|reminderLinks)\(\)\s*\.first\s*(?:\(where:\s*)?\{\s*\$0\.(?:actionID|id)\s*=="),
+        "Use a schedule or reminder ID lookup from",
+    ),
+    (
         (Path("Sources/VoiceOSCore/TranscriptRevision.swift"),),
         re.compile(
             r"\b(?:INSERT\s+INTO\s+(?:transcripts|transcript_versions)\b|"
@@ -86,6 +96,16 @@ RULES = (
             re.IGNORECASE,
         ),
         "Transcript creation and current revision writes belong in",
+    ),
+    (
+        (Path("Sources/VoiceOSCore/RecordingPresentation.swift"),),
+        re.compile(r"\bUPDATE\s+sources\s+SET\s+presentation_json\b", re.IGNORECASE),
+        "Recording presentation writes belong in",
+    ),
+    (
+        (Path("Sources/VoiceOSApp/WorkspaceDateLabels.swift"),),
+        re.compile(r'\.dateFormat\s*=\s*"(?:M月d日|yyyy年M月d日|HH:mm)"'),
+        "Workspace date formats belong in",
     ),
 )
 

@@ -101,11 +101,23 @@ struct WorkspacePalette {
     var action: Color { adaptive(0x526B82, 0xA9BED1) }
     var outcome: Color { adaptive(0x826B52, 0xCDB99E) }
     var materialAudio: Color { adaptive(0x395D53, 0xB1CFC3) }
-    var noteAmber: Color { adaptive(0x94601A, 0xF1BD62) }
-    var noteBlue: Color { adaptive(0x245D99, 0x8DBBF3) }
-    var noteViolet: Color { adaptive(0x694694, 0xC5AAF4) }
-    var noteGreen: Color { adaptive(0x246A52, 0x83D2AE) }
-    var noteRose: Color { adaptive(0x9D4060, 0xF0A4BD) }
+    struct NoteTint {
+        let ink: Color
+        let highlight: Color
+        var fill: Color { ink.opacity(0.13) }
+    }
+
+    // The larger annotation surface needs less color than a few highlighted words.
+    var noteAmber: NoteTint { noteTint((0x805116, 0xF1BD62), (0xFFE398, 0x5B421A)) }
+    var noteBlue: NoteTint { noteTint((0x245D99, 0x8DBBF3), (0xCDE6FF, 0x28496D)) }
+    var noteViolet: NoteTint { noteTint((0x694694, 0xC5AAF4), (0xE9D7FF, 0x4A3765)) }
+    var noteGreen: NoteTint { noteTint((0x246A52, 0x83D2AE), (0xC5ECD6, 0x234E40)) }
+    var noteRose: NoteTint { noteTint((0x9D4060, 0xF0A4BD), (0xFAD2E1, 0x633446)) }
+
+    private func noteTint(_ ink: (UInt32, UInt32), _ highlight: (UInt32, UInt32)) -> NoteTint {
+        NoteTint(ink: adaptive(ink.0, ink.1), highlight: adaptive(highlight.0, highlight.1))
+    }
+
     // Status roles. Warnings are recoverable; danger marks failed writes or
     // destructive results. Success is a fixed green so completion reads the same
     // in either theme.

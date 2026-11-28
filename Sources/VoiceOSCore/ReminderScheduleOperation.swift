@@ -115,7 +115,7 @@ extension VoiceOSStore {
     public func reconcileReminderSchedule(operationID: String, expectedAccessVersion: Int, using port: any RemindersPort) async throws {
         try Task.checkCancellation()
         guard let operation = try db.query("SELECT * FROM reminder_schedule_operations WHERE id=?", [operationID]).first,
-              let link = try reminderLinks().first(where: { $0.id == operation["link_id"] }),
+              let linkID = operation["link_id"], let link = try reminderLink(id: linkID),
               operation["validity"] == "current" else { throw VoiceOSError("改期记录不存在或为迁移冻结历史") }
         try checkReminderAccess(calendarID: link.calendarID, expectedVersion: expectedAccessVersion)
         guard operation["attempted"] == "1", ["unknown","conflict"].contains(operation["state"] ?? "") else { return }
@@ -139,17 +139,17 @@ extension VoiceOSStore {
     }
 
     func schedulePlanningInput(intentID: String, observationID: String, accessVersion: Int) throws -> (intent: ActionScheduleIntent, link: ReminderLink, marker: String) {
-        guard let intent = try actionScheduleIntents().first(where: { $0.id == intentID }), intent.eligibleForPlanning,
-              let link = try reminderLinks().first(where: { $0.actionID == intent.actionID }),
+        guard let selected = try currentActionSchedule(id: intentID), selected.intent.eligibleForPlanning,
+              let link = try reminderLink(actionID: selected.intent.actionID),
               link.state == "linked", link.remoteMarkerValid == true, link.remoteCompleted == false,
               link.lastObservationID == observationID,
               let raw = try db.query("SELECT * FROM reminder_links WHERE id=?", [link.id]).first,
-              let action = try self.action(id: intent.actionID),
+              let action = selected.action,
               try eligibleReminderClaim(for: action) != nil,
               let grant = try db.query("SELECT access_version FROM action_schedule_intents WHERE id=?", [intentID]).first,
               grant["access_version"] == String(accessVersion) else { throw VoiceOSError("行动、排期版本、出处、外部基线或授权已变化，停止旧改期") }
         try checkReminderAccess(calendarID: link.calendarID, expectedVersion: accessVersion)
-        return (intent, link, raw["marker"]!)
+        return (selected.intent, link, raw["marker"]!)
     }
     private func scheduleExecutionInput(intentID: String, observationID: String, accessVersion: Int, grantID: String? = nil) throws -> (intent: ActionScheduleIntent, link: ReminderLink, marker: String) {
         let input = try schedulePlanningInput(intentID: intentID, observationID: observationID, accessVersion: accessVersion)

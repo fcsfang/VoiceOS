@@ -18,11 +18,8 @@ public struct ActionScheduleIntent: Identifiable, Sendable {
     public let validity: String
     public let eligibleForPlanning: Bool
     public var anchorSummary: String {
-        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "zh_CN")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(identifier: anchorTimeZone)
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: anchorEventTime) + " · " + anchorTimeZone
+        TimestampFormatting.zonedSummary(anchorEventTime, timeZone: TimeZone(identifier: anchorTimeZone),
+                                         zoneLabel: anchorTimeZone)
     }
 }
 extension VoiceOSStore {
@@ -97,24 +94,107 @@ extension VoiceOSStore {
     }
 
     public func actionScheduleIntents(includeHistory: Bool = false) throws -> [ActionScheduleIntent] {
-        let actions = Dictionary(uniqueKeysWithValues: try actions(includeHistory: true).map { ($0.id, $0) })
-        try db.execute("UPDATE action_schedule_intents SET validity='frozen' WHERE action_id IN (SELECT id FROM actions WHERE validity!='current')")
-        let clause = includeHistory ? "" : "WHERE schedule_version=(SELECT MAX(s.schedule_version) FROM action_schedule_intents s WHERE s.action_id=action_schedule_intents.action_id)"
-        return try db.query("SELECT * FROM action_schedule_intents \(clause) ORDER BY action_id,schedule_version").map { row in
-            let latest = try db.query("SELECT MAX(schedule_version) AS n FROM action_schedule_intents WHERE action_id=?", [row["action_id"]]).first?["n"]
-            let action = actions[row["action_id"]!]
-            return try Self.scheduleIntent(row, baseOperationID: db.query("SELECT operation_id FROM reminder_schedule_bases WHERE intent_id=?", [row["id"]]).first?["operation_id"], eligible: row["validity"] == "current" && row["schedule_version"] == latest && action?.isCurrentOpenTask == true && row["action_version"] == action.map { String($0.version) })
+        try actionScheduleEntries(includeHistory: includeHistory).map(\.intent)
+    }
+
+    private func actionScheduleEntries(includeHistory: Bool = false) throws -> [(intent: ActionScheduleIntent, action: ActionRecord?)] {
+        try refreshScheduleValidity()
+        let rows = try actionScheduleRows(includeHistory: includeHistory)
+        guard !rows.isEmpty else { return [] }
+        let actionIDs = Set(rows.map { $0["action_id"]! })
+        let records = try withoutContextValidation { try actions(ids: actionIDs, includeHistory: true) }
+        let actionsByID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        return try rows.map { row in
+            let action = actionsByID[row["action_id"]!]
+            return (try Self.projectScheduleIntent(row, action: action), action)
         }
+    }
+
+    func currentActionSchedule(id: String) throws -> (intent: ActionScheduleIntent, action: ActionRecord?)? {
+        try refreshScheduleValidity()
+        guard let row = try actionScheduleRows(includeHistory: false, intentID: id).first else { return nil }
+        let action = try withoutContextValidation { try self.action(id: row["action_id"]!, includeHistory: true) }
+        return (try Self.projectScheduleIntent(row, action: action), action)
+    }
+
+    private func refreshScheduleValidity() throws {
+        try validateClaimContexts()
+        try db.execute("""
+            UPDATE action_schedule_intents SET validity='frozen'
+            WHERE validity='current' AND action_id IN (SELECT id FROM actions WHERE validity!='current')
+            """)
+    }
+
+    private func actionScheduleRows(includeHistory: Bool, intentID: String? = nil) throws -> [[String: String]] {
+        let latest = "s.schedule_version=(SELECT MAX(newer.schedule_version) FROM action_schedule_intents newer WHERE newer.action_id=s.action_id)"
+        let latestColumn = includeHistory ? latest : "1"
+        let latestFilter = includeHistory ? "" : " AND \(latest)"
+        let identity = intentID == nil ? "" : " AND s.id=?"
+        return try db.query("""
+            SELECT s.*,b.operation_id AS base_operation_id,\(latestColumn) AS is_latest
+            FROM action_schedule_intents s LEFT JOIN reminder_schedule_bases b ON b.intent_id=s.id
+            WHERE 1=1\(latestFilter)\(identity) ORDER BY s.action_id,s.schedule_version
+            """, intentID.map { [$0] } ?? [])
+    }
+
+    private static func projectScheduleIntent(_ row: [String: String], action: ActionRecord?) throws -> ActionScheduleIntent {
+        let eligible = row["validity"] == "current" && row["is_latest"] == "1"
+            && action?.isCurrentOpenTask == true && row["action_version"] == action.map { String($0.version) }
+        return try scheduleIntent(row, baseOperationID: row["base_operation_id"], eligible: eligible)
     }
 
     /// Preview from saved observations; never claims they are a fresh system read.
     /// The eventual executor must re-read and bind its operation to these versions.
     public func previewReminderSchedule(intentID: String, expectedAccessVersion: Int) throws -> ReminderScheduleDecision {
-        guard let intent = try actionScheduleIntents().first(where: { $0.id == intentID }),
-              let link = try reminderLinks().first(where: { $0.actionID == intent.actionID }) else { throw VoiceOSError("没有当前排期或提醒事项关联") }
+        guard let selected = try currentActionSchedule(id: intentID),
+              let link = try reminderLink(actionID: selected.intent.actionID) else { throw VoiceOSError("没有当前排期或提醒事项关联") }
         try checkReminderAccess(calendarID: link.calendarID, expectedVersion: expectedAccessVersion)
-        let action = try self.action(id: intent.actionID, includeHistory: true)
-        let sourcesAllowed = try action.flatMap { try eligibleReminderClaim(for: $0) } != nil
+        let sourcesAllowed = try selected.action.flatMap { try eligibleReminderClaim(for: $0) } != nil
+        return try scheduleDecision(intent: selected.intent, link: link, sourcesAllowed: sourcesAllowed)
+    }
+
+    /// A display-only preview batch. The connector's authorization still uses
+    /// the single-intent entry point and reloads facts after its suspension points.
+    func workspaceSchedulePreviews(access: ReminderAccess?, links: [ReminderLink]?) throws
+        -> (intents: [ActionScheduleIntent], previews: [String: ReminderScheduleDecision]) {
+        let entries = try actionScheduleEntries()
+        let intents = entries.map(\.intent)
+        guard !entries.isEmpty, let access, access.enabled else { return (intents, [:]) }
+
+        let actionIDs = Set(intents.map(\.actionID))
+        let cachedLinks = links ?? (try? reminderLinks(actionIDs: actionIDs))
+        let linksByAction = cachedLinks.map { Dictionary(uniqueKeysWithValues: $0.map { ($0.actionID, $0) }) }
+        let generation = db.writeGeneration
+        var ledgerMemo: (generation: Int64, values: [String: ActionReviewLedger])?
+        func reviewLedgers() throws -> [String: ActionReviewLedger] {
+            if let ledgerMemo, ledgerMemo.generation == db.writeGeneration { return ledgerMemo.values }
+            let values = try actionReviewLedgers()
+            ledgerMemo = (db.writeGeneration, values)
+            return values
+        }
+
+        var decisions: [String: ReminderScheduleDecision] = [:]
+        for entry in entries {
+            let actionID = entry.intent.actionID
+            let link = linksByAction == nil ? try? reminderLink(actionID: actionID) : linksByAction?[actionID]
+            guard let link, link.calendarID == access.calendarID else { continue }
+            // Preflight may freeze a claim while building a previous preview.
+            let selected = db.writeGeneration == generation ? entry : try? currentActionSchedule(id: entry.intent.id)
+            guard let selected else { continue }
+            do {
+                let sourcesAllowed = try selected.action.flatMap {
+                    try eligibleReminderClaim(for: $0, loadReviewLedgers: reviewLedgers)
+                } != nil
+                decisions[entry.intent.id] = try scheduleDecision(intent: selected.intent, link: link,
+                                                                  sourcesAllowed: sourcesAllowed)
+            } catch {
+                continue
+            }
+        }
+        return (intents, decisions)
+    }
+
+    private func scheduleDecision(intent: ActionScheduleIntent, link: ReminderLink, sourcesAllowed: Bool) throws -> ReminderScheduleDecision {
         let proposal = try ReminderScheduleProposal(due: intent.due, authority: intent.authority,
                                                     rawExpression: intent.rawExpression, anchorEventTime: intent.anchorEventTime)
         if intent.eligibleForPlanning, sourcesAllowed, link.state == "linked", link.remoteMarkerValid == true,

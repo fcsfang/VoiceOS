@@ -1,5 +1,7 @@
 # 发给 Codex / Claude Code 的 VoiceOS 开发任务提示词
 
+> 历史交接资料。任务启动首版已随 #128 进入项目。当前实现与使用入口见 [README](../../README.md)。
+
 > 使用说明：将本文件与 `VoiceOS_Task_Initiation_Feature_Spec.md` 放进 VoiceOS 仓库内便于 Agent 访问的位置（例如 `docs/feature-plans/`）。启动工作时把以下正文直接发给 Codex / Claude Code。若文件路径不同，请把提示词中的路径替换成实际路径。  
 > 本提示词要求**审计后直接实现**，不只是生成另一份计划。
 

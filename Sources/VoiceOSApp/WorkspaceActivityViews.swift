@@ -22,27 +22,6 @@ private final class TaskDetailDerivedCache {
     var nextActions: [ActionRecord] = []
 }
 
-private enum ActionDateFormatting {
-    static let dayCurrentYear: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M月d日"
-        return formatter
-    }()
-    static let dayOtherYear: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "yyyy年M月d日"
-        return formatter
-    }()
-    static let time: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "HH:mm"
-        return formatter
-    }()
-}
-
 struct WorkspaceDeliveryView: View {
     @Environment(\.workspacePalette) private var palette
     @ObservedObject var model: ControlCenter
@@ -1160,17 +1139,7 @@ struct WorkspaceTaskView: View {
     }
     private func feedbackStamp(_ record: ActionFeedbackRecord) -> String {
         guard let date = ConversationReflectionFocus.date(record.createdAt) else { return record.createdAt }
-        return feedbackDayLabel(date) + " " + feedbackTimeLabel(date)
-    }
-    private func feedbackDayLabel(_ date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "今天" }
-        if calendar.isDateInYesterday(date) { return "昨天" }
-        let formatter = calendar.isDate(date, equalTo: Date(), toGranularity: .year) ? ActionDateFormatting.dayCurrentYear : ActionDateFormatting.dayOtherYear
-        return formatter.string(from: date)
-    }
-    private func feedbackTimeLabel(_ date: Date) -> String {
-        ActionDateFormatting.time.string(from: date)
+        return WorkspaceDateLabels.relativeDay(date) + " " + WorkspaceDateLabels.time(date)
     }
     private func completeOutcome() {
         mainActionFailure = nil

@@ -1,7 +1,7 @@
 ---
-status: in_review
+status: done
 started: 2026-11-26
-updated: 2026-11-26
+updated: 2026-11-28
 branch: codex/edit-generated-content
 pr: 254
 owner: codex
@@ -20,4 +20,4 @@ owner: codex
 
 ## 下一步
 
-功能分支已完成首次同步和回看验证。发布评审见 PR #254。
+已随 PR #254 的发布批次集成到 `main`（`d540257`）。日常使用验证以实际资料库的同步与回看为准。

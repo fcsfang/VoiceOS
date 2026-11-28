@@ -69,7 +69,7 @@ final class SourceExtractionFlagChecks: XCTestCase {
                                              state: "pending", previousActionIDs: [])
         var presentation = record.presentation ?? RecordingPresentation()
         presentation.expression = expression
-        try await store.saveExpressionPresentation(presentation, sourceID: id)
+        try await store.savePresentation(presentation, sourceID: id)
         _ = try await store.importOrganizedClaims(context: context, proposals: [], commandID: "organized-pending-fixture")
         try await store.evaluateSourceExtractionFlags(sourceIDs: [id])
         let pending = try await store.sourceExtractionFlag(sourceID: id)
@@ -77,7 +77,7 @@ final class SourceExtractionFlagChecks: XCTestCase {
 
         expression.state = "completed"
         presentation.expression = expression
-        try await store.saveExpressionPresentation(presentation, sourceID: id)
+        try await store.savePresentation(presentation, sourceID: id)
         try await store.evaluateSourceExtractionFlags(sourceIDs: [id])
         let settled = try await store.sourceExtractionFlag(sourceID: id)
         XCTAssertEqual(settled, .empty)
