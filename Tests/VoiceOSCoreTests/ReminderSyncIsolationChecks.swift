@@ -78,7 +78,7 @@ final class ReminderSyncIsolationChecks: XCTestCase {
             responseIDs: ["isolation-a", "isolation-b"],
             versions: [sourceID: try XCTUnwrap(source.transcriptVersionID)], policies: [sourceID: source.policyVersion],
             state: "completed", previousActionIDs: [], reminderUpdates: updates, taskReviewPending: false)
-        try await store.saveExpressionPresentation(presentation, sourceID: sourceID)
+        try await store.savePresentation(presentation, sourceID: sourceID)
     }
 
     private func makeExpressionFixture(_ store: VoiceOSStore, reminders: IsolationReminders) async throws -> (bad: ActionRecord, good: ActionRecord, badLinkID: String, goodLinkID: String) {

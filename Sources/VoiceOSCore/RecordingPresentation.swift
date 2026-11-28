@@ -213,19 +213,19 @@ extension VoiceOSStore {
         try savePresentation(saved, sourceID: sourceID)
     }
     public func renameRecording(sourceID: String, title: String?) throws {
-        let catalog = try sources()
-        guard let source = catalog.first(where: { $0.id == sourceID }) else { throw VoiceOSError("录音不存在") }
+        guard let source = try sourceRecord(id: sourceID) else { throw VoiceOSError("录音不存在") }
         let clean = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean == nil || (!clean!.isEmpty && clean!.count <= 100 && !clean!.contains(where: \.isNewline)) else { throw VoiceOSError("请输入一行、不超过100字的标题") }
         if let expression = source.recordingExpression, expression.sourceIDs.count > 1 {
             var updated = expression
             updated.manualTitle = clean
+            let members = Dictionary(uniqueKeysWithValues: try sourceRecords(ids: expression.sourceIDs).map { ($0.id, $0) })
             try db.transaction {
                 for id in expression.sourceIDs {
-                    guard let member = catalog.first(where: { $0.id == id }), var presentation = member.presentation,
+                    guard var presentation = members[id]?.presentation,
                           presentation.expression?.id == expression.id else { throw VoiceOSError("分组里的录音已变化，标题未保存") }
                     presentation.expression = updated
-                    try saveExpressionPresentation(presentation, sourceID: id)
+                    try savePresentation(presentation, sourceID: id)
                 }
             }
             return
@@ -235,7 +235,8 @@ extension VoiceOSStore {
         try savePresentation(saved, sourceID: sourceID)
     }
     func savePresentation(_ value: RecordingPresentation, sourceID: String) throws {
-        try db.execute("UPDATE sources SET presentation_json=? WHERE id=?", [String(decoding: try JSONEncoder().encode(value), as: UTF8.self), sourceID])
+        let json = String(decoding: try StableJSON.makeEncoder().encode(value), as: UTF8.self)
+        try db.execute("UPDATE sources SET presentation_json=? WHERE id=?", [json, sourceID])
     }
     public func prepareRecordingTitles(sourceIDs: Set<String>? = nil) throws -> RecordingTitleInput? {
         // A second transcription job shows the same source once per job; titles
@@ -339,7 +340,7 @@ extension VoiceOSStore {
             for id in detached {
                 guard let source = catalog[id], var presentation = source.presentation else { continue }
                 presentation.expression = nil
-                try saveExpressionPresentation(presentation, sourceID: id)
+                try savePresentation(presentation, sourceID: id)
             }
         }
         return detached.count

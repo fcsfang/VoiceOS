@@ -87,6 +87,11 @@ RULES = (
         ),
         "Transcript creation and current revision writes belong in",
     ),
+    (
+        (Path("Sources/VoiceOSCore/RecordingPresentation.swift"),),
+        re.compile(r"\bUPDATE\s+sources\s+SET\s+presentation_json\b", re.IGNORECASE),
+        "Recording presentation writes belong in",
+    ),
 )
 
 

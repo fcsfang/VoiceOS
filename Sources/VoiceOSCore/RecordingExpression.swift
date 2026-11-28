@@ -172,7 +172,7 @@ extension VoiceOSStore {
         var presentation=source.presentation ?? RecordingPresentation()
         guard presentation.automaticInput == nil else { return }
         presentation.automaticInput = .init(inbox:inbox,recordedAt:recordedAt,discoveredAt:discoveredAt ?? Self.now())
-        try saveExpressionPresentation(presentation,sourceID:sourceID)
+        try savePresentation(presentation,sourceID:sourceID)
     }
     /// Old intake receipts prove import, not that continuity has been considered.
     /// Enrol only recordings already imported automatically and already allowed
@@ -204,12 +204,9 @@ extension VoiceOSStore {
         // its task states instead of extracting the same recording a second time.
         var completed=expression;completed.state="completed"
         var presentation=source.presentation!;presentation.expression=completed
-        try saveExpressionPresentation(presentation,sourceID:id)
+        try savePresentation(presentation,sourceID:id)
         try evaluateSourceExtractionFlags(sourceIDs: [id])
         return true
-    }
-    func saveExpressionPresentation(_ presentation:RecordingPresentation,sourceID:String) throws {
-        try db.execute("UPDATE sources SET presentation_json=? WHERE id=?",[try Self.relevanceJSON(presentation),sourceID])
     }
     public func recordingExpressions() throws -> [RecordingExpression] {
         try RecordingExpression.current(in: sourceCatalog())
@@ -299,7 +296,7 @@ extension VoiceOSStore {
                 for id in proposal.sourceIDs {
                     guard let source=catalog[id] else { throw VoiceOSError("录音缺失") }
                     var presentation=source.presentation ?? RecordingPresentation();presentation.expression=expression
-                    try saveExpressionPresentation(presentation,sourceID:id)
+                    try savePresentation(presentation,sourceID:id)
                 }
                 result.append(expression)
             }
@@ -342,7 +339,7 @@ extension VoiceOSStore {
                 guard var presentation=members[id]?.presentation else { throw VoiceOSError("录音缺失") }
                 presentation.expression=completed
                 presentation.correctedActionIDs=nil;presentation.correctedSourceIDs=nil;presentation.recordingUnderstandingIsCorrection=nil
-                try saveExpressionPresentation(presentation,sourceID:id)
+                try savePresentation(presentation,sourceID:id)
             }
             try Self.validateStoredExpressionActionReviews(db)
         }

@@ -65,7 +65,7 @@ extension VoiceOSStore {
         try db.transaction {
             for id in expression.sourceIDs {
                 guard var presentation=try sourceRecord(id: id)?.presentation else { throw VoiceOSError("连续表达来源缺失") }
-                presentation.expression=expression;try saveExpressionPresentation(presentation,sourceID:id)
+                presentation.expression=expression;try savePresentation(presentation,sourceID:id)
             }
         }
     }

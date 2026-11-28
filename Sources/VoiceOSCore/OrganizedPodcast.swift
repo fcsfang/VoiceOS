@@ -302,7 +302,7 @@ public func ingestOrganizedPodcast(at directory: URL, allowReminderWrites: Bool 
             guard let source=try sourceRecord(id: id) else { continue }
             var presentation=source.presentation ?? RecordingPresentation()
             presentation.contextLinks=bySource[id] ?? []
-            try saveExpressionPresentation(presentation,sourceID:id)
+            try savePresentation(presentation,sourceID:id)
         }
     }
     for (index, task) in tasks.items.enumerated() {
