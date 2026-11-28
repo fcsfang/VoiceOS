@@ -6,7 +6,7 @@
 
 - 已集成的产品基线含笔记目录、统一侧栏及全库历史批注。架构治理 A01–A54 已集成到 `main`，本批以 `4c73700` 为基础。合并时的验证见[项目进展](PROGRESS.md)及[治理任务卡](tasks/20261128-architecture-governance/TASK.md)。
 - SQLite schema 78，资料迁移包格式 52。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
-- 本机日常版入口是主工作区 `dist/VoiceOS.app`。源码提交和本机安装状态分别以合并请求、签名构建与实际启动核对为准。
+- 本机日常版由 PR #255 的候选源码 `8633251` 签名构建，安装在主工作区 `dist/VoiceOS.app`。2026-11-29 已重启并核对常用资料库和笔记目录。
 
 ## 待集成
 
