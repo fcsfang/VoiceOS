@@ -69,20 +69,6 @@ private enum TopicCardPreview {
     case excerpt(String, sourceLabel: String)
     case summary(String)
 }
-private enum MaterialDayFormatting {
-    static let currentYear: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M月d日"
-        return formatter
-    }()
-    static let otherYear: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "yyyy年M月d日"
-        return formatter
-    }()
-}
 private enum WorkspaceRowChrome {
     /// Kept free at the trailing edge so the hover capsule never covers the status slot.
     static let actionGutter: CGFloat = 46
@@ -1253,14 +1239,7 @@ struct WorkspaceView: View {
             if buckets[day] == nil { order.append(day) }
             buckets[day, default: []].append(source)
         }
-        return order.map { MaterialDayGroup(id: $0, label: materialDayLabel($0), sources: buckets[$0] ?? []) }
-    }
-    private func materialDayLabel(_ date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "今天" }
-        if calendar.isDateInYesterday(date) { return "昨天" }
-        let formatter = calendar.isDate(date, equalTo: Date(), toGranularity: .year) ? MaterialDayFormatting.currentYear : MaterialDayFormatting.otherYear
-        return formatter.string(from: date)
+        return order.map { MaterialDayGroup(id: $0, label: WorkspaceDateLabels.relativeDay($0), sources: buckets[$0] ?? []) }
     }
     private var materials: some View {
         let catalog = recordCatalog

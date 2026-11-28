@@ -92,6 +92,11 @@ RULES = (
         re.compile(r"\bUPDATE\s+sources\s+SET\s+presentation_json\b", re.IGNORECASE),
         "Recording presentation writes belong in",
     ),
+    (
+        (Path("Sources/VoiceOSApp/WorkspaceDateLabels.swift"),),
+        re.compile(r'\.dateFormat\s*=\s*"(?:M月d日|yyyy年M月d日|HH:mm)"'),
+        "Workspace date formats belong in",
+    ),
 )
 
 
