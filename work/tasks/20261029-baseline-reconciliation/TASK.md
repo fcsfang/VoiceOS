@@ -52,6 +52,6 @@ owner: 主会话
 
 ## 链接
 
-- [ADR042](../../docs/adr/042-runtime-line-becomes-main.md)
+- [ADR042](../../../docs/adr/042-runtime-line-becomes-main.md)
 - 旧 main：`archive/main-migration-20261028`
 - 运行时线归档：`archive/pre-migration-runtime-20261028`

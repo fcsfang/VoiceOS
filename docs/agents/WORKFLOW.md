@@ -66,7 +66,7 @@
 3. 写一个具体的 `## 下一步`。如果被阻塞，写明需要的决定。
 4. 追加一条检查点，列出完成、证据、下一步和阻塞，然后提交。
 
-主会话同时刷新 `work/STATUS.md` 的进行中、阻塞和下一步。如果 PR 已经存在，推送分支并更新 PR。只是会话暂停且还没有 PR 时，按 pstack 的 Pause safely 处理，不为了暂停新开 PR 或推送。把任务卡写成 `wip:` 提交，留下恢复点。下一个 agent 在同一台机器上，或同一个 worktree 里，可以继续读。
+主会话同时刷新 `work/STATUS.md` 的进行中、阻塞和下一步。如果 PR 已经存在，推送分支并更新 PR。会话暂停且尚无 PR 时，把必要的工作和任务卡保存到本地分支，留下可恢复的提交。下一个 agent 在同一台机器上，或同一个 worktree 里，可以继续读。
 
 ## 并行可见性
 
@@ -76,7 +76,7 @@
 
 - 同一工作区先看 `git worktree list` 和 `git branch -a`，确认有哪些任务在并行。
 - 读另一个分支的任务卡用 `git show <branch>:work/tasks/<date>-<slug>/TASK.md`。
-- 跨机器或跨会话交接时，先开 PR 再推送，让任务卡随 PR 可见。没有 PR 时按 Pause safely 处理，不要假设对方能读到本地分支。
+- 需要跨机器交接时，先核对接收者能访问的分支或 PR，并提供任务卡路径。开 PR 或推送沿用本次任务的授权。
 
 ## 查找任务
 
@@ -96,7 +96,6 @@ rg -n '^status: (planning|in_progress|blocked|in_review)$' work/tasks/*/TASK.md 
 
 ## 与其他记录的关系
 
-- pstack 的 playbook 决定如何调查、实现和验证。
 - `work/` 保存跨会话的项目状态、任务状态和交接，是 agent 的工作记忆。
 - PR 保存交付内容、审查和 CI 结果。
 - 稳定文档保存长期事实。README 写当前行为和运行方式，ADR 写技术决策，`docs/product/` 写产品定义。
