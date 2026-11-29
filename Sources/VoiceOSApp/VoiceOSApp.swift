@@ -167,6 +167,7 @@ final class ControlCenter: ObservableObject {
     func materialNoteDidSave() {
         materialNotesRevision &+= 1
         scheduleNoteHistorySync()
+        queueKeyResultSuggestions()
     }
     @Published var noteHistorySyncIssue: String?
     @Published var noteHistorySyncing = false
@@ -581,6 +582,7 @@ final class ControlCenter: ObservableObject {
     @Published var englishBusy = false
     @Published var englishStatus = "选择一份我的英文原话，再明确发送文本反馈。"
     private var knowledgeReviewWorker: Task<Void, Never>?
+    private var keyResultSuggestionWorker: Task<Void, Never>?
     @Published var knowledgeReviews: [KnowledgeReviewRecord] = []
     @Published var knowledgeReviewBusy = false
     @Published var knowledgeReviewStatus = ""
@@ -1357,7 +1359,7 @@ final class ControlCenter: ObservableObject {
             resumeRecordingFollowups()
             resumeFolderWatch()
             queueRecordingTitles()
-            if modelConfigured { resumeKnowledgeReviews() }
+            if modelConfigured { resumeKnowledgeReviews(); resumeKeyResultSuggestions() }
             StartupTrace.mark("start.end")
                 recordingInbox.start(canProcess: { [weak self] in
                     guard let self else { return false }
@@ -5806,6 +5808,31 @@ extension ControlCenter {
                     await refresh(.knowledge)
                 }
             } catch { knowledgeReviewStatus = error.localizedDescription; await refresh(.knowledge) }
+        }
+    }
+
+    /// 笔记保存后的异步入口：入队该材料的建议分析并排空队列；保存路径不等待模型。
+    private func queueKeyResultSuggestions() {
+        guard initialized, let store, textModels?.keyResultSuggestion != nil else { return }
+        Task {
+            try? await store.enqueueKeyResultSuggestionRunsForLatestSavedNote()
+            resumeKeyResultSuggestions()
+        }
+    }
+
+    private func resumeKeyResultSuggestions() {
+        guard initialized, let store, let port = textModels?.keyResultSuggestion, keyResultSuggestionWorker == nil,
+              !fullRecordingBusy, !dictationActive else { return }
+        keyResultSuggestionWorker = Task {
+            defer { keyResultSuggestionWorker = nil }
+            do {
+                try await store.recoverKeyResultSuggestionRuns()
+                var attempted = Set<String>()
+                while let next = try await store.pendingKeyResultSuggestionRuns().first(where: { !attempted.contains($0.id) }) {
+                    try Task.checkCancellation(); attempted.insert(next.id)
+                    _ = try await store.processQueuedKeyResultSuggestionRun(id: next.id, using: port)
+                }
+            } catch {}
         }
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 79
+    static let schemaVersion = 80
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1583,6 +1583,47 @@ final class Database {
                 try execute("CREATE INDEX IF NOT EXISTS key_results_goal_position ON key_results(goal_id, position)")
                 try execute("CREATE INDEX IF NOT EXISTS key_result_progress_key_result_day ON key_result_progress(key_result_id, observed_day)")
                 try execute("PRAGMA user_version=79")
+            }
+
+        case 79:
+            try transaction {
+                // 分析运行是排队记录：同一来源、校正稿版本与笔记版本只分析一次。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS key_result_suggestion_runs (
+                  id TEXT PRIMARY KEY,
+                  source_id TEXT NOT NULL REFERENCES sources(id),
+                  transcript_version_id TEXT NOT NULL,
+                  note_id TEXT NOT NULL REFERENCES material_notes(id),
+                  observed_day TEXT NOT NULL,
+                  state TEXT NOT NULL CHECK(state IN ('queued','running','failed','completed')),
+                  error TEXT,
+                  created_at TEXT NOT NULL,
+                  updated_at TEXT NOT NULL,
+                  UNIQUE(source_id, transcript_version_id, note_id)
+                )
+                """)
+                try execute("CREATE INDEX IF NOT EXISTS key_result_suggestion_runs_state ON key_result_suggestion_runs(state)")
+                try execute("""
+                CREATE TABLE IF NOT EXISTS key_result_suggestions (
+                  id TEXT PRIMARY KEY,
+                  key_result_id TEXT NOT NULL REFERENCES key_results(id),
+                  source_id TEXT NOT NULL REFERENCES sources(id),
+                  transcript_version_id TEXT NOT NULL,
+                  span_id TEXT,
+                  quote TEXT NOT NULL,
+                  observed_day TEXT NOT NULL,
+                  suggested_numeric_value TEXT,
+                  suggested_status_value TEXT CHECK(suggested_status_value IN ('open','done')),
+                  reason TEXT NOT NULL,
+                  state TEXT NOT NULL CHECK(state IN ('pending','adopted','dismissed','expired')),
+                  evidence_key TEXT NOT NULL UNIQUE,
+                  created_at TEXT NOT NULL,
+                  updated_at TEXT NOT NULL
+                )
+                """)
+                try execute("CREATE INDEX IF NOT EXISTS key_result_suggestions_source ON key_result_suggestions(source_id)")
+                try execute("CREATE INDEX IF NOT EXISTS key_result_suggestions_key_result ON key_result_suggestions(key_result_id)")
+                try execute("PRAGMA user_version=80")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
