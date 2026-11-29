@@ -58,15 +58,19 @@ struct WorkspaceMonitorView: View {
                     sourceStatusSection
                 } else {
                     monitorLoadFailureNotice
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 24) {
-                            todayReportSection.frame(minWidth: 520)
-                            Divider()
-                            runBar.frame(width: 196, alignment: .leading)
-                        }
-                        VStack(alignment: .leading, spacing: 16) {
-                            todayReportSection
-                            runBar
+                    if monitorLoadState == .loading, !showSlowLoad {
+                        runBar
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .top, spacing: 24) {
+                                todayReportSection.frame(minWidth: 520)
+                                Divider()
+                                runBar.frame(width: 196, alignment: .leading)
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                todayReportSection
+                                runBar
+                            }
                         }
                     }
                     DisclosureGroup(isExpanded: $historyExpanded) {
@@ -315,8 +319,14 @@ struct WorkspaceMonitorView: View {
             WorkspaceListDivider()
             VStack(alignment: .leading, spacing: 10) {
                 if report.state == .failed {
-                    Text(report.headline).vosFont(WorkspaceText.rowTitle)
-                    Text(report.summary).vosFont(WorkspaceText.body)
+                    Label(report.headline, systemImage: "exclamationmark.triangle")
+                        .vosFont(WorkspaceText.meta.size, weight: .semibold)
+                        .foregroundStyle(palette.warning)
+                    Text(report.summary).vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 } else if !report.headline.isEmpty || !report.summary.isEmpty {
                     DisclosureGroup("报告摘要") {
                         VStack(alignment: .leading, spacing: 6) {
@@ -564,7 +574,7 @@ struct WorkspaceMonitorView: View {
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.caption).foregroundStyle(palette.secondaryText).frame(width: 12)
+                        .vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText).frame(width: 12)
                     Text(item.title).vosFont(WorkspaceText.rowTitle.size, weight: .medium)
                         .strikethrough(item.status == .dismissed)
                     Spacer(minLength: 12)

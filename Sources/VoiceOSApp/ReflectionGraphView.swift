@@ -495,7 +495,7 @@ struct ReflectionTimelineView: View {
             x: min(max(0, center.x * scale + 16 - graphViewport.width / 2), max(0, contentSize.width - graphViewport.width)),
             y: min(max(0, center.y * scale + 16 - graphViewport.height / 2), max(0, contentSize.height - graphViewport.height))
         )
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+        withAnimation(reduceMotion ? nil : WorkspaceMotion.scroll) {
             graphPosition.scrollTo(point: destination)
         }
     }

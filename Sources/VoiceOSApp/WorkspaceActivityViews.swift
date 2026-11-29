@@ -490,7 +490,7 @@ struct WorkspaceTaskView: View {
                 if reduceMotion {
                     proxy.scrollTo("progress-timeline", anchor: .top)
                 } else {
-                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo("progress-timeline", anchor: .top) }
+                    withAnimation(WorkspaceMotion.scroll) { proxy.scrollTo("progress-timeline", anchor: .top) }
                 }
             }
         }
@@ -1126,7 +1126,7 @@ struct WorkspaceTaskView: View {
         }
         .padding(.horizontal, 8)
         .background(feedbackHighlightID == record.id ? palette.selection : Color.clear, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: feedbackHighlightID)
+        .animation(reduceMotion ? nil : WorkspaceMotion.transient, value: feedbackHighlightID)
         .accessibilityElement(children: .contain)
     }
     private func timelineDot(latest: Bool) -> some View {
