@@ -70,7 +70,7 @@ struct TaskInitiationView: View {
                 stepStatus = ""
                 stepCommandID = UUID().uuidString
                 guard selectedID != nil else { return }
-                DispatchQueue.main.async { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo(packageAnchor, anchor: .top) } }
+                DispatchQueue.main.async { withAnimation(reduceMotion ? nil : WorkspaceMotion.scroll) { reader.scrollTo(packageAnchor, anchor: .top) } }
             }
         }
         .onAppear {
