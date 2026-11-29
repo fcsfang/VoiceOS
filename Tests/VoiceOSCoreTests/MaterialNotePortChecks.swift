@@ -3,7 +3,9 @@ import XCTest
 
 private struct NoteResponseTransport: ModelHTTPTransport {
     let body: [String: Any]
+    var checkRequest: (@Sendable (URLRequest) throws -> Void)? = nil
     func send(_ request: URLRequest) async throws -> ModelHTTPReply {
+        try checkRequest?(request)
         let text = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
         let envelope: [String: Any] = ["status": "completed", "id": "note-response-1",
             "output": [["type": "message", "role": "assistant", "status": "completed",
@@ -160,12 +162,42 @@ final class MaterialNotePortChecks: XCTestCase {
         XCTAssertEqual(kept.map(\.spanID), ["s2", "s2"], "第二个锚点不回到更早的 s1")
     }
 
+    func testDualTrackNoteSendsPairAndTimingWithoutRequiringLinks() async throws {
+        let pair = RecordingContext(personalSourceID: "mic", externalSourceID: "system",
+                                    sessionID: "recording", offsetMS: -8000, personalVersionID: "mic-v1",
+                                    externalVersionID: "system-v1", personalPolicyVersion: 1, externalPolicyVersion: 2)
+        let transport = NoteResponseTransport(body: [
+            "title": "先试五个人", "lead": NSNull(),
+            "blocks": [["kind": "text", "paragraphs": [["text": "先试五个人。", "quotes": []]]]]
+        ]) { request in
+            let body = try XCTUnwrap(request.httpBody)
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let message = try XCTUnwrap((payload["input"] as? [[String: String]])?.first)
+            let content = try XCTUnwrap(message["content"])
+            let input = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+            let pairs = try XCTUnwrap(input["recordingContexts"] as? [[String: Any]])
+            XCTAssertEqual(pairs.count, 1)
+            XCTAssertEqual(pairs.first?["personalSourceID"] as? String, "mic")
+            XCTAssertEqual(pairs.first?["externalSourceID"] as? String, "system")
+            XCTAssertEqual(pairs.first?["offsetMS"] as? Int, -8000)
+            XCTAssertTrue((payload["instructions"] as? String)?.contains("由你根据内容决定") == true)
+        }
+        let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
+                                                 apiKey: "fixture", model: "fixture-model", transport: transport)
+        let members = [
+            member("mic", "麦克风", transcript: "只给五个人试两天。", spans: []),
+            member("system", "电脑", transcript: "直接切全量。", spans: [])
+        ]
+        let note = try await port.writeNote(.init(members: members, recordingContexts: [pair]))
+        XCTAssertEqual(note.title, "先试五个人")
+    }
+
     func test身份包含provider模型与固定版本() throws {
         let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v6")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v7")
         XCTAssertEqual(port.identity.schemaVersion, "note-v5")
     }
 }

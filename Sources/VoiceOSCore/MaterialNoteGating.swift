@@ -20,6 +20,14 @@ public enum MaterialNoteGating {
         return nil
     }
 
+    public static func recordingContext(sourceID: String, catalog: [String: SourceRecord]) -> RecordingContext? {
+        guard let personal = catalog[sourceID], let pair = personal.presentation?.recordingContext,
+              let external = catalog[pair.externalSourceID],
+              pair.canSupplyContext(personalSourceID: sourceID, personal: personal, external: external),
+              unavailableReason(memberIDs: [sourceID, pair.externalSourceID], catalog: catalog) == nil else { return nil }
+        return pair
+    }
+
     /// 当前库中每位成员的转写版本映射；缺失的成员与没有版本的成员不参与映射。
     public static func transcriptVersions(memberIDs: [String], catalog: [String: SourceRecord]) -> [String: String] {
         var versions: [String: String] = [:]
@@ -38,6 +46,7 @@ public struct MaterialNoteMemberSnapshot: Equatable, Sendable {
     public let policyVersion: Int
     public let localOnly: Bool
     public let state: String
+    private let recordingContext: RecordingContext?
 
     public init(_ record: SourceRecord) {
         sourceID = record.id
@@ -45,6 +54,7 @@ public struct MaterialNoteMemberSnapshot: Equatable, Sendable {
         policyVersion = record.policyVersion
         localOnly = record.localOnly
         state = record.state
+        recordingContext = record.presentation?.recordingContext
     }
 
     /// 材料仍在库中、仍处于可参与生成的状态，且四个字段与快照一致。
@@ -52,6 +62,7 @@ public struct MaterialNoteMemberSnapshot: Equatable, Sendable {
         guard let record else { return false }
         return record.state == state && record.transcriptVersionID == transcriptVersionID &&
             record.policyVersion == policyVersion && record.localOnly == localOnly &&
+            record.presentation?.recordingContext == recordingContext &&
             ["saved", "reference_only"].contains(record.state)
     }
 }
