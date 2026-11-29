@@ -123,14 +123,14 @@ extension VoiceOSStore {
         var hits: [RetrievalHit] = []
         for match in matches {
             guard let doc = lookup[match.documentID], match.score.isFinite, (0...1).contains(match.score), ["exact","local_semantic"].contains(match.method) else { throw VoiceOSError("检索端口返回无效候选") }
-            let hit = RetrievalHit(document:doc,method:match.method,score:match.score)
-            // A late result cannot resurrect corrected or newly restricted content.
-            try validateRetrievalHit(hit); hits.append(hit)
+            hits.append(RetrievalHit(document: doc, method: match.method, score: match.score))
         }
         hits.sort { if $0.method != $1.method { return $0.method == "exact" }; if $0.score != $1.score { return $0.score > $1.score }; return $0.id < $1.id }
         var seen: Set<String> = []
         let unique = hits.filter { seen.insert($0.document.sourceID).inserted }
         let result = RetrievalResult(hits:Array(unique.prefix(limit)),scannedSources:Set(docs.map(\.sourceID)).count,scannedFragments:docs.count,matchingSources:unique.count,window:window,corpusDigest:corpusDigest)
+        // Hits use our original documents, not text supplied by the ranker.
+        // Rebuilding the corpus also checks unmatched sources and empty results.
         try validateRetrievalResult(result)
         return result
     }

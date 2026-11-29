@@ -3,6 +3,18 @@ import Foundation
 @testable import VoiceOSCore
 import VoiceOSPlatform
 
+private struct ChangingCorpusRanker: LocalRetrievalPort {
+    let change: @Sendable () async throws -> Void
+
+    func rank(query: String, documents: [RetrievalDocument], semantic: Bool) async throws -> [RetrievalMatch] {
+        let matches = documents.filter { $0.text.contains(query) }.map {
+            RetrievalMatch(documentID: $0.id, score: 1, method: "exact")
+        }
+        try await change()
+        return matches
+    }
+}
+
 final class SearchIndexChecks: XCTestCase {
     private var root: URL!
     override func setUpWithError() throws {
@@ -574,6 +586,25 @@ final class SearchIndexChecks: XCTestCase {
             XCTFail("旧版检索结果应拒绝")
         } catch let error as VoiceOSError {
             XCTAssertTrue(error.message.contains("检索出处或权限已变化"))
+        }
+    }
+
+    func testRetrievalRejectsCorpusChangesDuringRankingEvenWithoutHits() async throws {
+        let store = try await openStore()
+        let id = try await store.recordUserExpression("排序开始前的资料。")
+        for query in ["排序开始", "当前没有这条结果"] {
+            let record = try await store.sourceRecord(id: id)
+            let versionID = try XCTUnwrap(record?.transcriptVersionID)
+            let revisedText = try XCTUnwrap(record?.transcript) + query
+            let ranker = ChangingCorpusRanker {
+                _ = try await store.correctTranscript(sourceID: id, expectedVersionID: versionID, text: revisedText)
+            }
+            do {
+                _ = try await store.retrieve(query, using: ranker)
+                XCTFail("排序期间原话已经变化，旧检索结果应拒绝")
+            } catch let error as VoiceOSError {
+                XCTAssertEqual(error.message, "历史资料已变化，请重新查找")
+            }
         }
     }
 
