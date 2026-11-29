@@ -334,6 +334,18 @@ struct WorkspaceTaskView: View {
     @State private var recurrenceBusy = false
     @State private var locationLabel: String?
     @State private var goalProgress: GoalProgress?
+    @State private var keyResults: [KeyResult] = []
+    @State private var keyResultCurrents: [String: KeyResultCurrent] = [:]
+    @State private var keyResultPeriod: GoalPeriod?
+    @State private var keyResultsLoaded = false
+    @State private var keyResultsLoading = false
+    @State private var keyResultPlaceholderVisible = false
+    @State private var keyResultsError: String?
+    @State private var addingKeyResult = false
+    @State private var editingKeyResult: KeyResult?
+    @State private var recordingKeyResult: KeyResult?
+    @State private var historyKeyResult: KeyResult?
+    @State private var editingGoalPeriod = false
     @State private var derivedCache = TaskDetailDerivedCache()
     @FocusState private var pageFocused: Bool
     /// One build per records/secondary generation or action change. Predicates
@@ -726,6 +738,7 @@ struct WorkspaceTaskView: View {
                     feedbackDraftEditor.padding(18).background(palette.selection, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
                 }
                 if showsTaskCard { taskCard }
+                if action.kind == "opportunity", action.nature == "goal" { keyResultsCard }
                 if delegating {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("让 AI 推进这件事").vosFont(WorkspaceText.rowTitle).accessibilityAddTraits(.isHeader)
@@ -820,6 +833,7 @@ struct WorkspaceTaskView: View {
         }
         .task(id: action.id + String(action.version) + String(model.recentOutcomes.count)) { await loadFeedback() }
         .workspaceSlowLoading(feedbackLoading, into: $feedbackPlaceholderVisible)
+        .workspaceSlowLoading(keyResultsLoading, into: $keyResultPlaceholderVisible)
         .task(id: action.id + String(action.version)) { await loadPlan() }
         .task(id: action.id + String(action.version)) {
             recurrence = await model.actionRecurrence(action.id)
@@ -827,12 +841,28 @@ struct WorkspaceTaskView: View {
         }
         .task(id: action.id + String(action.version)) { await loadRevisions() }
         .task(id: goalProgressKey) { await loadGoalProgress() }
+        .task(id: keyResultTaskKey) { await loadKeyResults() }
         .sheet(isPresented: $confirming) { ConfirmTaskView(action: action, model: model) { confirming = false } }
         .sheet(isPresented: $showingSettings) { if let settings { ReminderSettingsView(action: action, snapshot: settings, model: model) { showingSettings = false } } }
         .sheet(item: $scheduleAction) { action in ActionScheduleEditor(action: action, model: model) { scheduleAction = nil } }
         .sheet(isPresented: $showingFeedback, onDismiss: { Task { await loadFeedback() } }) { ActionFeedbackView(action: action, model: model) { showingFeedback = false } }
         .sheet(isPresented: $showingNextActionForm) {
             NextActionFormSheet(model: model, outcome: action, onAdded: { _ in nextActionNotice = "已添加下一步" })
+        }
+        .sheet(isPresented: $addingKeyResult) {
+            KeyResultFormSheet(model: model, goalID: action.id, existing: nil) { Task { await loadKeyResults() } }
+        }
+        .sheet(item: $editingKeyResult) { result in
+            KeyResultFormSheet(model: model, goalID: action.id, existing: result) { Task { await loadKeyResults() } }
+        }
+        .sheet(item: $recordingKeyResult) { result in
+            KeyResultProgressSheet(model: model, result: result, current: keyResultCurrents[result.id], period: keyResultPeriod) { Task { await loadKeyResults() } }
+        }
+        .sheet(item: $historyKeyResult) { result in
+            KeyResultHistorySheet(model: model, result: result, openSource: openSource) { Task { await loadKeyResults() } }
+        }
+        .sheet(isPresented: $editingGoalPeriod) {
+            GoalPeriodSheet(model: model, goalID: action.id, existing: keyResultPeriod) { Task { await loadKeyResults() } }
         }
         .alert(isQuestion ? "想清楚了？" : "标记这个目标已达成？", isPresented: $confirmingCompleteOutcome) {
             Button(isQuestion ? "想清楚了" : "标记达成") { completeOutcome() }
@@ -1192,6 +1222,124 @@ struct WorkspaceTaskView: View {
     private func loadGoalProgress() async {
         guard action.kind == "opportunity", action.nature == "goal", let store = model.store else { return }
         goalProgress = try? await store.goalProgress(actionID: action.id)
+    }
+    private var keyResultTaskKey: String { action.id + String(action.version) }
+    private var keyResultEditable: Bool { current }
+    @ViewBuilder private var keyResultsCard: some View {
+        WorkspaceSettingsCard(title: "关键结果", subtitle: "用数值或完成状态衡量目标进展") {
+            VStack(alignment: .leading, spacing: 0) {
+                keyResultsPeriodRow
+                WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
+                keyResultsList
+                if let keyResultsError {
+                    HStack(spacing: 10) {
+                        WorkspaceNoticeText(message: keyResultsError, severity: .danger)
+                        Button("重试") { Task { await loadKeyResults() } }
+                            .buttonStyle(.workspaceQuietCompact)
+                            .accessibilityLabel("重试读取关键结果")
+                    }
+                    .padding(.horizontal, WorkspaceMetrics.rowInset)
+                    .padding(.vertical, WorkspaceMetrics.rowPadding)
+                }
+            }
+        }
+    }
+    @ViewBuilder private var keyResultsList: some View {
+        if !keyResultsLoaded {
+            if keyResultPlaceholderVisible {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Text("正在读取关键结果…").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                }
+                .padding(.horizontal, WorkspaceMetrics.rowInset)
+                .padding(.vertical, WorkspaceMetrics.rowPadding)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("正在读取关键结果")
+            }
+        } else if keyResults.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("还没有关键结果。").vosFont(WorkspaceText.body)
+                Text("先写下一个数值或完成状态，之后用手工记录或录音建议推进它。")
+                    .vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).lineSpacing(3)
+                Button("新建关键结果", systemImage: "plus") { addingKeyResult = true }
+                    .buttonStyle(.workspaceSecondaryCompact)
+                    .disabled(!keyResultEditable)
+                    .accessibilityLabel("新建关键结果")
+            }
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
+            .padding(.vertical, WorkspaceMetrics.rowPadding)
+        } else {
+            ForEach(keyResults) { result in
+                KeyResultRow(result: result,
+                             current: keyResultCurrents[result.id],
+                             editable: keyResultEditable,
+                             periodSet: keyResultPeriod != nil,
+                             record: { recordingKeyResult = result },
+                             history: { historyKeyResult = result },
+                             edit: { editingKeyResult = result })
+                if result.id != keyResults.last?.id {
+                    WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
+                }
+            }
+            WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
+            HStack {
+                Button("新建关键结果", systemImage: "plus") { addingKeyResult = true }
+                    .buttonStyle(.workspaceQuietCompact)
+                    .disabled(!keyResultEditable)
+                    .accessibilityLabel("新建关键结果")
+                Spacer()
+            }
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
+            .padding(.vertical, WorkspaceMetrics.rowPadding)
+        }
+    }
+    private var keyResultsPeriodRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("目标周期").vosFont(WorkspaceText.body)
+                if let period = keyResultPeriod {
+                    Text(KeyResultText.day(period.startDay) + " 至 " + KeyResultText.day(period.endDay))
+                        .vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                } else {
+                    Text("还没有设置周期；记录进展前先确定起止日期。")
+                        .vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                }
+            }
+            Spacer(minLength: 12)
+            if keyResultPeriod == nil {
+                Button("设置目标周期") { editingGoalPeriod = true }
+                    .buttonStyle(.workspaceSecondaryCompact)
+                    .disabled(!keyResultEditable)
+                    .accessibilityLabel("设置目标周期")
+            } else {
+                Button("编辑周期") { editingGoalPeriod = true }
+                    .buttonStyle(.workspaceQuietCompact)
+                    .disabled(!keyResultEditable)
+                    .accessibilityLabel("编辑目标周期")
+            }
+        }
+        .padding(.horizontal, WorkspaceMetrics.rowInset)
+        .padding(.vertical, WorkspaceMetrics.rowPadding)
+    }
+    private func loadKeyResults() async {
+        guard action.kind == "opportunity", action.nature == "goal", let store = model.store else { return }
+        keyResultsLoading = true
+        defer { keyResultsLoading = false }
+        do {
+            let period = try await store.goalPeriod(goalID: action.id)
+            let results = try await store.keyResults(goalID: action.id)
+            var currents: [String: KeyResultCurrent] = [:]
+            for result in results {
+                currents[result.id] = try await store.currentValue(keyResultID: result.id)
+            }
+            keyResultPeriod = period
+            keyResults = results
+            keyResultCurrents = currents
+            keyResultsError = nil
+            keyResultsLoaded = true
+        } catch {
+            keyResultsError = "读取关键结果失败：" + error.localizedDescription
+        }
     }
     /// Page-level keys fire only while the page itself holds focus; a focused
     /// text field receives the keystroke instead.
@@ -1689,6 +1837,684 @@ extension ControlCenter {
             status = error.localizedDescription
             await refresh()
             return false
+        }
+    }
+}
+
+// MARK: - Key results
+
+private enum KeyResultText {
+    static func day(_ day: String?) -> String {
+        guard let day else { return "日期未知" }
+        guard let date = TimestampFormatting.dayDate(day) else { return day }
+        return WorkspaceDateLabels.relativeDay(date)
+    }
+
+    static func origin(_ origin: ProgressOrigin?) -> String {
+        switch origin {
+        case .manual?: return "手工"
+        case .noteSuggestion?: return "笔记建议"
+        case .financeReview?: return "财务回顾"
+        case nil: return "未知来源"
+        }
+    }
+
+    static func status(_ status: KeyResultStatus?) -> String {
+        (status ?? .open) == .done ? "已完成" : "未完成"
+    }
+
+    static func value(_ progress: KeyResultProgress, unit: String?) -> String {
+        if let numeric = progress.numericValue {
+            let unitText = unit.map { " " + $0 } ?? ""
+            return numeric + unitText
+        }
+        return status(progress.statusValue)
+    }
+}
+
+private struct KeyResultRow: View {
+    @Environment(\.workspacePalette) private var palette
+    let result: KeyResult
+    let current: KeyResultCurrent?
+    let editable: Bool
+    let periodSet: Bool
+    let record: () -> Void
+    let history: () -> Void
+    let edit: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(result.title).vosFont(WorkspaceText.body).textSelection(.enabled)
+                Spacer(minLength: 8)
+                Button("记录进展", action: record)
+                    .buttonStyle(.workspaceSecondaryCompact)
+                    .disabled(!editable || !periodSet)
+                    .help(periodSet ? "记录一次新的进展" : "先设置目标周期")
+                    .accessibilityLabel("记录进展：" + result.title)
+                Button("历史", action: history)
+                    .buttonStyle(.workspaceQuietCompact)
+                    .accessibilityLabel("查看进展历史：" + result.title)
+                Button("编辑", action: edit)
+                    .buttonStyle(.workspaceQuietCompact)
+                    .disabled(!editable)
+                    .accessibilityLabel("编辑关键结果：" + result.title)
+            }
+            switch result.kind {
+            case .numeric: numericLine
+            case .status: statusLine
+            }
+            if !periodSet {
+                Text("记录进展前先设置目标周期。").vosFont(WorkspaceText.meta).foregroundStyle(palette.warning)
+            }
+        }
+        .padding(.horizontal, WorkspaceMetrics.rowInset)
+        .padding(.vertical, WorkspaceMetrics.rowPadding)
+    }
+
+    private var numericLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(numericSummary).vosFont(WorkspaceText.body, monospacedDigit: true)
+            Text(numericMeta).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+        }
+    }
+
+    private var numericSummary: String {
+        let unitText = result.unit.map { " " + $0 } ?? ""
+        let currentText = current?.numericValue ?? result.startValue ?? "—"
+        let targetText = result.targetValue ?? "—"
+        return "当前 " + currentText + unitText + " / 目标 " + targetText + unitText
+    }
+
+    private var numericMeta: String {
+        guard let day = current?.observedDay else {
+            return result.startValue.map { "还没有观测，从起始值 " + $0 + " 开始" } ?? "还没有观测"
+        }
+        return "最近观测 " + KeyResultText.day(day) + " · 来源 " + KeyResultText.origin(current?.origin)
+    }
+
+    private var statusLine: some View {
+        HStack(spacing: 10) {
+            WorkspaceBadge(text: KeyResultText.status(current?.statusValue),
+                           tone: (current?.statusValue ?? .open) == .done ? .success : .neutral)
+            Text(statusMeta).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+        }
+    }
+
+    private var statusMeta: String {
+        guard let day = current?.observedDay else { return "还没有变更记录" }
+        return "最近变更 " + KeyResultText.day(day) + " · 来源 " + KeyResultText.origin(current?.origin)
+    }
+}
+
+private struct KeyResultFormSheet: View {
+    @Environment(\.workspacePalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: ControlCenter
+    let goalID: String
+    let existing: KeyResult?
+    let onSaved: () -> Void
+    @State private var title: String
+    @State private var kind: KeyResultKind
+    @State private var unit: String
+    @State private var startValue: String
+    @State private var targetValue: String
+    @State private var error = ""
+    @State private var busy = false
+    @FocusState private var titleFocused: Bool
+
+    init(model: ControlCenter, goalID: String, existing: KeyResult?, onSaved: @escaping () -> Void) {
+        _model = ObservedObject(wrappedValue: model)
+        self.goalID = goalID
+        self.existing = existing
+        self.onSaved = onSaved
+        _title = State(initialValue: existing?.title ?? "")
+        _kind = State(initialValue: existing?.kind ?? .numeric)
+        _unit = State(initialValue: existing?.unit ?? "")
+        _startValue = State(initialValue: existing?.startValue ?? "")
+        _targetValue = State(initialValue: existing?.targetValue ?? "")
+    }
+
+    private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var numericInputInvalid: Bool {
+        (isNonEmpty(startValue) && KeyResult.normalizeDecimal(startValue) == nil)
+            || (isNonEmpty(targetValue) && KeyResult.normalizeDecimal(targetValue) == nil)
+    }
+    private var canSave: Bool {
+        guard !trimmedTitle.isEmpty else { return false }
+        guard kind == .numeric else { return true }
+        return KeyResult.normalizeDecimal(startValue) != nil && KeyResult.normalizeDecimal(targetValue) != nil
+    }
+
+    private func isNonEmpty(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(existing == nil ? "新建关键结果" : "编辑关键结果")
+                .vosFont(WorkspaceText.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(existing == nil ? "关键结果用来判断目标是否在推进：数值看变化，完成状态看是否达成。"
+                 : "类型创建后不可更改；调整标题、单位与数值不影响已有进展记录。")
+                .vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("标题").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                TextField("关键结果标题", text: $title)
+                    .workspaceFieldSurface()
+                    .focused($titleFocused)
+                    .disabled(busy)
+                    .accessibilityLabel("关键结果标题")
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("类型").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                Picker("类型", selection: $kind) {
+                    Text("数值").tag(KeyResultKind.numeric)
+                    Text("完成状态").tag(KeyResultKind.status)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .disabled(busy || existing != nil)
+            }
+            if kind == .numeric {
+                keyResultField("单位", placeholder: "如 本、元（可留空）", text: $unit)
+                keyResultField("起始值", placeholder: "如 0", text: $startValue)
+                keyResultField("目标值", placeholder: "如 12", text: $targetValue)
+                if numericInputInvalid {
+                    WorkspaceNoticeText(message: "起始值和目标值需为数字，例如 0 或 3.5。", severity: .danger)
+                }
+            }
+            if !error.isEmpty { WorkspaceNoticeText(message: error, severity: .danger) }
+            HStack {
+                Button("取消") { dismiss() }
+                    .buttonStyle(.workspaceSecondary)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(busy)
+                Spacer()
+                Button(existing == nil ? "创建" : "保存") { save() }
+                    .buttonStyle(.workspacePrimary)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(busy || !canSave)
+                    .accessibilityLabel(existing == nil ? "创建关键结果" : "保存关键结果")
+            }
+        }
+        .padding(WorkspaceMetrics.contentPadding)
+        .frame(width: WorkspaceMetrics.modalSmall)
+        .workspaceModalSurface()
+        .interactiveDismissDisabled(busy)
+        .task {
+            try? await Task.sleep(for: .milliseconds(100))
+            titleFocused = true
+        }
+    }
+
+    @ViewBuilder private func keyResultField(_ label: String, placeholder: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+            TextField(placeholder, text: text)
+                .workspaceFieldSurface()
+                .disabled(busy)
+                .accessibilityLabel(label)
+        }
+    }
+
+    private func save() {
+        guard canSave, !busy else { return }
+        busy = true
+        error = ""
+        let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
+        let unitValue = trimmedUnit.isEmpty ? nil : trimmedUnit
+        let start: String? = kind == .numeric ? KeyResult.normalizeDecimal(startValue) : nil
+        let target: String? = kind == .numeric ? KeyResult.normalizeDecimal(targetValue) : nil
+        Task {
+            defer { busy = false }
+            guard let store = model.store else { error = "资料库尚未打开"; return }
+            do {
+                if let existing {
+                    try await store.updateKeyResult(id: existing.id, title: trimmedTitle, unit: unitValue,
+                                                    startValue: start, targetValue: target)
+                } else {
+                    _ = try await store.addKeyResult(goalID: goalID, title: trimmedTitle, kind: kind,
+                                                     unit: unitValue, startValue: start, targetValue: target)
+                }
+                onSaved()
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct KeyResultProgressSheet: View {
+    @Environment(\.workspacePalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: ControlCenter
+    let result: KeyResult
+    let current: KeyResultCurrent?
+    let period: GoalPeriod?
+    let onSaved: () -> Void
+    @State private var numericValue = ""
+    @State private var status: KeyResultStatus
+    @State private var observedDate = Date()
+    @State private var error = ""
+    @State private var busy = false
+    @FocusState private var valueFocused: Bool
+
+    init(model: ControlCenter, result: KeyResult, current: KeyResultCurrent?, period: GoalPeriod?, onSaved: @escaping () -> Void) {
+        _model = ObservedObject(wrappedValue: model)
+        self.result = result
+        self.current = current
+        self.period = period
+        self.onSaved = onSaved
+        _status = State(initialValue: current?.statusValue ?? .open)
+    }
+
+    private var isNumeric: Bool { result.kind == .numeric }
+    private var trimmedNumeric: String { numericValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var numericInvalid: Bool { !trimmedNumeric.isEmpty && KeyResult.normalizeDecimal(trimmedNumeric) == nil }
+    private var canSave: Bool {
+        if isNumeric { return KeyResult.normalizeDecimal(trimmedNumeric) != nil }
+        return true
+    }
+    private var periodHint: String {
+        if let period {
+            return "观测日需在目标周期内（" + KeyResultText.day(period.startDay) + " 至 " + KeyResultText.day(period.endDay) + "）。"
+        }
+        return "还没有设置目标周期；记录前需要先设置周期。"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("记录进展").vosFont(WorkspaceText.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(result.title).vosFont(WorkspaceText.rowTitle)
+            Text(periodHint).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+            if isNumeric {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("新数值").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                    TextField("例如 3 或 3.5", text: $numericValue)
+                        .workspaceFieldSurface()
+                        .focused($valueFocused)
+                        .disabled(busy)
+                        .accessibilityLabel("新的数值")
+                    Text("当前 " + (current?.numericValue ?? result.startValue ?? "—") + (result.unit.map { " " + $0 } ?? ""))
+                        .vosFont(WorkspaceText.meta).foregroundStyle(palette.tertiaryText)
+                }
+                if numericInvalid {
+                    WorkspaceNoticeText(message: "请输入数字，例如 3 或 3.5。", severity: .danger)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("完成状态").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                    Picker("完成状态", selection: $status) {
+                        Text("未完成").tag(KeyResultStatus.open)
+                        Text("已完成").tag(KeyResultStatus.done)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().disabled(busy)
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("观测日").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                DatePicker("观测日", selection: $observedDate, displayedComponents: [.date])
+                    .labelsHidden().datePickerStyle(.field).disabled(busy)
+            }
+            if !error.isEmpty { WorkspaceNoticeText(message: error, severity: .danger) }
+            HStack {
+                Button("取消") { dismiss() }
+                    .buttonStyle(.workspaceSecondary)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(busy)
+                Spacer()
+                Button("保存进展") { save() }
+                    .buttonStyle(.workspacePrimary)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(busy || !canSave)
+                    .accessibilityLabel("保存进展")
+            }
+        }
+        .padding(WorkspaceMetrics.contentPadding)
+        .frame(width: WorkspaceMetrics.modalSmall)
+        .workspaceModalSurface()
+        .interactiveDismissDisabled(busy)
+        .task {
+            guard isNumeric else { return }
+            try? await Task.sleep(for: .milliseconds(100))
+            valueFocused = true
+        }
+    }
+
+    private func save() {
+        guard canSave, !busy else { return }
+        busy = true
+        error = ""
+        let day = TimestampFormatting.dayString(observedDate)
+        let numeric: String? = isNumeric ? KeyResult.normalizeDecimal(trimmedNumeric) : nil
+        let statusValue: KeyResultStatus? = isNumeric ? nil : status
+        Task {
+            defer { busy = false }
+            guard let store = model.store else { error = "资料库尚未打开"; return }
+            do {
+                _ = try await store.recordProgress(keyResultID: result.id, observedDay: day,
+                                                   numericValue: numeric, statusValue: statusValue, origin: .manual)
+                onSaved()
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct GoalPeriodSheet: View {
+    @Environment(\.workspacePalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: ControlCenter
+    let goalID: String
+    let existing: GoalPeriod?
+    let onSaved: () -> Void
+    @State private var startDate: Date
+    @State private var endDate: Date
+    @State private var error = ""
+    @State private var busy = false
+
+    init(model: ControlCenter, goalID: String, existing: GoalPeriod?, onSaved: @escaping () -> Void) {
+        _model = ObservedObject(wrappedValue: model)
+        self.goalID = goalID
+        self.existing = existing
+        self.onSaved = onSaved
+        let fallback = GoalPeriodDefault.currentQuarter()
+        _startDate = State(initialValue: existing.flatMap { TimestampFormatting.dayDate($0.startDay) } ?? fallback.start)
+        _endDate = State(initialValue: existing.flatMap { TimestampFormatting.dayDate($0.endDay) } ?? fallback.end)
+    }
+
+    private var startDay: String { TimestampFormatting.dayString(startDate) }
+    private var endDay: String { TimestampFormatting.dayString(endDate) }
+    private var orderInvalid: Bool { startDay > endDay }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(existing == nil ? "设置目标周期" : "编辑目标周期")
+                .vosFont(WorkspaceText.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text("记录进展时，观测日需要落在目标周期内。")
+                .vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("开始日").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                DatePicker("开始日", selection: $startDate, displayedComponents: [.date])
+                    .labelsHidden().datePickerStyle(.field).disabled(busy)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("结束日").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                DatePicker("结束日", selection: $endDate, displayedComponents: [.date])
+                    .labelsHidden().datePickerStyle(.field).disabled(busy)
+            }
+            if orderInvalid {
+                WorkspaceNoticeText(message: "结束日不能早于开始日。", severity: .danger)
+            }
+            if !error.isEmpty { WorkspaceNoticeText(message: error, severity: .danger) }
+            HStack {
+                Button("取消") { dismiss() }
+                    .buttonStyle(.workspaceSecondary)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(busy)
+                Spacer()
+                Button("保存周期") { save() }
+                    .buttonStyle(.workspacePrimary)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(busy || orderInvalid)
+                    .accessibilityLabel("保存目标周期")
+            }
+        }
+        .padding(WorkspaceMetrics.contentPadding)
+        .frame(width: WorkspaceMetrics.modalSmall)
+        .workspaceModalSurface()
+        .interactiveDismissDisabled(busy)
+    }
+
+    private func save() {
+        guard !busy, !orderInvalid else { return }
+        busy = true
+        error = ""
+        Task {
+            defer { busy = false }
+            guard let store = model.store else { error = "资料库尚未打开"; return }
+            do {
+                try await store.setGoalPeriod(goalID: goalID, startDay: startDay, endDay: endDay)
+                onSaved()
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+private enum GoalPeriodDefault {
+    static func currentQuarter(now: Date = Date()) -> (start: Date, end: Date) {
+        let calendar = Calendar.current
+        let components = calendar.dateComponents([.year, .month], from: now)
+        let month = components.month ?? 1
+        let startMonth = ((month - 1) / 3) * 3 + 1
+        let start = calendar.date(from: DateComponents(year: components.year, month: startMonth, day: 1)) ?? now
+        let end = calendar.date(byAdding: DateComponents(month: 3, day: -1), to: start) ?? now
+        return (start, end)
+    }
+}
+
+private struct KeyResultHistorySheet: View {
+    @Environment(\.workspacePalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: ControlCenter
+    let result: KeyResult
+    let openSource: (String) -> Void
+    let onSaved: () -> Void
+    @State private var records: [KeyResultProgress] = []
+    @State private var loaded = false
+    @State private var loading = false
+    @State private var placeholderVisible = false
+    @State private var error = ""
+    @State private var correcting: KeyResultProgress?
+    @State private var correctionValue = ""
+    @State private var correctionStatus: KeyResultStatus = .open
+    @State private var correctionError = ""
+    @State private var correctionBusy = false
+    @FocusState private var correctionFocused: Bool
+
+    init(model: ControlCenter, result: KeyResult, openSource: @escaping (String) -> Void, onSaved: @escaping () -> Void) {
+        _model = ObservedObject(wrappedValue: model)
+        self.result = result
+        self.openSource = openSource
+        self.onSaved = onSaved
+    }
+
+    private var supersededIDs: Set<String> { Set(records.compactMap { $0.supersedesID }) }
+    private var correctionInputInvalid: Bool {
+        let trimmed = correctionValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && KeyResult.normalizeDecimal(trimmed) == nil
+    }
+    private var correctionIncomplete: Bool {
+        guard correcting?.numericValue != nil else { return false }
+        return KeyResult.normalizeDecimal(correctionValue.trimmingCharacters(in: .whitespacesAndNewlines)) == nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("进展历史").vosFont(WorkspaceText.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(result.title).vosFont(WorkspaceText.rowTitle)
+            Text("观测日、确认值与来源。更正会保留原记录，并追加一条新的有效记录。")
+                .vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !loaded {
+                        if placeholderVisible {
+                            HStack(spacing: 10) {
+                                ProgressView().controlSize(.small).accessibilityHidden(true)
+                                Text("正在读取进展历史…").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                            }
+                            .padding(.vertical, WorkspaceMetrics.rowPadding)
+                        }
+                    } else if records.isEmpty {
+                        Text("还没有进展记录。记录进展后会出现在这里。")
+                            .vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText)
+                            .padding(.vertical, WorkspaceMetrics.rowPadding)
+                    } else {
+                        ForEach(records) { record in
+                            historyRow(record)
+                            if record.id != records.last?.id {
+                                WorkspaceListDivider()
+                            }
+                        }
+                    }
+                    if !error.isEmpty {
+                        HStack(spacing: 10) {
+                            WorkspaceNoticeText(message: error, severity: .danger)
+                            Button("重试") { Task { await loadHistory() } }
+                                .buttonStyle(.workspaceQuietCompact)
+                                .accessibilityLabel("重试读取进展历史")
+                        }
+                        .padding(.vertical, WorkspaceMetrics.rowPadding)
+                    }
+                    if let correcting {
+                        WorkspaceListDivider()
+                        correctionEditor(correcting)
+                    }
+                }
+            }
+            .frame(maxHeight: 430)
+            HStack {
+                Spacer()
+                Button("关闭") { dismiss() }
+                    .buttonStyle(.workspaceSecondary)
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(WorkspaceMetrics.contentPadding)
+        .frame(width: WorkspaceMetrics.modalSmall)
+        .workspaceModalSurface()
+        .interactiveDismissDisabled(correctionBusy)
+        .task { await loadHistory() }
+        .workspaceSlowLoading(loading, into: $placeholderVisible)
+    }
+
+    @ViewBuilder private func historyRow(_ record: KeyResultProgress) -> some View {
+        let effective = !supersededIDs.contains(record.id)
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(KeyResultText.value(record, unit: result.unit))
+                        .vosFont(WorkspaceText.body, monospacedDigit: record.numericValue != nil)
+                    if record.supersedesID != nil {
+                        WorkspaceBadge(text: "更正", tone: .neutral)
+                    }
+                }
+                Text("观测 " + KeyResultText.day(record.observedDay) + " · 来源 " + KeyResultText.origin(record.origin))
+                    .vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                Text(recordStamp(record)).vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
+                if let source = record.source {
+                    Text("原话：" + source.quote)
+                        .vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText)
+                        .lineLimit(3).textSelection(.enabled)
+                    if model.records.contains(where: { $0.id == source.sourceID }) {
+                        Button("查看原话") {
+                            dismiss()
+                            openSource(source.sourceID)
+                        }.buttonStyle(.workspaceQuietCompact)
+                            .accessibilityLabel("查看这条进展的原话")
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            if effective {
+                Button("更正") { beginCorrection(record) }
+                    .buttonStyle(.workspaceQuietCompact)
+                    .disabled(correctionBusy)
+                    .accessibilityLabel("更正这条进展记录")
+            }
+        }
+        .padding(.vertical, WorkspaceMetrics.rowPadding)
+    }
+
+    @ViewBuilder private func correctionEditor(_ record: KeyResultProgress) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("更正 " + KeyResultText.day(record.observedDay) + " 的记录").vosFont(WorkspaceText.rowTitle)
+            Text("原记录保留；更正后的值成为这条观测的当前结果。")
+                .vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+            if record.numericValue != nil {
+                TextField("新数值", text: $correctionValue)
+                    .workspaceFieldSurface()
+                    .focused($correctionFocused)
+                    .disabled(correctionBusy)
+                    .accessibilityLabel("更正后的数值")
+                if correctionInputInvalid {
+                    WorkspaceNoticeText(message: "请输入数字，例如 3 或 3.5。", severity: .danger)
+                }
+            } else {
+                Picker("完成状态", selection: $correctionStatus) {
+                    Text("未完成").tag(KeyResultStatus.open)
+                    Text("已完成").tag(KeyResultStatus.done)
+                }
+                .pickerStyle(.segmented).labelsHidden().disabled(correctionBusy)
+            }
+            if !correctionError.isEmpty { WorkspaceNoticeText(message: correctionError, severity: .danger) }
+            HStack(spacing: 12) {
+                Button("取消更正") { correcting = nil; correctionError = "" }
+                    .buttonStyle(.workspaceSecondary).disabled(correctionBusy)
+                Spacer()
+                Button("保存更正") { saveCorrection(record) }
+                    .buttonStyle(.workspacePrimary)
+                    .disabled(correctionBusy || correctionIncomplete)
+                    .accessibilityLabel("保存更正")
+            }
+        }
+        .padding(.vertical, WorkspaceMetrics.rowPadding)
+        .task {
+            guard record.numericValue != nil else { return }
+            try? await Task.sleep(for: .milliseconds(100))
+            correctionFocused = true
+        }
+    }
+
+    private func recordStamp(_ record: KeyResultProgress) -> String {
+        guard let date = ConversationReflectionFocus.date(record.recordedAt) else { return "记录于 " + record.recordedAt }
+        return "记录于 " + WorkspaceDateLabels.relativeDay(date) + " " + WorkspaceDateLabels.time(date)
+    }
+
+    private func beginCorrection(_ record: KeyResultProgress) {
+        correcting = record
+        correctionValue = record.numericValue ?? ""
+        correctionStatus = record.statusValue ?? .open
+        correctionError = ""
+    }
+
+    private func saveCorrection(_ record: KeyResultProgress) {
+        guard !correctionBusy else { return }
+        let isNumeric = record.numericValue != nil
+        let numeric: String? = isNumeric ? KeyResult.normalizeDecimal(correctionValue.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
+        let statusValue: KeyResultStatus? = isNumeric ? nil : correctionStatus
+        if isNumeric, numeric == nil { return }
+        correctionBusy = true
+        correctionError = ""
+        Task {
+            defer { correctionBusy = false }
+            guard let store = model.store else { correctionError = "资料库尚未打开"; return }
+            do {
+                _ = try await store.correctProgress(progressID: record.id, newNumericValue: numeric, newStatusValue: statusValue)
+                correcting = nil
+                onSaved()
+                await loadHistory()
+            } catch {
+                correctionError = error.localizedDescription
+            }
+        }
+    }
+
+    private func loadHistory() async {
+        guard let store = model.store else { error = "资料库尚未打开，无法读取进展历史"; return }
+        loading = true
+        defer { loading = false }
+        do {
+            records = try await store.progressHistory(keyResultID: result.id)
+            error = ""
+            loaded = true
+        } catch {
+            self.error = "读取进展历史失败：" + error.localizedDescription
         }
     }
 }
