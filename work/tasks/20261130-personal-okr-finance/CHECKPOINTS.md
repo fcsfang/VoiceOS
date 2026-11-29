@@ -70,3 +70,10 @@
 - 证据：/tmp/okr-candidate-build.log（CANDIDATE_BUILD_EXIT=0）；RUNBOOK.md。
 - 下一步：解锁后按 RUNBOOK 走 OKR 真实流程与三处截图，写验收材料并开 PR。
 - 阻塞：屏幕锁定（非权限问题，属夜间环境）；解锁后自动解除。
+
+## 2026-11-29T23:19:39Z
+
+- 完成：屏幕 07:17 解锁，候选实例开始验收。已确认：本地 Qwen ASR 资产与配置在（LocalSpeech 目录），导入面板可经菜单 AX 触发；面板内键盘与坐标点击受用户前台焦点竞争影响不稳定。场景音频已复制到面板当前目录并在列表中可见（`~/Library/Application Support/VoiceOS/LocalSpeech/okr-scenario.wav`，验收后清理）。判明用户正在活跃使用机器，暂停 GUI 驱动，挂空闲探测器（输入空闲 ≥150s 唤醒）等用户离开后继续。
+- 证据：面板 AX 状态（`完整整理我的录音或 OBS 视频`，行 `okr-scenario.wav` 可见）。
+- 下一步：用户空闲后：选中文件 → 选择完整素材 → 走转写与后续流程。
+- 阻塞：用户活跃使用中（礼貌性回避，非权限问题）。
