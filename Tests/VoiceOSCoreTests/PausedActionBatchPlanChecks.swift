@@ -196,8 +196,7 @@ final class PausedActionBatchPlanChecks: XCTestCase {
             }
         }
         current["replaced"] = [replacement]
-        let plan = PausedActionBatch.plan(
-            snapshot: snapshot([requestBusy, local, cause, quarantined, missing, additionalBusy, intentBusy,
+        let workspace = snapshot([requestBusy, local, cause, quarantined, missing, additionalBusy, intentBusy,
                                 batchBusy, recording, long, short, external, higher, replaced, unattached, withdrawn],
                                claims: claims + [replacement], actions: actions,
                                currentClaimsBySource: current,
@@ -206,8 +205,21 @@ final class PausedActionBatchPlanChecks: XCTestCase {
                                recordingRequests: [RecordingProcessingRequest(id: "request-1", sourceID: "request-busy",
                                                                               state: "waiting", processingIntentID: nil,
                                                                               segmentedBatchID: nil,
-                                                                              segmentedAssociationState: nil, error: nil)]),
-            additionallyBusySources: ["additional-busy"])
+                                                                              segmentedAssociationState: nil, error: nil)])
+        let additionallyBusy: Set<String> = ["additional-busy"]
+        let plan = PausedActionBatch.plan(snapshot: workspace, additionallyBusySources: additionallyBusy)
+        let index = SourcePageIndex(records: workspace.sources, claims: workspace.claims,
+                                    actions: workspace.actions, currentClaimsBySource: workspace.currentClaimsBySource,
+                                    ledgers: workspace.actionReviewLedgers)
+        let busy = PausedActionBatch.busySourceIDs(processingIntents: workspace.processingIntents,
+                                                   segmentedBatches: workspace.segmentedBatches,
+                                                   recordingRequests: workspace.recordingRequests,
+                                                   additionallyBusySources: additionallyBusy)
+        XCTAssertEqual(index.pausedActionBatchPlan(busySources: busy), plan)
+        XCTAssertEqual(index.extractionPausedTaskIDs(for: "short"), ["action-short"])
+        XCTAssertTrue(index.extractionPausedTaskIDs(for: "cause-a").isEmpty)
+        XCTAssertTrue(index.requiresRecordingReview("action-review"))
+        XCTAssertFalse(index.requiresRecordingReview("action-short"))
         XCTAssertEqual(plan.reviewOnlyActionIDs, ["action-review"])
         XCTAssertEqual(plan.withdrawnActionIDs, ["action-withdrawn"])
         XCTAssertEqual(plan.unattachedActionIDs, ["action-unattached"])

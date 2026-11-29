@@ -13,7 +13,7 @@ public actor VoiceOSStore {
     private(set) var knowledgeReviewScanFastPathEnabled = true
     func setKnowledgeReviewScanFastPathEnabled(_ enabled: Bool) { knowledgeReviewScanFastPathEnabled = enabled }
     private var activeImports: Set<String> = []
-    private var verifiedFiles: [URL: (stamp: DurableFiles.Fingerprint, bytes: Int64, hash: String)] = [:]
+    private var verifiedFiles: [URL: (stamp: DurableFiles.Fingerprint, hash: String)] = [:]
     var activeCaptures: Set<String> = []
     func inspectRecording(_ file:URL) async throws -> MediaInfo { try await inspector.inspect(file) }
     private var processing = false
@@ -106,8 +106,8 @@ public actor VoiceOSStore {
                 continue
             }
             do {
-                let (bytes, hash) = try verifiedHash(file)
-                guard String(bytes) == row["expected_bytes"], hash == row["expected_hash"] else {
+                guard let bytes = row["expected_bytes"].flatMap(Int64.init), let hash = row["expected_hash"],
+                      try verifyOriginal(file, expectedBytes: bytes, expectedHash: hash) else {
                     if state == "receiving" { try interrupt(id, "保存被中断，副本不完整") }
                     else { try quarantine(id, "原件完整性核对失败") }
                     continue
@@ -289,19 +289,19 @@ public actor VoiceOSStore {
         return SourceRecord(id: row["id"]!, assetID: row["asset_id"]!, name: row["name"]!, state: row["state"]!, kind: row["kind"]!, createdAt: row["created_at"]!, bytes: Int64(row["expected_bytes"]!)!, duration: row["duration"].flatMap(Double.init), jobState: row["job_state"], transcript: ["saved", "reference_only"].contains(row["state"] ?? "") ? row["transcript"] : nil, error: row["error"] ?? row["job_error"], relativePath: row["relative_path"]!, transcriptVersionID: row["transcript_version_id"], transcriptionBackend: row["transcription_backend"], spans: try row["spans_json"].map { try JSONDecoder().decode([TranscriptSpan].self, from: Data($0.utf8)) } ?? [], localOnly: row["local_only"] != "0", policyVersion: Int(row["policy_version"]!)!, origin: row["origin"]!, speaker: row["speaker"]!, feedbackActionID: feedback?.actionID, feedbackActionVersion: feedback?.actionVersion, feedbackKind: feedback?.kind.rawValue, feedbackRelation: feedback?.relation, timeZone: row["timezone"]!, presentation: try row["presentation_json"].map { try JSONDecoder().decode(RecordingPresentation.self, from: Data($0.utf8)) }, transcriptVersionReason: row["transcript_version_reason"])
     }
     public func playableURL(sourceID: String) throws -> URL {
-        guard let row = try db.query("SELECT * FROM sources WHERE id=? AND state='saved'", [sourceID]).first else { throw VoiceOSError("此原件尚未可靠保存") }
-        let url = try assetURL(relativePath: row["relative_path"]!)
+        guard let row = try db.query("SELECT relative_path,expected_bytes,expected_hash FROM sources WHERE id=? AND state='saved'", [sourceID]).first,
+              let path = row["relative_path"], let bytes = row["expected_bytes"].flatMap(Int64.init),
+              let hash = row["expected_hash"] else { throw VoiceOSError("此原件尚未可靠保存") }
+        let url = try assetURL(relativePath: path)
         guard FileManager.default.fileExists(atPath: url.path) else {
             try quarantine(sourceID, "原件缺失或无法完整核对")
             throw VoiceOSError("原件缺失或无法完整核对，已暂停后续处理")
         }
-        let actual: (Int64, String)
-        do { actual = try verifiedHash(url) }
-        catch {
-            try db.execute("UPDATE sources SET error=? WHERE id=?", [Self.verificationFailureMessage, sourceID])
-            throw VoiceOSError(Self.verificationFailureMessage)
-        }
-        guard actual.0 == Int64(row["expected_bytes"]!), actual.1 == row["expected_hash"]! else {
+        do {
+            guard try verifyOriginal(url, expectedBytes: bytes, expectedHash: hash) else {
+                throw VoiceOSError(Self.verificationFailureMessage)
+            }
+        } catch {
             try db.execute("UPDATE sources SET error=? WHERE id=?", [Self.verificationFailureMessage, sourceID])
             throw VoiceOSError(Self.verificationFailureMessage)
         }
@@ -309,12 +309,14 @@ public actor VoiceOSStore {
     }
     public func reverifySource(id: String) async throws -> Bool {
         guard let row = try db.query("SELECT * FROM sources WHERE id=? AND state IN ('saved','quarantined')", [id]).first,
-              let expectedBytes = Int64(row["expected_bytes"]!) else { return false }
+              let expectedBytes = row["expected_bytes"].flatMap(Int64.init),
+              let expectedHash = row["expected_hash"] else { return false }
         do {
             let file = try assetURL(relativePath: row["relative_path"]!)
             guard FileManager.default.fileExists(atPath: file.path) else { throw VoiceOSError("原件缺失") }
-            let actual = try DurableFiles.hash(file)
-            guard actual.0 == expectedBytes, actual.1 == row["expected_hash"] else { throw VoiceOSError("原件完整性核对失败") }
+            guard try verifyOriginal(file, expectedBytes: expectedBytes, expectedHash: expectedHash, force: true) else {
+                throw VoiceOSError("原件完整性核对失败")
+            }
             let info = try await inspectSource(file, kind: row["kind"]!)
             return try restoreVerifiedOriginal(row, info: info)
         } catch {
@@ -339,20 +341,29 @@ public actor VoiceOSStore {
         }
         return restored
     }
-    private func verifiedHash(_ url: URL) throws -> (Int64, String) {
-        // Session-only reuse. ctime also changes if equal-size contents are edited
-        // and mtime is restored; inode detects replacement. DB/policy checks stay live.
+    private func verifyOriginal(_ url: URL, expectedBytes: Int64, expectedHash: String,
+                                force: Bool = false) throws -> Bool {
+        // Session-only reuse. ctime catches edits with a restored mtime, and
+        // inode catches replacement. Cache only a match to the stored original.
         let before = try DurableFiles.fingerprint(url)
-        if let cached = verifiedFiles[url], cached.stamp == before { return (cached.bytes, cached.hash) }
+        if !force, let proof = verifiedFiles[url],
+           proof.stamp == before, proof.stamp.bytes == expectedBytes, proof.hash == expectedHash {
+            return true
+        }
         verifiedFiles[url] = nil
-        let result = try DurableFiles.hash(url)
+        guard before.bytes == expectedBytes else { return false }
+        let (bytes, hash) = try DurableFiles.hash(url)
         guard try DurableFiles.fingerprint(url) == before else { throw VoiceOSError("原件在核对期间发生变化") }
-        verifiedFiles[url] = (before, result.0, result.1)
-        return result
+        guard bytes == expectedBytes, hash == expectedHash else { return false }
+        verifiedFiles[url] = (before, hash)
+        return true
     }
-    func hasCurrentVerifiedFile(_ url: URL) -> Bool {
-        guard let cached = verifiedFiles[url] else { return false }
-        return (try? DurableFiles.fingerprint(url)) == cached.stamp
+
+    func hasVerifiedOriginal(_ url: URL, expectedBytes: Int64, expectedHash: String) -> Bool {
+        guard let proof = verifiedFiles[url], proof.stamp.bytes == expectedBytes, proof.hash == expectedHash else {
+            return false
+        }
+        return (try? DurableFiles.fingerprint(url)) == proof.stamp
     }
     public func retryTranscription(sourceID: String) throws {
         try db.execute("""

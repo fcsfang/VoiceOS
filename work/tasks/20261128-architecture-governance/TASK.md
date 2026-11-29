@@ -1,10 +1,10 @@
 ---
-status: in_review
+status: in_progress
 started: 2026-11-28
 updated: 2026-11-29
 branch: codex/architecture-governance-20261128
-pr: 255
-owner: claude
+pr: -
+owner: codex
 ---
 # VoiceOS 架构治理
 
@@ -18,7 +18,7 @@ owner: claude
 
 ## 决策
 
-以日常版源码 `964c164` 起步，在独立 worktree 开发。PR #254 已合并，A01 至 A15 已随 `d540257` 进入 main。A16–A54 已进入 main。A55–A59 随 PR #255 审查。
+以日常版源码 `964c164` 起步，在独立 worktree 开发。PR #254 已合并，A01 至 A15 已随 `d540257` 进入 main。A16–A54 已进入 main。A55–A59 随 PR #255 合并，A60–A62 已进入 main。
 
 ## 当前状态
 
@@ -30,7 +30,9 @@ A54 已进入 main。后续核查发现材料展示数据仍有两套写入实�
 
 ## 下一步
 
-A62 已按用户授权自行确定语义分组：容器三级（`contentPadding` 24 / `cardPadding` 20 / `containerPadding` 12）、行（`rowInset` 20 / `rowPadding` 12）、图标（`vosFont` 统一，`MaterialRowIcon` 自持字形比例）；工具条令牌原已唯一。230 处迁移值等价，五条检查器规则禁止字面量回归。任务池全部收敛。
+A62 已按用户授权自行确定语义分组：容器三级（`contentPadding` 24 / `cardPadding` 20 / `containerPadding` 12）、行（`rowInset` 20 / `rowPadding` 12）、图标（`vosFont` 统一，`MaterialRowIcon` 自持字形比例）；工具条令牌原已唯一。230 处迁移值等价，五条检查器规则禁止字面量回归。
+
+A63 已完成本地验证。暂停待办的原因、单条材料重识别与批量预览复用同一快照投影。A64 复测了知识核查首次读取，并完成受管原件校验归一。A65 修复历史空逐字稿重转写后的迁移校验。A66 修复用户核对行动接续后原身份的迁移校验。真实资料副本的含原件和仅文字恢复均已完成，存储格式与历史表保留策略一致。A67 统一历史检索与命中复核的逐字稿投影，兼容同一材料多条转写。A68 收敛排序后的复核，将逐命中查询并入已有整批新鲜度检查。A69 按待处理范围读取知识核查后台队列，并以核查 ID 派发。
 
 ## 验证
 

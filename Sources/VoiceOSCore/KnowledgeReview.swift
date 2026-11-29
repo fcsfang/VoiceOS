@@ -250,7 +250,7 @@ extension VoiceOSStore {
         case unavailable
     }
     private static let knowledgeReviewSourceSelection = """
-    SELECT s.id,s.state,s.kind,s.version_id AS source_version_id,s.origin,s.speaker,s.local_only,s.policy_version,s.duration,s.relative_path,s.presentation_json,
+    SELECT s.id,s.state,s.kind,s.version_id AS source_version_id,s.origin,s.speaker,s.local_only,s.policy_version,s.duration,s.relative_path,s.expected_bytes,s.expected_hash,s.presentation_json,
            t.input_version_id,t.current_version_id,t.backend,v.id AS transcript_version_id,length(v.text) AS text_length,v.spans_json,
            (SELECT COUNT(*) FROM transcripts t2 WHERE t2.source_id=s.id) AS transcript_count
     FROM sources s
@@ -277,8 +277,13 @@ extension VoiceOSStore {
               let transcriptVersion = row["transcript_version_id"],transcriptVersion == row["current_version_id"],row["input_version_id"] == sourceVersion,
               let transcriptCount = row["transcript_count"].flatMap(Int.init),transcriptCount == 1,
               let textLength = row["text_length"].flatMap(Int.init),textLength >= 0,
-              let policyVersion = row["policy_version"].flatMap(Int.init),policyVersion > 0,
-              let spansJSON = row["spans_json"],
+              let policyVersion = row["policy_version"].flatMap(Int.init),policyVersion > 0 else { return nil }
+        if row["state"] == "saved" {
+            guard let path = row["relative_path"], let url = try? assetURL(relativePath: path),
+                  let bytes = row["expected_bytes"].flatMap(Int64.init), let hash = row["expected_hash"],
+                  hasVerifiedOriginal(url, expectedBytes: bytes, expectedHash: hash) else { return nil }
+        }
+        guard let spansJSON = row["spans_json"],
               let spans = try? JSONDecoder().decode([TranscriptSpan].self,from:Data(spansJSON.utf8)),
               Set(spans.map(\.id)).count == spans.count,spans.allSatisfy({ UUID(uuidString: $0.id) != nil }) else { return nil }
         var offset = 0
@@ -290,9 +295,6 @@ extension VoiceOSStore {
             offset = span.textEnd
         }
         guard offset == textLength else { return nil }
-        if row["state"] == "saved" {
-            guard let relativePath = row["relative_path"],let url = try? assetURL(relativePath: relativePath),hasCurrentVerifiedFile(url) else { return nil }
-        }
         var presentation: RecordingPresentation?
         if let json = row["presentation_json"] {
             guard let decoded = try? JSONDecoder().decode(RecordingPresentation.self,from:Data(json.utf8)) else { return nil }
@@ -395,7 +397,7 @@ extension VoiceOSStore {
                           stored == current,let id = row["id"],let record = reviews.first(where: { $0.id == id }) else { continue }
                     if retry,record.state == "failed" {
                         try db.execute("UPDATE knowledge_reviews SET state='queued',error=NULL WHERE id=?",[id])
-                        return try knowledgeReviews(sourceID:sourceID).first { $0.id == id }!
+                        return try knowledgeReviewRecord(id: id)
                     }
                     return record
                 }
@@ -404,15 +406,28 @@ extension VoiceOSStore {
         let input = try prepareKnowledgeReview(sourceID:sourceID)
         if let row = try db.query("SELECT * FROM knowledge_reviews WHERE source_id=? AND input_digest=? AND state!='frozen' ORDER BY created_at DESC,id",[sourceID,input.inputDigest]).first {
             if retry,row["state"] == "failed" { try db.execute("UPDATE knowledge_reviews SET state='queued',error=NULL WHERE id=?",[row["id"]]) }
-            return try knowledgeReviews(sourceID:sourceID).first { $0.id == row["id"] }!
+            return try knowledgeReviewRecord(id: row["id"]!)
         }
         let id = UUID().uuidString
         try db.execute("INSERT INTO knowledge_reviews(id,source_id,input_digest,input_json,state,response_ids_json,created_at) VALUES(?,?,?,?,'queued','[]',?)",[id,sourceID,input.inputDigest,try Self.relevanceJSON(input),Self.now()])
-        return try knowledgeReviews(sourceID:sourceID).first { $0.id == id }!
+        return try knowledgeReviewRecord(id: id)
     }
     public func knowledgeReviews(sourceID: String? = nil) throws -> [KnowledgeReviewRecord] {
-        let rows = try db.query("SELECT * FROM knowledge_reviews \(sourceID == nil ? "" : "WHERE source_id=?") ORDER BY created_at DESC,id",sourceID.map { [$0] } ?? [])
-        let statesByReview = try knowledgeReviewIssueStates()
+        if let sourceID { return try readKnowledgeReviews("WHERE source_id=?", [sourceID]) }
+        return try readKnowledgeReviews("")
+    }
+
+    private func knowledgeReviewRecord(id: String) throws -> KnowledgeReviewRecord {
+        guard let record = try readKnowledgeReviews("WHERE id=?", [id]).first else {
+            throw VoiceOSError("这条知识核查不存在")
+        }
+        return record
+    }
+
+    private func readKnowledgeReviews(_ filter: String, _ arguments: [String] = []) throws -> [KnowledgeReviewRecord] {
+        let rows = try db.query("SELECT * FROM knowledge_reviews \(filter) ORDER BY created_at DESC,id", arguments)
+        guard !rows.isEmpty else { return [] }
+        let statesByReview = try knowledgeReviewIssueStates(reviewIDs: rows.compactMap { $0["id"] })
         var signatures: [String: KnowledgeReviewSourceSignature] = [:]
         return try rows.map { row in
             var state = row["state"]!
@@ -437,7 +452,10 @@ extension VoiceOSStore {
             return .init(id:row["id"]!,sourceID:row["source_id"]!,inputDigest:row["input_digest"]!,state:state,issues:progress?.issues ?? [],issueStates:statesByReview[row["id"]!] ?? [:],responseIDs:ids,error:state == "frozen" ? "原话、理解或授权已变化；保留历史核查" : row["error"],createdAt:row["created_at"]!)
         }
     }
-    public func pendingKnowledgeReviews() throws -> [KnowledgeReviewRecord] { try knowledgeReviews().filter { $0.state == "queued" } }
+    public func pendingKnowledgeReviews() throws -> [KnowledgeReviewRecord] {
+        // A queued row can become frozen during validation.
+        try readKnowledgeReviews("WHERE state='queued'").filter { $0.state == "queued" }
+    }
     public func recoverKnowledgeReviews() throws {
         try db.execute("UPDATE knowledge_reviews SET state='failed',error='核查因应用退出中断；可手动重试，已登记结果保留' WHERE state='running'")
     }
@@ -453,9 +471,12 @@ extension VoiceOSStore {
         ON CONFLICT(review_id,issue_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at
         """,[reviewID,issueID,state.rawValue,Self.now()])
     }
-    private func knowledgeReviewIssueStates() throws -> [String:[String:KnowledgeReviewIssueState]] {
+    private func knowledgeReviewIssueStates(reviewIDs: [String]) throws -> [String:[String:KnowledgeReviewIssueState]] {
         var result: [String:[String:KnowledgeReviewIssueState]] = [:]
-        for row in try db.query("SELECT review_id,issue_id,state FROM knowledge_review_states") {
+        for row in try db.query("""
+        SELECT review_id,issue_id,state FROM knowledge_review_states
+        WHERE review_id IN (SELECT value FROM json_each(?))
+        """, [try Self.relevanceJSON(reviewIDs)]) {
             guard let reviewID = row["review_id"],let issueID = row["issue_id"],
                   let state = row["state"].flatMap({ KnowledgeReviewIssueState(rawValue:$0) }) else { continue }
             result[reviewID,default:[:]][issueID] = state
@@ -466,11 +487,24 @@ extension VoiceOSStore {
     public func processKnowledgeReview(sourceID: String, using port: any KnowledgeReviewPort, retry: Bool = false) async throws -> KnowledgeReviewRecord {
         let record = try enqueueKnowledgeReview(sourceID:sourceID,retry:retry)
         guard record.state == "queued" else { return record }
-        guard let row = try db.query("SELECT * FROM knowledge_reviews WHERE id=? AND state='queued'",[record.id]).first else { throw VoiceOSError("这份知识核查已开始") }
+        guard let result = try await processQueuedKnowledgeReview(id: record.id, using: port) else {
+            throw VoiceOSError("这份知识核查已开始")
+        }
+        return result
+    }
+
+    /// Dispatches the selected queue entry. If it was replaced while the caller
+    /// refreshed its view, no new review is enqueued on that caller's behalf.
+    @discardableResult
+    public func processQueuedKnowledgeReview(id: String, using port: any KnowledgeReviewPort) async throws -> KnowledgeReviewRecord? {
+        guard let row = try db.query("SELECT * FROM knowledge_reviews WHERE id=? AND state='queued'", [id]).first else { return nil }
         let input = try decodeWithPath(KnowledgeReviewInput.self,from:Data(row["input_json"]!.utf8),label:"知识核查输入")
+        guard input.sourceID == row["source_id"], input.inputDigest == row["input_digest"] else {
+            throw VoiceOSError("知识核查原话身份或状态不一致")
+        }
         var progress = try row["result_json"].map { try decodeWithPath(KnowledgeReviewProgress.self,from:Data($0.utf8),label:"知识核查进度") } ?? KnowledgeReviewProgress()
         var responseIDs = try decodeWithPath([String].self,from:Data((row["response_ids_json"] ?? "[]").utf8),label:"知识核查回执")
-        try db.execute("UPDATE knowledge_reviews SET state='running',error=NULL WHERE id=?",[record.id])
+        try db.execute("UPDATE knowledge_reviews SET state='running',error=NULL WHERE id=?",[id])
         do {
             try validateKnowledgeReviewInput(input,destination:port.configuration.destination)
             if progress.selection == nil {
@@ -478,7 +512,7 @@ extension VoiceOSStore {
                 try validateKnowledgeReviewInput(input,destination:port.configuration.destination)
                 let checked = try Self.validateKnowledgeSelection(selection,input:input)
                 progress.selection=checked;responseIDs.append(checked.responseID)
-                try saveKnowledgeProgress(progress,responseIDs:responseIDs,id:record.id)
+                try saveKnowledgeProgress(progress,responseIDs:responseIDs,id:id)
             }
             for candidate in progress.selection!.candidates where !progress.checkedIDs.contains(candidate.id) {
                 try Task.checkCancellation();try validateKnowledgeReviewInput(input,destination:port.configuration.destination)
@@ -490,15 +524,15 @@ extension VoiceOSStore {
                 try Self.validateKnowledgeCheck(check,candidate:candidate,input:input)
                 if let issue = check.issue { progress.issues.append(issue) }
                 progress.checkedIDs.append(candidate.id);responseIDs.append(contentsOf:check.responseIDs)
-                try saveKnowledgeProgress(progress,responseIDs:responseIDs,id:record.id)
+                try saveKnowledgeProgress(progress,responseIDs:responseIDs,id:id)
             }
-            try db.execute("UPDATE knowledge_reviews SET state='completed' WHERE id=? AND state='running'",[record.id])
+            try db.execute("UPDATE knowledge_reviews SET state='completed' WHERE id=? AND state='running'",[id])
         } catch {
             let message: String
             if case ModelPortFailure.rejected(let reason,_,_) = error { message=reason } else { message=error.localizedDescription }
-            try db.execute("UPDATE knowledge_reviews SET state='failed',error=? WHERE id=? AND state='running'",[message,record.id])
+            try db.execute("UPDATE knowledge_reviews SET state='failed',error=? WHERE id=? AND state='running'",[message,id])
         }
-        return try knowledgeReviews(sourceID:sourceID).first { $0.id == record.id }!
+        return try knowledgeReviewRecord(id: id)
     }
     private func saveKnowledgeProgress(_ progress: KnowledgeReviewProgress, responseIDs:[String], id:String) throws {
         guard try db.query("SELECT state FROM knowledge_reviews WHERE id=?",[id]).first?["state"] == "running" else { throw VoiceOSError("核查已暂停，不接纳后续结果") }

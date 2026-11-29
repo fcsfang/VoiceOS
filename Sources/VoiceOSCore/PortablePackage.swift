@@ -468,41 +468,19 @@ extension VoiceOSStore {
             try database.execute("UPDATE contexts SET state='stale' WHERE id IN (SELECT m.context_id FROM model_attempts m JOIN conversation_outcome_attempts o ON o.id=m.id)")
             try database.execute("UPDATE claims SET validity='frozen' WHERE attempt_id IN (SELECT id FROM conversation_outcome_attempts)")
             try database.execute("UPDATE actions SET validity='frozen' WHERE claim_id IN (SELECT id FROM claims WHERE attempt_id IN (SELECT id FROM conversation_outcome_attempts))")
-            guard try database.query("""
-            SELECT t.id FROM transcripts t LEFT JOIN transcript_versions v ON v.id=t.current_version_id
-            WHERE v.id IS NULL OR v.transcript_id!=t.id OR v.version_no!=t.version
-            UNION ALL
-            SELECT t.id FROM transcripts t LEFT JOIN transcript_versions v ON v.transcript_id=t.id AND v.version_no=1
-            WHERE v.id IS NULL OR v.text!=t.text OR v.reason NOT IN ('original','ai_corrected','ai_superseded') OR v.actor!='system'
-            UNION ALL
-            SELECT t.id FROM transcripts t JOIN transcript_versions v ON v.transcript_id=t.id GROUP BY t.id HAVING COUNT(v.id)!=t.version
-            UNION ALL
-            SELECT v.id FROM transcript_versions v JOIN transcripts t ON t.id=v.transcript_id
-            LEFT JOIN transcript_revisions r ON r.to_version_id=v.id
-            WHERE v.version_no<1 OR v.version_no>t.version OR (v.version_no>1 AND
-            (r.id IS NULL OR v.reason!='transcription_error' OR v.actor!='user') AND
-            NOT (v.actor='system' AND (v.reason LIKE 'qwen_audio_review:%' OR v.reason LIKE 'qwen_context_review:%' OR v.reason IN ('ai_corrected','ai_superseded'))))
-            UNION ALL
-            SELECT r.id FROM transcript_revisions r JOIN transcript_versions f ON f.id=r.from_version_id
-            JOIN transcript_versions n ON n.id=r.to_version_id
-            WHERE f.transcript_id!=r.transcript_id OR n.transcript_id!=r.transcript_id OR n.version_no!=f.version_no+1
-            """).isEmpty else { throw VoiceOSError("恢复的逐字稿版本链不一致") }
-            for version in try database.query("SELECT v.*,s.duration FROM transcript_versions v JOIN transcripts t ON t.id=v.transcript_id JOIN sources s ON s.id=t.source_id") {
-                let spans = try JSONDecoder().decode([TranscriptSpan].self, from: Data(version["spans_json"]!.utf8))
-                try SpeechText(text: version["text"]!, spans: spans).validate(duration: version["duration"].flatMap(Double.init))
-            }
+            try database.validateTranscriptVersionChain()
             guard try database.query("""
             SELECT s.id FROM sources s LEFT JOIN assets a ON a.id=s.asset_id
             WHERE s.state IN ('saved','reference_only') AND
             (a.id IS NULL OR a.source_id!=s.id OR a.relative_path!=s.relative_path OR a.sha256!=s.expected_hash OR a.bytes!=s.expected_bytes)
             """).isEmpty else { throw VoiceOSError("恢复的已保存来源缺少一致原件记录") }
+            try VoiceOSStore.validateStoredActionReviewResolutions(database)
             try VoiceOSStore.validateStoredCognition(database)
             try VoiceOSStore.validateStoredRelevance(database)
             try VoiceOSStore.validateStoredCognitiveFeedback(database)
             try VoiceOSStore.validateStoredRecordings(database)
             if tables.contains("task_initiations") { try VoiceOSStore.validateStoredTaskInitiations(database) }
             try VoiceOSStore.validateStoredExpressionActionReviews(database)
-            try VoiceOSStore.validateStoredActionReviewResolutions(database)
             try VoiceOSStore.validateStoredConversations(database)
             try VoiceOSStore.validateStoredDiscussionAttempts(database)
             try VoiceOSStore.validateStoredDiscussionDerivations(database)

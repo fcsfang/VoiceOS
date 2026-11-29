@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 
 public struct RetrievalDocument: Codable, Sendable, Identifiable {
     public let id: String
@@ -50,16 +49,20 @@ public struct RetrievalResult: Sendable {
     fileprivate let corpusDigest: String
 }
 extension VoiceOSStore {
+    private static let retrievalTranscriptSelection = """
+    SELECT s.id,s.version_id,s.state,s.duration,s.policy_version,s.name,s.created_at,s.origin,s.local_only,
+           v.id AS transcript_version_id,v.text,v.spans_json
+    FROM sources s
+    JOIN transcripts t ON t.source_id=s.id AND t.input_version_id=s.version_id
+    JOIN transcript_versions v ON v.id=t.current_version_id AND v.transcript_id=t.id
+    WHERE s.state IN ('saved','reference_only')
+    """
+
     /// Read current originals, never frozen derived claims or old transcript versions.
     func retrievalDocuments(window: RetrievalWindow) throws -> [RetrievalDocument] {
         guard ready else { throw VoiceOSError("资料库尚未完成恢复") }
         guard (1...800).contains(window.scalars), (0..<window.scalars).contains(window.overlap) else { throw VoiceOSError("本地检索切片配置无效") }
-        let rows = try db.query("""
-        SELECT s.*,v.id AS transcript_version_id,v.text,v.spans_json FROM sources s
-        JOIN transcripts t ON t.source_id=s.id AND t.input_version_id=s.version_id
-        JOIN transcript_versions v ON v.id=t.current_version_id AND v.transcript_id=t.id
-        WHERE s.state IN ('saved','reference_only') ORDER BY s.created_at,s.id
-        """)
+        let rows = try db.query(Self.retrievalTranscriptSelection + " ORDER BY s.created_at,s.id")
         var docs: [RetrievalDocument] = []
         for row in rows {
             if row["state"] == "saved" {
@@ -84,12 +87,9 @@ extension VoiceOSStore {
     public func validateRetrievalHit(_ hit: RetrievalHit) throws {
         guard ready else { throw VoiceOSError("资料库尚未完成恢复") }
         let doc = hit.document
-        guard let row = try db.query("""
-        SELECT s.*,t.current_version_id,v.text,v.spans_json FROM sources s JOIN transcripts t ON t.source_id=s.id
-        JOIN transcript_versions v ON v.id=t.current_version_id AND v.transcript_id=t.id
-        WHERE s.id=? AND t.input_version_id=s.version_id AND s.state IN ('saved','reference_only')
-        """,[doc.sourceID]).first,
-          row["version_id"] == doc.sourceVersionID, row["current_version_id"] == doc.transcriptVersionID,
+        guard let row = try db.query(Self.retrievalTranscriptSelection + " AND s.id=? AND v.id=?",
+                                     [doc.sourceID, doc.transcriptVersionID]).first,
+          row["version_id"] == doc.sourceVersionID,
           doc.id == doc.sourceID + ":" + doc.transcriptVersionID + ":" + String(doc.textStart),
           row["origin"] == doc.origin, row["name"] == doc.name, row["created_at"] == doc.createdAt,
           row["policy_version"] == String(doc.policyVersion), (row["local_only"] != "0") == doc.localOnly else { throw VoiceOSError("检索出处或权限已变化，请重新查找") }
@@ -123,14 +123,14 @@ extension VoiceOSStore {
         var hits: [RetrievalHit] = []
         for match in matches {
             guard let doc = lookup[match.documentID], match.score.isFinite, (0...1).contains(match.score), ["exact","local_semantic"].contains(match.method) else { throw VoiceOSError("检索端口返回无效候选") }
-            let hit = RetrievalHit(document:doc,method:match.method,score:match.score)
-            // A late result cannot resurrect corrected or newly restricted content.
-            try validateRetrievalHit(hit); hits.append(hit)
+            hits.append(RetrievalHit(document: doc, method: match.method, score: match.score))
         }
         hits.sort { if $0.method != $1.method { return $0.method == "exact" }; if $0.score != $1.score { return $0.score > $1.score }; return $0.id < $1.id }
         var seen: Set<String> = []
         let unique = hits.filter { seen.insert($0.document.sourceID).inserted }
         let result = RetrievalResult(hits:Array(unique.prefix(limit)),scannedSources:Set(docs.map(\.sourceID)).count,scannedFragments:docs.count,matchingSources:unique.count,window:window,corpusDigest:corpusDigest)
+        // Hits use our original documents, not text supplied by the ranker.
+        // Rebuilding the corpus also checks unmatched sources and empty results.
         try validateRetrievalResult(result)
         return result
     }

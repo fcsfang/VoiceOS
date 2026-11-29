@@ -44,24 +44,32 @@ public struct PausedActionBatchPlan: Sendable, Equatable {
 public enum PausedActionBatch {
     public static func plan(snapshot: WorkspaceSnapshot,
                             additionallyBusySources: Set<String> = []) -> PausedActionBatchPlan {
-        let actionsByID = Dictionary(uniqueKeysWithValues: snapshot.actions.map { ($0.id, $0) })
-        let claimsByID = Dictionary(uniqueKeysWithValues: snapshot.claims.map { ($0.id, $0) })
-        let sourcesByID = Dictionary(uniqueKeysWithValues: snapshot.sources.map { ($0.id, $0) })
-        var reasonByActionID: [String: WorkspaceActionPauseReason] = [:]
-        for action in snapshot.actions where action.kind == "task" {
-            if let reason = WorkspaceActionPause.reason(for: action, sources: snapshot.sources, claims: snapshot.claims,
-                                                        currentClaimsBySource: snapshot.currentClaimsBySource, actions: snapshot.actions,
-                                                        ledgers: snapshot.actionReviewLedgers) {
-                reasonByActionID[action.id] = reason
-            }
+        let gate = WorkspaceActionPause.Gate(sources: snapshot.sources, claims: snapshot.claims,
+                                             currentClaimsBySource: snapshot.currentClaimsBySource,
+                                             actions: snapshot.actions, ledgers: snapshot.actionReviewLedgers)
+        let paused = snapshot.actions.compactMap { action -> (ActionRecord, WorkspaceActionPauseReason)? in
+            guard action.kind == "task", let reason = gate.reason(for: action) else { return nil }
+            return (action, reason)
         }
+        return plan(paused: paused,
+                    sourcesByID: Dictionary(uniqueKeysWithValues: snapshot.sources.map { ($0.id, $0) }),
+                    claimsByID: Dictionary(uniqueKeysWithValues: snapshot.claims.map { ($0.id, $0) }),
+                    busySources: busySourceIDs(processingIntents: snapshot.processingIntents,
+                                               segmentedBatches: snapshot.segmentedBatches,
+                                               recordingRequests: snapshot.recordingRequests,
+                                               additionallyBusySources: additionallyBusySources))
+    }
+
+    static func plan(paused: [(ActionRecord, WorkspaceActionPauseReason)],
+                     sourcesByID: [String: SourceRecord], claimsByID: [String: CandidateClaim],
+                     busySources: Set<String>) -> PausedActionBatchPlan {
         var actionIDsBySource: [String: Set<String>] = [:]
         var causesBySource: [String: Set<WorkspaceActionPauseReason>] = [:]
         var reviewOnly: [String] = []
         var withdrawn: [String] = []
         var unattached: [String] = []
-        for actionID in reasonByActionID.keys.sorted() {
-            guard let action = actionsByID[actionID], let reason = reasonByActionID[actionID] else { continue }
+        for (action, reason) in paused {
+            let actionID = action.id
             if action.intent?.followupState == "withdrawn" {
                 withdrawn.append(actionID)
                 continue
@@ -80,7 +88,6 @@ public enum PausedActionBatch {
                 causesBySource[sourceID, default: []].insert(reason)
             }
         }
-        let busy = busySourceIDs(snapshot: snapshot, additionallyBusySources: additionallyBusySources)
         let orderedSourceIDs = actionIDsBySource.keys.sorted { lhs, rhs in
             let left = sourcesByID[lhs]?.createdAt ?? ""
             let right = sourcesByID[rhs]?.createdAt ?? ""
@@ -113,7 +120,7 @@ public enum PausedActionBatch {
                 skip(.localOnly)
                 continue
             }
-            guard !busy.contains(sourceID) else {
+            guard !busySources.contains(sourceID) else {
                 skip(.busy)
                 continue
             }
@@ -136,15 +143,18 @@ public enum PausedActionBatch {
         return .textUnderstanding
     }
 
-    private static func busySourceIDs(snapshot: WorkspaceSnapshot, additionallyBusySources: Set<String>) -> Set<String> {
+    public static func busySourceIDs(processingIntents: [ExpressionProcessingIntentRecord],
+                                     segmentedBatches: [SegmentedProcessingBatch],
+                                     recordingRequests: [RecordingProcessingRequest],
+                                     additionallyBusySources: Set<String> = []) -> Set<String> {
         var busy = additionallyBusySources
-        for intent in snapshot.processingIntents where intent.state == .queued || intent.state == .running {
+        for intent in processingIntents where intent.state == .queued || intent.state == .running {
             busy.insert(intent.sourceID)
         }
-        for batch in snapshot.segmentedBatches where batch.state == .queued {
+        for batch in segmentedBatches where batch.state == .queued {
             busy.insert(batch.scope.plan.source.sourceID)
         }
-        for request in snapshot.recordingRequests where request.state == "waiting" || request.state == "enqueued" {
+        for request in recordingRequests where request.state == "waiting" || request.state == "enqueued" {
             busy.insert(request.sourceID)
         }
         return busy

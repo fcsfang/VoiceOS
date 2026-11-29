@@ -131,7 +131,7 @@ extension ControlCenter {
             return workspaceTaskRequiresReview(action) ? "AI 提取已暂停 · 不代表已完成或识别有误" : "之前提取的问题与目标 · 历史记录"
         }
         let completion = action.state == "completed" ? "已登记完成" : action.state == "dismissed" ? "已停止跟进" : "尚未登记完成"
-        if action.validity == "current" { return completion + (recordingActionRequiresReview(action) ? " · 行动关系待核对，暂不同步" : "") }
+        if action.validity == "current" { return completion + (sourcePageIndex.requiresRecordingReview(action.id) ? " · 行动关系待核对，暂不同步" : "") }
         return completion + (workspaceTaskRequiresReview(action) ? " · AI 提取已暂停" : " · 历史记录")
     }
     func workspaceExternalCompletionLink(_ action: ActionRecord) -> ReminderLink? {

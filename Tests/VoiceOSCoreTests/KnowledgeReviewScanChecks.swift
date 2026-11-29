@@ -49,6 +49,26 @@ final class KnowledgeReviewScanChecks: XCTestCase {
         XCTAssertEqual(preparedTwice, preparedOnce)
     }
 
+    func testReviewFreezesWhenTheLastHashWasForADamagedOriginal() async throws {
+        let store = try await openStore()
+        let id = try await seed(store, text: "用于核对受管原件的个人原话。")
+        let review = try await store.enqueueKnowledgeReview(sourceID: id)
+        let original = try await store.playableURL(sourceID: id)
+
+        var bytes = try Data(contentsOf: original)
+        bytes[bytes.startIndex] ^= 1
+        try bytes.write(to: original)
+        do {
+            _ = try await store.playableURL(sourceID: id)
+            XCTFail("已修改的原件应无法通过回听校验")
+        } catch let error as VoiceOSError {
+            XCTAssertTrue(error.message.contains("原件核对失败"))
+        }
+        let rows = try await store.knowledgeReviews(sourceID: id)
+        XCTAssertEqual(rows.first?.id, review.id)
+        XCTAssertEqual(rows.first?.validity, "frozen")
+    }
+
     func testTranscriptCorrectionRebuildsAndFreezes() async throws {
         let store = try await openStore()
         let text = String(repeating: "原始原话需要完整保留。", count: 40)

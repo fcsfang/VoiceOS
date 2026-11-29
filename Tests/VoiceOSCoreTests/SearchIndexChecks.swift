@@ -3,6 +3,18 @@ import Foundation
 @testable import VoiceOSCore
 import VoiceOSPlatform
 
+private struct ChangingCorpusRanker: LocalRetrievalPort {
+    let change: @Sendable () async throws -> Void
+
+    func rank(query: String, documents: [RetrievalDocument], semantic: Bool) async throws -> [RetrievalMatch] {
+        let matches = documents.filter { $0.text.contains(query) }.map {
+            RetrievalMatch(documentID: $0.id, score: 1, method: "exact")
+        }
+        try await change()
+        return matches
+    }
+}
+
 final class SearchIndexChecks: XCTestCase {
     private var root: URL!
     override func setUpWithError() throws {
@@ -534,29 +546,66 @@ final class SearchIndexChecks: XCTestCase {
         XCTAssertTrue(hits.allSatisfy { $0.title == "连续讨论的分组标题" })
     }
 
-    func testDuplicateTranscriptionJobsDoNotBreakRebuild() async throws {
+    func testDuplicateTranscriptionJobsKeepSearchAndRetrievalUsable() async throws {
         let store = try await openStore()
         let db = await store.db
-        let material = try insertSource(db, name: "重复转写材料", transcript: "第一次转写正文")
+        let material = try insertSource(db, name: "重复转写材料", transcript: "第一次转写正文", state: "reference_only")
+        try setSpans(db, sourceID: material, text: "第一次转写正文")
         let assetID = try XCTUnwrap(try db.query("SELECT id FROM assets WHERE source_id=?", [material]).first?["id"])
-        let jobID = UUID().uuidString, transcriptID = UUID().uuidString, versionID = UUID().uuidString
+        let jobID = UUID().uuidString
+        let sourceVersionID = "version:" + material
         try db.execute("""
         INSERT INTO jobs(id,source_id,input_version_id,stage,config,state)
         VALUES(?,?,?,'transcription','second','completed')
-        """, [jobID, material, "version:" + material])
-        try db.execute("""
-        INSERT INTO transcripts(id,source_id,input_asset_id,input_version_id,job_id,kind,text,locale,backend,created_at)
-        VALUES(?,?,?,?,?,'verbatim','第二次转写正文','zh_CN','fixture','2026-11-14T00:00:00Z')
-        """, [transcriptID, material, assetID, "version:" + material, jobID])
-        try db.execute("""
-        INSERT INTO transcript_versions(id,transcript_id,version_no,text,spans_json,reason,actor,created_at)
-        VALUES(?,?,1,'第二次转写正文','[]','original','system','2026-11-14T00:00:00Z')
-        """, [versionID, transcriptID])
-        try db.execute("UPDATE transcripts SET current_version_id=? WHERE id=?", [versionID, transcriptID])
+        """, [jobID, material, sourceVersionID])
+        try db.createTranscript(sourceID: material, assetID: assetID, inputVersionID: sourceVersionID,
+                                jobID: jobID, speech: SpeechText(text: "第二次转写正文"),
+                                backend: "fixture", createdAt: now())
+        let secondTranscript = try XCTUnwrap(try db.query("SELECT id,current_version_id FROM transcripts WHERE job_id=?", [jobID]).first)
 
         try await store.rebuildSearchIndex()
         let hits = try await store.search(query: "重复转写材料")
         XCTAssertEqual(hits.map(\.refID), [material])
+
+        let retrieval = NativeRetrieval()
+        let first = try await store.retrieve("第一次", using: retrieval)
+        let second = try await store.retrieve("第二次", using: retrieval)
+        let firstHit = try XCTUnwrap(first.hits.first)
+        let secondHit = try XCTUnwrap(second.hits.first)
+        XCTAssertEqual(secondHit.document.transcriptVersionID, secondTranscript["current_version_id"])
+        XCTAssertNotEqual(firstHit.document.transcriptVersionID, secondHit.document.transcriptVersionID)
+        XCTAssertEqual(second.scannedSources, 1)
+        XCTAssertEqual(second.matchingSources, 1)
+
+        let secondID = try XCTUnwrap(secondTranscript["id"])
+        _ = try db.appendTranscriptVersion(transcriptID: secondID, speech: SpeechText(text: "复核后的正文"),
+                                           reason: .aiCorrection, createdAt: now())
+        try await store.validateRetrievalHit(firstHit)
+        do {
+            try await store.validateRetrievalHit(secondHit)
+            XCTFail("旧版检索结果应拒绝")
+        } catch let error as VoiceOSError {
+            XCTAssertTrue(error.message.contains("检索出处或权限已变化"))
+        }
+    }
+
+    func testRetrievalRejectsCorpusChangesDuringRankingEvenWithoutHits() async throws {
+        let store = try await openStore()
+        let id = try await store.recordUserExpression("排序开始前的资料。")
+        for query in ["排序开始", "当前没有这条结果"] {
+            let record = try await store.sourceRecord(id: id)
+            let versionID = try XCTUnwrap(record?.transcriptVersionID)
+            let revisedText = try XCTUnwrap(record?.transcript) + query
+            let ranker = ChangingCorpusRanker {
+                _ = try await store.correctTranscript(sourceID: id, expectedVersionID: versionID, text: revisedText)
+            }
+            do {
+                _ = try await store.retrieve(query, using: ranker)
+                XCTFail("排序期间原话已经变化，旧检索结果应拒绝")
+            } catch let error as VoiceOSError {
+                XCTAssertEqual(error.message, "历史资料已变化，请重新查找")
+            }
+        }
     }
 
     func testTranscriptTitleRequiresExposedSourceState() async throws {

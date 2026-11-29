@@ -158,7 +158,7 @@ final class ControlCenter: ObservableObject {
         do { try textCaptureDraft.save(to: file); draftNeedsSave = false; textCaptureDraftIssue = "" }
         catch { textCaptureDraftIssue = "草稿暂未自动保存：" + error.localizedDescription + "；请先保存当前草稿。" }
     }
-    @Published var records: [SourceRecord] = []
+    @Published private(set) var records: [SourceRecord] = []
     @Published private(set) var recordsRevision = 0
     @Published private(set) var secondaryRevision = 0
     /// Advances when a note revision is saved, so the home timeline picks up a
@@ -840,21 +840,21 @@ final class ControlCenter: ObservableObject {
     private var playbackBoundary: Any?
     private var playbackGeneration = 0
     @Published var history: [TranscriptVersion] = []
-    @Published var claims: [CandidateClaim] = []
+    @Published private(set) var claims: [CandidateClaim] = []
     /// Source-facing claims use only the newest completed producer for that
     /// source.  `claims` remains the full audit view for history and review.
-    @Published var currentClaimsBySource: [String: [CandidateClaim]] = [:]
+    @Published private(set) var currentClaimsBySource: [String: [CandidateClaim]] = [:]
     @Published var questionRecords: [QuestionRecord] = []
     @Published var questionRevisions: [String: [QuestionRevision]] = [:]
     @Published var savingQuestion = false
     @Published var claimHistory: [ClaimReviewVersion] = []
     @Published var reviewingClaim = false
-    @Published var actionRecords: [ActionRecord] = []
+    @Published private(set) var actionRecords: [ActionRecord] = []
     @Published var actionClarifications: [String: String] = [:]
     @Published var stalledOutcomes: [ActionRecord] = []
     @Published var homeSnapshot = RecentContentHomeSnapshot(days: [], digests: [:])
     private(set) var sourcePageIndex = SourcePageIndex()
-    @Published var actionReviewLedgers: [String: ActionReviewLedger] = [:]
+    @Published private(set) var actionReviewLedgers: [String: ActionReviewLedger] = [:]
     @Published var focusedTaskID: String?
     @Published var correctionImpacts: [CorrectionActionImpact] = []
     @Published var compensationPlans: [ReminderCompensationPlan] = []
@@ -953,14 +953,6 @@ final class ControlCenter: ObservableObject {
         entry.recordFailure(reason, at: TimestampFormatting.iso.string(from: Date()))
         pendingReminderSyncs[actionID] = entry
         savePendingReminderSyncs()
-    }
-    func recordingActionRequiresReview(_ action:ActionRecord) -> Bool {
-        let sourceIDs=Set(claims.first(where: { $0.id == action.claimID })?.references.map(\.sourceID) ?? [])
-        return records.contains { source in
-            guard let expression=source.presentation?.expression else { return false }
-            guard sourceIDs.contains(source.id) || expression.previousActionIDs.contains(action.id) else { return false }
-            return actionReviewLedgers[expression.id]?.requiresReview(actionID:action.id) ?? true
-        }
     }
     func actionReviewPairs(for action: ActionRecord) -> [ActionReviewPair] {
         actionReviewLedgers.values.flatMap { $0.unresolvedPairs(for: action.id) }.sorted { $0.id < $1.id }
@@ -2808,23 +2800,14 @@ final class ControlCenter: ObservableObject {
         if fullRecordingBusy, let fullRecordingSourceID { busy.insert(fullRecordingSourceID) }
         if let sourceID = processingActivity?.sourceID { busy.insert(sourceID) }
         if let transcriptReviewSourceID { busy.insert(transcriptReviewSourceID) }
-        for intent in processingIntents where intent.state == .queued || intent.state == .running { busy.insert(intent.sourceID) }
-        for batch in segmentedBatches where batch.state == .queued { busy.insert(batch.scope.plan.source.sourceID) }
-        for request in recordingRequests where request.state == "waiting" || request.state == "enqueued" { busy.insert(request.sourceID) }
-        return busy
+        return PausedActionBatch.busySourceIDs(processingIntents: processingIntents,
+                                               segmentedBatches: segmentedBatches,
+                                               recordingRequests: recordingRequests,
+                                               additionallyBusySources: busy)
     }
 
     var pausedActionBatchPreview: PausedActionBatchPlan {
-        var snapshot = WorkspaceSnapshot()
-        snapshot.sources = records
-        snapshot.claims = claims
-        snapshot.currentClaimsBySource = currentClaimsBySource
-        snapshot.actions = actionRecords
-        snapshot.actionReviewLedgers = actionReviewLedgers
-        snapshot.processingIntents = processingIntents
-        snapshot.segmentedBatches = segmentedBatches
-        snapshot.recordingRequests = recordingRequests
-        return PausedActionBatch.plan(snapshot: snapshot, additionallyBusySources: workspaceBusySourceIDs)
+        sourcePageIndex.pausedActionBatchPlan(busySources: workspaceBusySourceIDs)
     }
 
     var pausedActionBatchUnavailableReason: String? {
@@ -2949,7 +2932,7 @@ final class ControlCenter: ObservableObject {
             case .textUnderstanding:
                 try await ensureTranscriptReviewed(sourceID: sourceID)
                 let result = try await store.reidentifySource(
-                    SourceReidentificationRequest(sourceID: sourceID, pausedActionIDs: pausedActionIDs(for: sourceID),
+                    SourceReidentificationRequest(sourceID: sourceID, pausedActionIDs: sourcePageIndex.extractionPausedTaskIDs(for: sourceID),
                                                   cognition: cognition.configuration,
                                                   association: textModels?.association.configuration,
                                                   semantic: semanticRetrieval != nil),
@@ -3000,19 +2983,6 @@ final class ControlCenter: ObservableObject {
         source.origin == "user" && source.speaker == "user" && ["user_text", "audio"].contains(source.kind)
     }
 
-    private func pausedActionIDs(for sourceID: String) -> [String] {
-        let references = Dictionary(uniqueKeysWithValues: claims.map { ($0.id, $0.references) })
-        return actionRecords.filter { action in
-            guard action.kind == "task",
-                  references[action.claimID]?.contains(where: { $0.sourceID == sourceID }) == true,
-                  let reason = WorkspaceActionPause.reason(for: action, sources: records, claims: claims,
-                                                           currentClaimsBySource: currentClaimsBySource,
-                                                           actions: actionRecords,
-                                                           ledgers: actionReviewLedgers) else { return false }
-            return reason == .extractionPaused
-        }.map(\.id).sorted()
-    }
-
     private func evaluatePausedActionIDs(_ actionIDs: [String]) async -> (resolved: [String], remaining: [String], reasons: [String: WorkspaceActionPauseReason]) {
         guard !actionIDs.isEmpty else { return ([], [], [:]) }
         guard let store else { return ([], actionIDs, [:]) }
@@ -3028,7 +2998,7 @@ final class ControlCenter: ObservableObject {
     }
 
     private func finishedByEvaluation(_ sourceID: String) async -> SourceReidentifyReceipt {
-        let evaluation = await evaluatePausedActionIDs(pausedActionIDs(for: sourceID))
+        let evaluation = await evaluatePausedActionIDs(sourcePageIndex.extractionPausedTaskIDs(for: sourceID))
         if evaluation.remaining.isEmpty { return .finished(reused: false) }
         let explanation = await pauseExplanation(for: sourceID)
         return .failed(explanation + "（仍有 \(evaluation.remaining.count) 条暂停待办）")
@@ -5824,13 +5794,15 @@ extension ControlCenter {
                 while let next = try await store.pendingKnowledgeReviews().first(where: { !attempted.contains($0.id) }) {
                     try Task.checkCancellation(); attempted.insert(next.id)
                     knowledgeReviewStatus = "正在查证知识判断，核对来源与适用条件…"
-                    await refresh(.knowledge)
                     knowledgeReviewBusy = true
                     defer { knowledgeReviewBusy = false }
-                    let result = try await store.processKnowledgeReview(sourceID: next.sourceID, using: port)
-                    knowledgeReviewStatus = result.state == "completed"
-                        ? (result.issues.isEmpty ? "本次未提出需要纠偏的知识判断。" : "已保存 \(result.issues.count) 条知识核查建议与依据。")
-                        : (result.error ?? "知识核查尚未完成，可手动重试。")
+                    if let result = try await store.processQueuedKnowledgeReview(id: next.id, using: port) {
+                        knowledgeReviewStatus = result.state == "completed"
+                            ? (result.issues.isEmpty ? "本次未提出需要纠偏的知识判断。" : "已保存 \(result.issues.count) 条知识核查建议与依据。")
+                            : (result.error ?? "知识核查尚未完成，可手动重试。")
+                    } else {
+                        knowledgeReviewStatus = ""
+                    }
                     await refresh(.knowledge)
                 }
             } catch { knowledgeReviewStatus = error.localizedDescription; await refresh(.knowledge) }
