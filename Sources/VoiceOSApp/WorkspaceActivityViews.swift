@@ -756,7 +756,7 @@ struct WorkspaceTaskView: View {
                                              iconTint: unread ? palette.accent : nil,
                                              trailing: unread ? "未读 · 阅读结果" : (execution.state == "completed" ? "阅读结果" : "查看进度"),
                                              trailingStyle: unread ? .status(palette.accent) : .link) { openDelivery(execution.id) }
-                                if execution.id != executions.last?.id { WorkspaceListDivider().padding(.horizontal, 20) }
+                                if execution.id != executions.last?.id { WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset) }
                             }
                         }
                         .padding(.horizontal, 10).padding(.vertical, 10)
@@ -767,8 +767,8 @@ struct WorkspaceTaskView: View {
                         if current, !isQuestion, action.kind != "task" {
                             DisclosureGroup(action.state == "completed" ? "记录这次的结果或收获" : "记录实际进展", isExpanded: $draft.expanded) {
                                 feedbackDraftEditor.padding(.top, 12)
-                            }.padding(.horizontal, 20).padding(.vertical, 12)
-                            WorkspaceListDivider().padding(.horizontal, 20)
+                            }.padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
+                            WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                         }
                         DisclosureGroup("原话依据与安排") {
                             VStack(alignment: .leading, spacing: 14) {
@@ -779,14 +779,14 @@ struct WorkspaceTaskView: View {
                                     if let player = model.player { NativePlayerView(player: player).frame(height: 65) }
                                 }
                             }.padding(.top, 10)
-                        }.padding(.horizontal, 20).padding(.vertical, 12)
+                        }.padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                         if action.kind == "task" {
-                            WorkspaceListDivider().padding(.horizontal, 20)
+                            WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                             DisclosureGroup("处理记录与高级") {
                                 VStack(alignment: .leading, spacing: 14) { scheduleSection }.padding(.top, 10)
-                            }.padding(.horizontal, 20).padding(.vertical, 12)
+                            }.padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                         }
-                        ActionRevisionHistoryView(revisions: revisions, loadError: revisionsError, retry: { Task { await loadRevisions() } }).padding(.horizontal, 20)
+                        ActionRevisionHistoryView(revisions: revisions, loadError: revisionsError, retry: { Task { await loadRevisions() } }).padding(.horizontal, WorkspaceMetrics.rowInset)
                     }
                 }
                 feedbackProgressCard
@@ -933,18 +933,18 @@ struct WorkspaceTaskView: View {
                         WorkspaceListDivider()
                         WorkspaceExpandableText(text: action.note, label: "完整说明", size: WorkspaceText.body.size)
                     }
-                    .padding(.horizontal, 20).padding(.vertical, 12)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                 }
                 if showsSubtaskGroup {
-                    if hasTaskNote { WorkspaceListDivider().padding(.horizontal, 20) }
+                    if hasTaskNote { WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset) }
                     subtaskGroup
                 }
                 if showsNextActionGroup {
-                    if hasTaskNote || showsSubtaskGroup { WorkspaceListDivider().padding(.horizontal, 20) }
+                    if hasTaskNote || showsSubtaskGroup { WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset) }
                     nextActionGroup
                 }
                 if showsRecurrenceGroup {
-                    if hasTaskNote || showsSubtaskGroup || showsNextActionGroup { WorkspaceListDivider().padding(.horizontal, 20) }
+                    if hasTaskNote || showsSubtaskGroup || showsNextActionGroup { WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset) }
                     recurrenceGroup
                 }
             }
@@ -1002,7 +1002,7 @@ struct WorkspaceTaskView: View {
                 }.padding(.top, 12)
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
     }
     @ViewBuilder private var nextActionGroup: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1041,7 +1041,7 @@ struct WorkspaceTaskView: View {
                     .foregroundStyle(palette.success)
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
     }
     @ViewBuilder private var recurrenceGroup: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1058,7 +1058,7 @@ struct WorkspaceTaskView: View {
                 if recurrenceBusy { ProgressView().controlSize(.small) }
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
     }
     @ViewBuilder private var questionActions: some View {
         if action.state == "open" {
@@ -1107,7 +1107,7 @@ struct WorkspaceTaskView: View {
                     }
                 }
             }
-            .padding(.horizontal, 20).padding(.vertical, 12)
+            .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
         }
         .id("progress-timeline")
     }
@@ -1125,7 +1125,7 @@ struct WorkspaceTaskView: View {
             .padding(.bottom, WorkspaceMetrics.rowGap)
         }
         .padding(.horizontal, 8)
-        .background(feedbackHighlightID == record.id ? palette.selection : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+        .background(feedbackHighlightID == record.id ? palette.selection : Color.clear, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: feedbackHighlightID)
         .accessibilityElement(children: .contain)
     }
@@ -1590,7 +1590,7 @@ struct NextActionFormSheet: View {
                         .accessibilityLabel("确认添加下一步")
                 }
             }
-        }.padding(24).frame(width: 420)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: 420)
             .workspaceModalSurface()
             .task {
                 try? await Task.sleep(for: .milliseconds(100))

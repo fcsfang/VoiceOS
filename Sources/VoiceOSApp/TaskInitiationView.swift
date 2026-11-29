@@ -284,7 +284,7 @@ struct TaskInitiationView: View {
             if let reply = directAnswers[record.id] {
                 Text(reply).vosFont(WorkspaceText.body).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
+                    .padding(WorkspaceMetrics.containerPadding)
                     .background(palette.selection, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
                     .overlay { RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius).strokeBorder(palette.border, lineWidth: 1) }
                 HStack {

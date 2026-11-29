@@ -75,7 +75,7 @@ struct CorrectionImpactView: View {
             }
             Text(model.status).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
             if !embedded { HStack { Spacer(); Button("完成", action: dismiss).keyboardShortcut(.cancelAction).buttonStyle(.workspaceSecondary) } }
-        }.padding(24).frame(width: embedded ? nil : WorkspaceMetrics.modalMedium, height: embedded ? nil : 620)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: embedded ? nil : WorkspaceMetrics.modalMedium, height: embedded ? nil : 620)
             .workspaceModalSurface()
             .sheet(item: $model.pendingCompensation) { plan in
                 CompensationConfirmationView(plan: plan,model: model) { model.pendingCompensation = nil }
@@ -148,7 +148,7 @@ private struct CompensationConfirmationView: View {
                     }
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(saving || model.remindersBusy || !plan.eligibleForConfirmation)
             }
-        }.padding(24).frame(width: WorkspaceMetrics.modalSmall)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
     }
 }

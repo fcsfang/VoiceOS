@@ -60,7 +60,7 @@ struct WorkspaceDiscussionView: View {
                         ForEach(model.discussionTurns) { turn in
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("我").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
-                                Text(turn.text).textSelection(.enabled).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(palette.selection, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
+                                Text(turn.text).textSelection(.enabled).padding(WorkspaceMetrics.containerPadding).frame(maxWidth: .infinity, alignment: .leading).background(palette.selection, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
                                 Button("整理为观点与行动") { model.understandDiscussionTurn(turn) }
                                     .buttonStyle(.workspaceSecondaryCompact)
                                     .disabled(!model.canUnderstandDiscussionTurn(turn))

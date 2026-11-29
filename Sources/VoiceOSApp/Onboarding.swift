@@ -70,7 +70,7 @@ struct OnboardingView: View {
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24)
+        .padding(WorkspaceMetrics.contentPadding)
         .frame(minWidth: WorkspaceMetrics.modalSmall)
         .workspaceModalSurface()
         .interactiveDismissDisabled()

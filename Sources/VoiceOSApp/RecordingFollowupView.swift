@@ -56,9 +56,9 @@ struct RecordingFollowupView: View {
                         Toggle("显示历史版本", isOn: $includeHistory)
                             .toggleStyle(.switch).labelsHidden().vosFont(WorkspaceText.meta)
                     }
-                    WorkspaceListDivider().padding(.horizontal, 20)
+                    WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                     Text(model.followupStatus).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
-                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -91,7 +91,7 @@ struct RecordingFollowupView: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
             }
-        }.frame(maxWidth: 760, alignment: .leading).padding(24).frame(width: embedded ? nil : 820, height: embedded ? nil : 700)
+        }.frame(maxWidth: 760, alignment: .leading).padding(WorkspaceMetrics.contentPadding).frame(width: embedded ? nil : 820, height: embedded ? nil : 700)
     }
     private func receiptHeader(_ receipt: RecordingFollowupReceipt) -> some View {
         HStack {
@@ -121,7 +121,7 @@ struct RecordingFollowupView: View {
                     Text("依据个人表达形成的关系，不代表外部事实已经验证。").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
                 }.padding(.top, 6)
             }
-        }.padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
+        }.padding(WorkspaceMetrics.containerPadding).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
     }
     private var goalList: some View {
         var seen = Set<String>()
@@ -168,7 +168,7 @@ struct RecordingFollowupView: View {
                         }
                         Text("阶段步骤是 AI 建议；选用后才成为你的任务。").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
                     }
-                }.padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
+                }.padding(WorkspaceMetrics.containerPadding).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
             }
         }
     }
@@ -194,7 +194,7 @@ struct RecordingFollowupView: View {
             }
             Text("下次可以试试：" + practice.nextExercise).vosFont(WorkspaceText.rowTitle)
             Text("基于原句的表达反馈，不提供发音或掌握度评分。").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
-        }.padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
+        }.padding(WorkspaceMetrics.containerPadding).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
     }
     private func quoteActions(sourceID: String, quote: String) -> some View {
         HStack {

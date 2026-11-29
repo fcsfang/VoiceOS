@@ -43,7 +43,7 @@ struct TopicUnlinkedReferencesSection: View {
             }
             Spacer(minLength: 12)
             Button(actionTitle,action:action).buttonStyle(style).disabled(busyClaimID != nil)
-        }.padding(.vertical, 12)
+        }.padding(.vertical, WorkspaceMetrics.rowPadding)
     }
 
     private func sourceTitle(_ claim: CandidateClaim) -> String {

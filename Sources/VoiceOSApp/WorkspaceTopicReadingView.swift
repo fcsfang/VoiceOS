@@ -267,7 +267,7 @@ struct WorkspaceTopicReadingView: View {
                                     Text(String(format:"%02d",index+1)).vosFont(WorkspaceText.caption.size, weight: .medium, design: .monospaced).foregroundStyle(palette.secondaryText)
                                     Text(section.title).vosFont(WorkspaceText.rowTitle).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
                                     Spacer(minLength:0)
-                                }.padding(12).frame(maxWidth:.infinity,minHeight:60,alignment:.topLeading)
+                                }.padding(WorkspaceMetrics.containerPadding).frame(maxWidth:.infinity,minHeight:60,alignment:.topLeading)
                                     .background(selectedSection == section.id ? palette.selection : hoveredSectionID == section.id || keyboardSectionID == section.id ? palette.hover : palette.canvas,in:RoundedRectangle(cornerRadius:WorkspaceMetrics.controlRadius))
                                     .overlay { RoundedRectangle(cornerRadius:WorkspaceMetrics.controlRadius).strokeBorder(selectedSection == section.id ? palette.accent : keyboardSectionID == section.id ? palette.focusRing : palette.border,lineWidth:1) }
                                     .contentShape(Rectangle())

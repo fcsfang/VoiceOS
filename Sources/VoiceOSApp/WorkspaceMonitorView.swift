@@ -238,15 +238,15 @@ struct WorkspaceMonitorView: View {
             WorkspaceSettingsCard(title: "今日报告", subtitle: todayReportSubtitle) {
                 if monitorLoadState == .loading {
                     monitorLoadingRow("正在读取今日报告…")
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset)
                         .padding(.bottom, 4)
                 } else if let report = model.monitorLatestReport, report.reportDate == todayKey {
                     reportCardContent(report: report, isLatest: true)
                 } else if monitorLoadState == .failed {
                     Text("暂时无法读取今日报告。修复后点「重新读取」。")
                         .vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset)
+                        .padding(.vertical, WorkspaceMetrics.rowPadding)
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(model.monitorLatestReport.map { "最近一次报告是 " + $0.reportDate + "；今天还没有检查。" }
@@ -254,8 +254,8 @@ struct WorkspaceMonitorView: View {
                             .vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
                         earlierOpenItemsHint
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset)
+                    .padding(.vertical, WorkspaceMetrics.rowPadding)
                 }
             }
         }
@@ -303,7 +303,7 @@ struct WorkspaceMonitorView: View {
                         .accessibilityIdentifier("monitor.history.loadMore")
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
         }
     }
 
@@ -371,8 +371,8 @@ struct WorkspaceMonitorView: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.horizontal, WorkspaceMetrics.rowInset)
+        .padding(.vertical, WorkspaceMetrics.rowPadding)
     }
 
     @ViewBuilder private func reportBody(report: MonitorReport) -> some View {
@@ -727,14 +727,14 @@ struct WorkspaceMonitorView: View {
             if monitorLoadState == .loading {
                 if showSlowLoad {
                     monitorLoadingRow("正在读取来源状态…")
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset)
                         .padding(.bottom, 4)
                 }
             } else if monitorLoadState == .failed, model.monitorSources.isEmpty {
                 Text("暂时无法读取来源状态。").vosFont(WorkspaceText.meta)
                     .foregroundStyle(palette.secondaryText)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset)
+                    .padding(.vertical, WorkspaceMetrics.rowPadding)
             } else if monitorLoaded, !model.monitorSources.contains(where: { $0.kind == .qqGroup }) {
                 WorkspaceSettingsRow(title: "未添加 QQ 群来源", showsDivider: false) {
                     Button("去设置") { showsSettings = true }
@@ -779,7 +779,7 @@ struct WorkspaceMonitorView: View {
         Text(sourceStatText(source, stat)).vosFont(WorkspaceText.meta)
             .foregroundStyle(stat?.lastError == nil ? palette.secondaryText : palette.warning)
             .textSelection(.enabled)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
             .padding(.bottom, 8)
         WorkspaceSettingsRow(title: "从这里开始读取", subtitle: startNote(source), showsDivider: false) {
             DatePicker("", selection: Binding(
@@ -854,15 +854,15 @@ struct WorkspaceMonitorView: View {
                     WorkspaceListDivider()
                     authorizationSettings
                 }
-                .padding(.horizontal, 20).padding(.bottom, 14)
+                .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.bottom, 14)
             }
             WorkspaceSettingsCard(title: "微信推送") {
                 VStack(alignment: .leading, spacing: 14) { pushSettings }
-                    .padding(.horizontal, 20).padding(.bottom, 14)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.bottom, 14)
             }
             WorkspaceSettingsCard(title: "QQ 群读取") {
                 VStack(alignment: .leading, spacing: 14) { qqSettings }
-                    .padding(.horizontal, 20).padding(.bottom, 14)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.bottom, 14)
             }
             if !model.monitorStatus.isEmpty {
                 Text(model.monitorStatus).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).textSelection(.enabled)

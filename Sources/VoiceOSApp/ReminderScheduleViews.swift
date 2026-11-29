@@ -52,7 +52,7 @@ struct ActionScheduleEditor: View {
             VStack(alignment: .leading, spacing: WorkspaceMetrics.controlPadding) {
                 WorkspaceSectionHeading("设置本地期限选择")
                 Text(action.title).vosFont(WorkspaceText.rowTitle)
-            }.padding(.horizontal, 24)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
             WorkspaceListDivider()
             VStack(alignment: .leading, spacing: 0) {
                 WorkspaceSettingsRow(title: "期限类型", showsDivider: false) {
@@ -70,8 +70,8 @@ struct ActionScheduleEditor: View {
             }
             WorkspaceListDivider()
             Text("仅保存在本地；外部改期差异需另行确认。").vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText)
-                .padding(.horizontal, 24)
-            if !errorText.isEmpty { WorkspaceNoticeText(message: errorText, severity: .danger).padding(.horizontal, 24) }
+                .padding(.horizontal, WorkspaceMetrics.contentPadding)
+            if !errorText.isEmpty { WorkspaceNoticeText(message: errorText, severity: .danger).padding(.horizontal, WorkspaceMetrics.contentPadding) }
             HStack {
                 Button("取消", action: dismiss).buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction).disabled(saving)
                 Spacer()
@@ -88,8 +88,8 @@ struct ActionScheduleEditor: View {
                         }
                     } catch { errorText = error.localizedDescription }
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(saving || model.savingAction)
-            }.padding(.horizontal, 24)
-        }.padding(.vertical, 24).frame(width: WorkspaceMetrics.modalSmall)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
+        }.padding(.vertical, WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
     }
 }
@@ -140,7 +140,7 @@ struct ReminderScheduleConfirmationView: View {
                     }
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(saving || model.remindersBusy)
             }
-        }.padding(24).frame(width: WorkspaceMetrics.modalSmall)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
     }
 }

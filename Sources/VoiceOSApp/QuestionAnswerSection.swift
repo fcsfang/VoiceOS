@@ -176,7 +176,7 @@ struct QuestionAnswerSection: View {
                         if let message = AssistantFailurePresentation.message(record.error) {
                             WorkspaceNoticeText(message: message, severity: .danger)
                         }
-                    }.padding(.vertical, 12)
+                    }.padding(.vertical, WorkspaceMetrics.rowPadding)
                     if record.id != followups.last?.id { WorkspaceListDivider() }
                 }
             }.padding(.top, 10)

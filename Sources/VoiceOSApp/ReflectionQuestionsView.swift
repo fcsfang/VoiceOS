@@ -82,7 +82,7 @@ struct ReflectionQuestionsView: View {
                 WorkspaceHero(eyebrow: "主题 · 问题", title: "主题与问题", subtitle: "把跨越时间的材料、认识、尝试与结果接到同一个主题。")
                 Spacer()
                 Button("返回地图") { dismiss() }.buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction).disabled(busy)
-            }.padding(24)
+            }.padding(WorkspaceMetrics.contentPadding)
             WorkspaceListDivider()
             HStack(spacing: 0) {
                 questionList.frame(width: 240 * vosLayoutScale(textScale))
@@ -95,7 +95,7 @@ struct ReflectionQuestionsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            if let error { Text(error).vosFont(WorkspaceText.meta).foregroundStyle(palette.danger).textSelection(.enabled).padding(12) }
+            if let error { Text(error).vosFont(WorkspaceText.meta).foregroundStyle(palette.danger).textSelection(.enabled).padding(WorkspaceMetrics.containerPadding) }
         }
         .foregroundStyle(palette.text).background(palette.canvas).frame(width: WorkspaceMetrics.modalLarge, height: 760)
         .task { selectedID = initialQuestionID; await reload() }
@@ -129,7 +129,7 @@ struct ReflectionQuestionsView: View {
                                 Text(question.title).vosFont(WorkspaceText.rowTitle).multilineTextAlignment(.leading).lineLimit(4)
                                     .foregroundStyle(busy ? palette.disabledText : palette.text)
                                 Text("更新于 " + date(question.updatedAt)).vosFont(WorkspaceText.meta).foregroundStyle(busy ? palette.disabledText : .secondary)
-                            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                            }.padding(WorkspaceMetrics.containerPadding).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(selectedID == question.id ? palette.selection : palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
                                 .overlay { RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius).stroke(selectedID == question.id ? palette.accent.opacity(0.5) : .clear) }
                         }.buttonStyle(.plain).disabled(busy)
@@ -201,7 +201,7 @@ struct ReflectionQuestionsView: View {
             }
             WorkspaceListDivider()
             composer(question)
-        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }.padding(WorkspaceMetrics.contentPadding).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
     private func entryCard(_ entry: ReflectionQuestionEntry) -> some View {
         WorkspaceCard(padding: 16) {
@@ -303,7 +303,7 @@ struct ReflectionQuestionsView: View {
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction)
                     .disabled(busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.unicodeScalars.count > 200)
             }
-        }.padding(24).frame(width: 560).background(palette.canvas)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: 560).background(palette.canvas)
             .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { titleFocused = true } }
     }
     private var sourcesSheet: some View {
@@ -356,7 +356,7 @@ struct ReflectionQuestionsView: View {
                     }
                 }
             }
-        }.padding(24).frame(width: 740, height: 600).background(palette.canvas)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: 740, height: 600).background(palette.canvas)
     }
     private func knowledgeLinkCard(_ claim: CandidateClaim) -> some View {
         let ids = Set(claim.references.map(\.sourceID))

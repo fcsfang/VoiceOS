@@ -33,7 +33,7 @@ struct ReflectionChangeView: View {
                 WorkspaceHero(eyebrow: "主题 · 认识对照", title: "认识对照", subtitle: "从前后原话出发，看看什么延续了，什么仍需核对。")
                 Spacer()
                 Button("返回地图", action: closeView).buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction)
-            }.padding(24)
+            }.padding(WorkspaceMetrics.contentPadding)
             WorkspaceListDivider()
             if let selected {
                 HStack(spacing: 0) {
@@ -42,7 +42,7 @@ struct ReflectionChangeView: View {
                         Divider()
                     }
                     ScrollView {
-                        comparison(selected).padding(24)
+                        comparison(selected).padding(WorkspaceMetrics.contentPadding)
                     }
                 }
             } else {
@@ -65,7 +65,7 @@ struct ReflectionChangeView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(relation(connection.update.relation)).vosFont(WorkspaceText.meta).foregroundStyle(palette.accent)
                             Text(connection.update.understanding).vosFont(WorkspaceText.body).lineLimit(4).multilineTextAlignment(.leading)
-                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                        }.padding(WorkspaceMetrics.containerPadding).frame(maxWidth: .infinity, alignment: .leading)
                             .background(palette.accent.opacity(selected?.id == connection.id ? 0.10 : 0), in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
                     }.buttonStyle(.plain)
                 }

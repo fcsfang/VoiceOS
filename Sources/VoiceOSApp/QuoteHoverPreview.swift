@@ -53,7 +53,7 @@ struct QuoteHoverPreview<Content: View>: View {
             Text(snippet).vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText).lineLimit(6)
             Button("打开材料") { withAnimation(reduceMotion ? nil : WorkspaceMotion.hover) { revealed = false }; open() }.vosFont(WorkspaceText.meta)
         }
-        .padding(12)
+        .padding(WorkspaceMetrics.containerPadding)
         .frame(width: 280, alignment: .leading)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
         .overlay { RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius).strokeBorder(palette.border, lineWidth: 1) }

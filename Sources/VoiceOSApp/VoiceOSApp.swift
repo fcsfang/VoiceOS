@@ -106,7 +106,7 @@ struct ImportBatchReportView: View {
                 Button("完成", action: dismiss).buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction)
             }
         }
-        .padding(24)
+        .padding(WorkspaceMetrics.contentPadding)
         .frame(width: 560)
         .background(palette.canvas)
     }
@@ -4870,7 +4870,7 @@ struct ActionCreationView: View {
                 Text("记录行动意图").vosFont(WorkspaceText.sectionTitle).accessibilityAddTraits(.isHeader)
                 Text("认可观点不等于承诺任务。选择明确任务，或先放入机会池；尚未写入提醒事项。").foregroundStyle(palette.secondaryText)
                 Text("依据：" + claim.statement).lineLimit(4)
-            }.padding(.horizontal, 24)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
             VStack(alignment: .leading, spacing: 0) {
                 WorkspaceSettingsRow(title: "意图", showsDivider: false) {
                     Picker("意图", selection: $kind) {
@@ -4878,13 +4878,13 @@ struct ActionCreationView: View {
                         Text("明确任务").tag(ActionKind.task)
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 260)
                 }
-                WorkspaceListDivider().padding(.horizontal, 20)
+                WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                 VStack(alignment: .leading, spacing: 8) {
                     TextField("要做什么", text: $title).workspaceFieldSurface()
                     TextField("补充说明（可选）", text: $note).workspaceFieldSurface()
-                }.padding(.horizontal, 20).padding(.vertical, 12)
+                }.padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
             }
-            if !feedback.isEmpty { Text(feedback).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).padding(.horizontal, 24) }
+            if !feedback.isEmpty { Text(feedback).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).padding(.horizontal, WorkspaceMetrics.contentPadding) }
             HStack {
                 Button("取消", action: close).disabled(model.savingAction).buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -4893,8 +4893,8 @@ struct ActionCreationView: View {
                     Task { if await model.createAction(claim, title: title, kind: kind, note: note, commandID: commandID) { close() } else { feedback = model.status } }
                 }
                     .disabled(model.savingAction || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction)
-            }.padding(.horizontal, 24)
-        }.padding(.vertical, 24).frame(width: WorkspaceMetrics.modalSmall)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
+        }.padding(.vertical, WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
     }
 }
@@ -4924,13 +4924,13 @@ struct ActionFeedbackView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("记录结果或反思").vosFont(WorkspaceText.sectionTitle).accessibilityAddTraits(.isHeader)
                 Text("关联：" + action.title + " · 第 \(action.version) 版").foregroundStyle(palette.secondaryText)
-            }.padding(.horizontal, 24)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
             VStack(alignment: .leading, spacing: 0) {
                 WorkspaceSettingsRow(title: "类型", showsDivider: false) {
                     Picker("类型", selection: $kind) { Text("实际结果").tag("outcome"); Text("我的反思").tag("reflection") }
                         .pickerStyle(.segmented).labelsHidden().frame(width: 220).disabled(saving)
                 }
-                WorkspaceListDivider().padding(.horizontal, 20)
+                WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                 HStack {
                     if recordingID != nil, model.dictationActive {
                         Button("停止并转写") { model.stopDictation() }.disabled(model.dictationBusy)
@@ -4946,13 +4946,13 @@ struct ActionFeedbackView: View {
                             .vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText)
                     }
                 }
-                    .padding(.horizontal, 20).padding(.vertical, 12).frame(minHeight: 46)
-                WorkspaceListDivider().padding(.horizontal, 20)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding).frame(minHeight: 46)
+                WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                 TextEditor(text: $text).frame(minHeight: 180).workspaceEditorSurface().disabled(saving || waitingForVoice)
-                    .padding(.horizontal, 20).padding(.vertical, 12)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
             }
-            Text("可选记录，原话与原行动保持关联。开启下方选项后会自动核对思想变化与目标下一步；反馈不会当成已验证事实。").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).padding(.horizontal, 24)
-            if !errorText.isEmpty { Text(errorText).vosFont(WorkspaceText.meta).foregroundStyle(palette.danger).padding(.horizontal, 24) }
+            Text("可选记录，原话与原行动保持关联。开启下方选项后会自动核对思想变化与目标下一步；反馈不会当成已验证事实。").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).padding(.horizontal, WorkspaceMetrics.contentPadding)
+            if !errorText.isEmpty { Text(errorText).vosFont(WorkspaceText.meta).foregroundStyle(palette.danger).padding(.horizontal, WorkspaceMetrics.contentPadding) }
             WorkspaceSettingsRow(title: "将反馈文字用于整理知识、更新思想与目标") {
                 Toggle("将反馈文字用于整理知识、更新思想与目标", isOn: $allowFollowup).toggleStyle(.switch).labelsHidden().disabled(saving)
             }
@@ -4968,8 +4968,8 @@ struct ActionFeedbackView: View {
                         saving = false
                     }
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(saving || waitingForVoice || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || text.unicodeScalars.count > 4000)
-            }.padding(.horizontal, 24)
-        }.padding(.vertical, 24).frame(width:WorkspaceMetrics.modalSmall)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
+        }.padding(.vertical, WorkspaceMetrics.contentPadding).frame(width:WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
             .onChange(of: recording?.transcriptVersionID) { _, _ in applyTranscription() }
             .interactiveDismissDisabled(saving || (recordingID != nil && model.dictationActive))
@@ -5014,31 +5014,31 @@ struct PackageRestoreView: View {
             VStack(alignment:.leading,spacing:8) {
                 Text("从迁移包恢复").vosFont(WorkspaceText.sectionTitle).accessibilityAddTraits(.isHeader)
                 Text("恢复到一个新资料库，保留当前资料库。完成后可在新窗口打开；提醒事项需要重新连接。").foregroundStyle(palette.secondaryText)
-            }.padding(.horizontal, 24)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
             VStack(alignment:.leading,spacing:0) {
                 Button("选择迁移包文件夹…",action:choosePackage).disabled(restoring || restored != nil)
-                    .padding(.horizontal, 20).padding(.vertical, 12).frame(minHeight: 46)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding).frame(minHeight: 46)
                 if let package, let summary {
                     VStack(alignment:.leading,spacing:6) {
                         Text(package.path).vosFont(WorkspaceText.meta).textSelection(.enabled)
                         Text("包版本 \(summary.version) · \(summary.sourceCount) 份资料 · \(summary.mediaIncluded ? "包含原件" : "结构化记录")")
                         Text(summary.omittedAssetCount > 0 ? "\(summary.omittedAssetCount) 份原件未打包：恢复后可读文字与历史，无法播放缺失原件。" : "清单中没有省略的原件。恢复时仍会核对文件与关联完整性。").vosFont(WorkspaceText.body)
                     }.frame(maxWidth:.infinity,alignment:.leading)
-                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                 }
-                WorkspaceListDivider().padding(.horizontal, 20)
+                WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                 Button("选择保存位置…",action:chooseParent).disabled(restoring || restored != nil)
-                    .padding(.horizontal, 20).padding(.vertical, 12).frame(minHeight: 46)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding).frame(minHeight: 46)
                 TextField("新资料库文件夹名称",text:$folderName).workspaceFieldSurface().disabled(restoring || restored != nil)
-                    .padding(.horizontal, 20).padding(.vertical, 12)
-                if let destination { Text(destination.path).vosFont(WorkspaceText.meta).textSelection(.enabled).padding(.horizontal, 20) }
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
+                if let destination { Text(destination.path).vosFont(WorkspaceText.meta).textSelection(.enabled).padding(.horizontal, WorkspaceMetrics.rowInset) }
             }
-            if !errorText.isEmpty { WorkspaceNoticeText(message: errorText, severity: .danger).padding(.horizontal, 24) }
+            if !errorText.isEmpty { WorkspaceNoticeText(message: errorText, severity: .danger).padding(.horizontal, WorkspaceMetrics.contentPadding) }
             if let restored {
                 VStack(alignment:.leading,spacing:8) {
                     Text("恢复完成 · 当前库保留，外部连接未启用").foregroundStyle(palette.success)
                     Button("打开恢复的资料库") { openWindow(id:"restored-library",value:restored.path); dismiss() }
-                }.padding(.horizontal, 24)
+                }.padding(.horizontal, WorkspaceMetrics.contentPadding)
             }
             HStack {
                 Button(restored == nil ? "取消" : "完成",action:dismiss).disabled(restoring).buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction)
@@ -5055,8 +5055,8 @@ struct PackageRestoreView: View {
                         }
                     }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(restoring || package == nil || destination == nil)
                 }
-            }.padding(.horizontal, 24)
-        }.padding(.vertical, 24).frame(width:WorkspaceMetrics.modalSmall)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
+        }.padding(.vertical, WorkspaceMetrics.contentPadding).frame(width:WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
     }
 }
@@ -5095,20 +5095,20 @@ struct BackupLibraryRestoreView: View {
             VStack(alignment:.leading,spacing:8) {
                 Text("从最近备份新建资料库").vosFont(WorkspaceText.sectionTitle).accessibilityAddTraits(.isHeader)
                 Text("取最近一份备份的数据库，加上当前资料库的原件副本，建立一个独立的新资料库；当前资料库不会被改动。完成后可在新窗口打开。").foregroundStyle(palette.secondaryText)
-            }.padding(.horizontal, 24)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
             if let summary = backupSummary {
-                Text(DatabaseBackup.successText(at: summary.date, count: summary.count)).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).padding(.horizontal, 24)
+                Text(DatabaseBackup.successText(at: summary.date, count: summary.count)).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).padding(.horizontal, WorkspaceMetrics.contentPadding)
             } else {
-                WorkspaceNoticeText(message: "还没有可用于恢复的备份。先完成一次备份再试（\(backupDirectory?.path ?? "备份目录不可用")）。", severity: .warning).padding(.horizontal, 24)
+                WorkspaceNoticeText(message: "还没有可用于恢复的备份。先完成一次备份再试（\(backupDirectory?.path ?? "备份目录不可用")）。", severity: .warning).padding(.horizontal, WorkspaceMetrics.contentPadding)
             }
             VStack(alignment:.leading,spacing:0) {
                 Button("选择保存位置…", action: chooseParent).disabled(restoring || restored != nil)
-                    .padding(.horizontal, 20).padding(.vertical, 12).frame(minHeight: 46)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding).frame(minHeight: 46)
                 TextField("新资料库文件夹名称", text: $folderName).workspaceFieldSurface().disabled(restoring || restored != nil)
-                    .padding(.horizontal, 20).padding(.vertical, 12)
-                if let destination { Text(destination.path).vosFont(WorkspaceText.meta).textSelection(.enabled).padding(.horizontal, 20) }
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
+                if let destination { Text(destination.path).vosFont(WorkspaceText.meta).textSelection(.enabled).padding(.horizontal, WorkspaceMetrics.rowInset) }
             }
-            if !errorText.isEmpty { WorkspaceNoticeText(message: errorText, severity: .danger).padding(.horizontal, 24) }
+            if !errorText.isEmpty { WorkspaceNoticeText(message: errorText, severity: .danger).padding(.horizontal, WorkspaceMetrics.contentPadding) }
             if let restored {
                 VStack(alignment:.leading,spacing:8) {
                     Text("已从最近备份建立新资料库 · 当前库未改动").foregroundStyle(palette.success)
@@ -5117,7 +5117,7 @@ struct BackupLibraryRestoreView: View {
                         Button("打开新资料库") { openWindow(id:"restored-library",value:restored.path); dismiss() }
                         Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([restored]) }
                     }
-                }.padding(.horizontal, 24)
+                }.padding(.horizontal, WorkspaceMetrics.contentPadding)
             }
             HStack {
                 Button(restored == nil ? "取消" : "完成", action: dismiss).disabled(restoring)
@@ -5138,8 +5138,8 @@ struct BackupLibraryRestoreView: View {
                         }
                     }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(restoring || currentRoot == nil || destination == nil || backupSummary == nil)
                 }
-            }.padding(.horizontal, 24)
-        }.padding(.vertical, 24).frame(width:WorkspaceMetrics.modalSmall)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
+        }.padding(.vertical, WorkspaceMetrics.contentPadding).frame(width:WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
     }
 }
@@ -5169,9 +5169,9 @@ struct CognitiveFeedbackView: View {
                             Text("暂停显示").tag(CognitiveFeedbackMode.paused)
                         }.pickerStyle(.segmented).labelsHidden()
                     }
-                    WorkspaceListDivider().padding(.horizontal, 20)
+                    WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                     Text(model.quietStatus).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
-                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -5194,7 +5194,7 @@ struct CognitiveFeedbackView: View {
                                 Button("查看历史出处") { Task { if await model.openAssociation(item, historical: true) { dismiss() } } }
                                 Button("忽略关联") { Task { await model.ignoreAssociation(item) } }
                             }
-                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(palette.selection, in: RoundedRectangle(cornerRadius: 8))
+                        }.padding(WorkspaceMetrics.containerPadding).frame(maxWidth: .infinity, alignment: .leading).background(palette.selection, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
                     }
                     ForEach(model.quietFeedback) { item in
                         VStack(alignment:.leading,spacing:8) {
@@ -5206,12 +5206,12 @@ struct CognitiveFeedbackView: View {
                                 Button("查看原文与出处") { Task { if await model.openQuietFeedback(item) { dismiss() } } }
                                 Button("忽略这条") { Task { await model.ignoreQuietFeedback(item) } }
                             }
-                        }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(palette.selection,in:RoundedRectangle(cornerRadius:8))
+                        }.padding(WorkspaceMetrics.containerPadding).frame(maxWidth:.infinity,alignment:.leading).background(palette.selection,in:RoundedRectangle(cornerRadius:8))
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
             HStack { Spacer(); if !embedded { Button("完成",action:dismiss).buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction) } }
-        }.frame(maxWidth: 760, alignment: .leading).padding(24).frame(width: embedded ? nil : 820, height: embedded ? nil : 560).task { await model.refreshQuietFeedback() }
+        }.frame(maxWidth: 760, alignment: .leading).padding(WorkspaceMetrics.contentPadding).frame(width: embedded ? nil : 820, height: embedded ? nil : 560).task { await model.refreshQuietFeedback() }
     }
 }
 
@@ -5232,7 +5232,7 @@ struct HistorySearchView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 6) {
                         TextField(semantic ? "输入想找回的问题或想法" : "先输入原文关键词",text:$query).workspaceFieldSurface().onSubmit { model.searchHistory(query:query,semantic:semantic) }
-                    }.padding(.horizontal, 20).padding(.vertical, 12)
+                    }.padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                     WorkspaceSettingsRow(title: "按意思找原文（本机）") {
                         Toggle("按意思找原文（本机）",isOn:$semantic).toggleStyle(.switch).labelsHidden().disabled(!model.semanticAvailable)
                     }
@@ -5243,9 +5243,9 @@ struct HistorySearchView: View {
                             Text("\(query.unicodeScalars.count)/512").vosFont(WorkspaceText.caption)
                         }
                     }
-                    WorkspaceListDivider().padding(.horizontal, 20)
+                    WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                     Text(model.retrievalStatus).vosFont(WorkspaceText.meta)
-                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -5269,7 +5269,7 @@ struct HistorySearchView: View {
                 }
             }
             if !embedded { Button("完成",action:dismiss) }
-        }.frame(maxWidth: 760, alignment: .leading).padding(24).frame(width: embedded ? nil : 820, height: embedded ? nil : 740)
+        }.frame(maxWidth: 760, alignment: .leading).padding(WorkspaceMetrics.contentPadding).frame(width: embedded ? nil : 820, height: embedded ? nil : 740)
         .onChange(of:query) { selectedIDs = []; model.cancelHistorySearch() }
         .onChange(of:selectedIDs) { model.relevance.cancel() }
         .onChange(of:question) { model.relevance.cancel() }
@@ -5309,7 +5309,7 @@ struct RelevanceSearchPanel: View {
                     }
                 }
             }
-        }.padding(12).background(palette.selection,in:RoundedRectangle(cornerRadius:8))
+        }.padding(WorkspaceMetrics.containerPadding).background(palette.selection,in:RoundedRectangle(cornerRadius:8))
     }
 }
 

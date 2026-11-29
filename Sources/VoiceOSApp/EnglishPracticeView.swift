@@ -20,7 +20,7 @@ struct EnglishInputPreview: View {
                 }
             }
             HStack { Spacer(); Button("返回", action: dismiss).keyboardShortcut(.cancelAction).buttonStyle(.workspaceSecondary) }
-        }.padding(24).frame(width: 640, height: 480)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: 640, height: 480)
             .workspaceModalSurface()
     }
 }
@@ -88,7 +88,7 @@ struct EnglishPracticeView: View {
                                     }
                                 }.frame(height: 180)
                             }
-                            .padding(.horizontal, 20).padding(.vertical, 12)
+                            .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                             WorkspaceSettingsRow(title: "准备与发送") {
                                 HStack(spacing: 8) {
                                     Button("准备并核对文字") { if let current { Task { await model.prepareEnglishPractice(current: current, priorIDs: Array(priorIDs)) } } }
@@ -101,18 +101,18 @@ struct EnglishPracticeView: View {
                                     if model.englishSnapshot != nil { Button("查看待发送文字…") { showingInput = true } }
                                 }
                             }
-                            WorkspaceListDivider().padding(.horizontal, 20)
+                            WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                             if englishStatusIsError {
                                 WorkspaceNoticeText(message: model.englishStatus, severity: .danger)
-                                    .padding(.horizontal, 20).padding(.vertical, 12)
+                                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                             } else {
                                 Text(model.englishStatus).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
-                                    .padding(.horizontal, 20).padding(.vertical, 12)
+                                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             if let hint = sendHint {
                                 Text(hint).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
-                                    .padding(.horizontal, 20).padding(.vertical, 12)
+                                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
@@ -123,7 +123,7 @@ struct EnglishPracticeView: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(model.englishAttempts.enumerated()), id: \.element.id) { index, attempt in
-                                    if index > 0 { WorkspaceListDivider().padding(.horizontal, 20) }
+                                    if index > 0 { WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset) }
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text("\(attempt.state == "completed" ? "已保存" : attempt.state == "reserved" ? "等待结果" : "未完成 · 不自动重发") · \(ConversationReflectionFocus.date(attempt.createdAt)?.formatted(date:.abbreviated,time:.shortened) ?? "时间未知")").vosFont(WorkspaceText.meta)
                                         if let reason = attempt.error { Text(reason).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText) }
@@ -148,7 +148,7 @@ struct EnglishPracticeView: View {
                                             Text("文字建议不代表发音、熟练度或学习效果判断。").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
                                         }
                                     }
-                                    .padding(.horizontal, 20).padding(.vertical, 12)
+                                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
@@ -163,7 +163,7 @@ struct EnglishPracticeView: View {
                     }
                 }
             }.frame(maxWidth: 760, alignment: .leading)
-            .padding(24)
+            .padding(WorkspaceMetrics.contentPadding)
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .frame(width: embedded ? nil : WorkspaceMetrics.modalMedium, height: embedded ? nil : 600)

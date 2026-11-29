@@ -97,7 +97,7 @@ struct ReflectionEventListView: View {
                                     Label("完成登记 · " + (focus.tasks.first { $0.actionID == completion.actionID }?.title ?? "任务"), systemImage: "checkmark.circle")
                                     Text("不代表已取得收获。").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
                                     Button("任务与结果") { model.showTask(completion.actionID); dismiss() }
-                                }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
+                                }.padding(WorkspaceMetrics.containerPadding).frame(maxWidth: .infinity, alignment: .leading).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
                             }
                         }
                     }
@@ -154,7 +154,7 @@ struct ReflectionEventListView: View {
                 if source.origin == "ai" { Text("AI 交付物 · 不代表我的观点或实际验证").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText) }
                 else if source.expressedDate == nil { Text("录制时间未知，按导入时间排列").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText) }
             }
-        }.padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
+        }.padding(WorkspaceMetrics.containerPadding).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
     }
     private func outcomeCard(_ feedback: ActionFeedbackRecord, date: Date?) -> some View {
         let task = action(feedback)
@@ -177,7 +177,7 @@ struct ReflectionEventListView: View {
                 Text(feedback.text).vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText).lineLimit(2)
                 Text(date.map { "记录于 " + $0.formatted(date: .omitted, time: .shortened) } ?? "记录时间待核对").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
             }
-        }.padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
+        }.padding(WorkspaceMetrics.containerPadding).background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
     }
     private func showSource(_ id:String) {
         if let openSource { openSource(id) } else { model.requestWorkspaceSource(id); dismiss() }

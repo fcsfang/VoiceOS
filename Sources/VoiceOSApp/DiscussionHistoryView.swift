@@ -53,7 +53,7 @@ struct DiscussionHistoryView: View {
             }
             if !error.isEmpty {
                 WorkspaceListDivider()
-                WorkspaceNoticeText(message: error, severity: .danger).padding(12)
+                WorkspaceNoticeText(message: error, severity: .danger).padding(WorkspaceMetrics.containerPadding)
             }
         }
         .frame(width: 560, height: 520)

@@ -426,7 +426,7 @@ struct WeeklyReviewView: View {
                     .contentShape(RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
                 }.buttonStyle(.plain)
                     .accessibilityLabel("撤销：\(undoEntry.label)")
-                    .padding(.horizontal, 24).padding(.bottom, 20)
+                    .padding(.horizontal, WorkspaceMetrics.contentPadding).padding(.bottom, 20)
                     .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
             }
         }

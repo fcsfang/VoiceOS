@@ -44,7 +44,7 @@ struct BilingualView: View {
             }
             WorkspaceListDivider()
             content
-        }.padding(24).frame(width: WorkspaceMetrics.modalMedium, height: 720)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalMedium, height: 720)
             .workspaceModalSurface()
             .onChange(of: excerpt.paragraphs) { _, _ in retrying = []; retryFailures = [:] }
     }

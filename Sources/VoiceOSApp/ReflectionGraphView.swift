@@ -174,7 +174,7 @@ struct ReflectionTimelineView: View {
                 Label("实线：来源与行动关系", systemImage: "line.diagonal")
                 Text("┄ AI 思想关联 · 可查看前后原话")
                 if embeddedTopicID == nil { Spacer() }
-            }.vosFont(WorkspaceText.caption).foregroundStyle(palette.text.opacity(0.65)).padding(.horizontal, 24).padding(.vertical, 12)
+            }.vosFont(WorkspaceText.caption).foregroundStyle(palette.text.opacity(0.65)).padding(.horizontal, WorkspaceMetrics.contentPadding).padding(.vertical, WorkspaceMetrics.rowPadding)
                 .help("点击节点与关系查看依据")
         }
         .foregroundStyle(palette.text).background(palette.canvas)
@@ -227,7 +227,7 @@ struct ReflectionTimelineView: View {
                 Text(periodic ? "当前周期没有可探索的材料" : "当前主题没有可探索的材料")
                     .vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
             }
-        }.padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 20)
+        }.padding(.horizontal, WorkspaceMetrics.contentPadding).padding(.top, 24).padding(.bottom, 20)
     }
     private func shift(_ value: Int) {
         anchor = Calendar.current.date(byAdding: period.component, value: value, to: anchor) ?? anchor
@@ -389,7 +389,7 @@ struct ReflectionTimelineView: View {
                 }
                 Text("\(items.count) 个节点 · \(links.count) 条关系").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
                 Slider(value: $scale, in: 0.55...1.2).frame(width: 75).accessibilityLabel("图谱缩放")
-            }.padding(.horizontal, 24).padding(.vertical, 12)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding).padding(.vertical, WorkspaceMetrics.rowPadding)
             if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -404,7 +404,7 @@ struct ReflectionTimelineView: View {
                                 }.vosFont(WorkspaceText.meta).frame(maxWidth: .infinity, alignment: .leading)
                             }.buttonStyle(.plain).help("在地图中定位并查看依据")
                         }
-                    }.padding(.horizontal, 24).padding(.vertical, 12)
+                    }.padding(.horizontal, WorkspaceMetrics.contentPadding).padding(.vertical, WorkspaceMetrics.rowPadding)
                 }.frame(maxHeight: 112).background(palette.surface)
             }
             HStack(spacing: 12) {
@@ -413,7 +413,7 @@ struct ReflectionTimelineView: View {
                 Spacer()
                 Button("回到全部") { relatedOnly = false; selection = nil; query = "" }
                     .buttonStyle(.workspaceQuietCompact)
-            }.vosFont(WorkspaceText.meta).padding(.horizontal, 24).padding(.bottom, 12)
+            }.vosFont(WorkspaceText.meta).padding(.horizontal, WorkspaceMetrics.contentPadding).padding(.bottom, 12)
             WorkspaceListDivider()
             if items.isEmpty {
                 ContentUnavailableView("这一页，等待新的连接", systemImage: "point.3.connected.trianglepath.dotted", description: Text(focus.isTopicOverview ? "为这个主题关联资料，或留下现在的认识与实践结果。" : "换一个日、周或月，找回已经留下的表达与成果。"))
@@ -510,7 +510,7 @@ struct ReflectionTimelineView: View {
                 Text(node.title).vosFont(WorkspaceText.rowTitle).lineLimit(3).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help(node.title)
-            }.padding(12).frame(width: 196, height: 104, alignment: .topLeading)
+            }.padding(WorkspaceMetrics.containerPadding).frame(width: 196, height: 104, alignment: .topLeading)
                 .background(palette.surface.opacity(node.context ? 0.5 : 1), in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
                 .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 2).fill(palette.graphColor(node.lane)).frame(width: 3, height: 30).padding(.leading, 1) }
                 .overlay { RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius).stroke(selection == node.id ? palette.graphColor(node.lane) : palette.text.opacity(0.12), lineWidth: selection == node.id ? 2 : 1) }
@@ -604,7 +604,7 @@ struct ReflectionTimelineView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
             Text(text).vosFont(WorkspaceText.body).textSelection(.enabled)
-        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(palette.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
+        }.padding(WorkspaceMetrics.containerPadding).frame(maxWidth: .infinity, alignment: .leading).background(palette.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
     }
     private func metric(_ title: String, _ count: Int, color: Color) -> some View {
         HStack(alignment: .firstTextBaseline) {
