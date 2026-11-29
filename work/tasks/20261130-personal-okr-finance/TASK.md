@@ -120,7 +120,7 @@ t005,2026-12-01,expense,-200.00,餐饮
 
 ## 下一步
 
-做候选构建（不替换日常 `dist`：构建后移出候选并恢复原包），启动隔离实例走真实流程（录音 → 笔记 → 建议 → 采纳 → 周回顾，关闭重开复读），截三处界面图，证据存 `runtime/personal-okr-finance/acceptance/`；随后整理验收材料并开 PR。财务项在 OKR 验收材料就绪后开始。
+验收被屏幕锁定阻塞（深夜 loginwindow 在前台，GUI 不可驱动）。候选构建已就绪（`runtime/personal-okr-finance/acceptance/candidate.app`，签名验证通过，日常 `dist` 未动）；已挂解锁探测器，解锁后按 `runtime/personal-okr-finance/acceptance/RUNBOOK.md` 走真实流程（录音 → 笔记 → 建议 → 采纳 → 周回顾）、截三处图、写验收材料并开 PR。财务项在 OKR 验收材料就绪后开始。
 
 ## 验证
 

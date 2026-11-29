@@ -63,3 +63,10 @@
 - 证据：门禁日志 /tmp/wave3-build.log、/tmp/wave3-test.log；U4 提交 1790286。
 - 下一步：候选构建 + 隔离实例真实流程 + 三处截图 + 验收材料 + PR。
 - 阻塞：无。
+
+## 2026-11-29T19:30:41Z
+
+- 完成：候选构建完成且未替换日常版（备份→构建→移出→还原，日常 dist 与候选 codesign --verify 均 0）。候选实例已按隔离资料库启动（pid 26138，data dir 见 /tmp/okr-accept-datadir.txt），确认不会监听用户真实收件箱。验收被屏幕锁定（loginwindow 前台）阻塞：无法截图显示器、无法点按窗口；AX 树退化，已改为截图坐标 + pid 定向按键策略。验收运行手册写入 runtime/personal-okr-finance/acceptance/RUNBOOK.md；已挂后台解锁探测器，解锁即唤醒继续。
+- 证据：/tmp/okr-candidate-build.log（CANDIDATE_BUILD_EXIT=0）；RUNBOOK.md。
+- 下一步：解锁后按 RUNBOOK 走 OKR 真实流程与三处截图，写验收材料并开 PR。
+- 阻塞：屏幕锁定（非权限问题，属夜间环境）；解锁后自动解除。
