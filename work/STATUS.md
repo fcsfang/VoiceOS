@@ -23,6 +23,8 @@
 
 ## 待集成
 
+- 双轨互动关联提示词已完成本地改写和模型对照。见[任务卡](tasks/20261129-dual-track-prompt/TASK.md)。
+
 - README、文档索引和协作说明已按当前实现校准。见[文档任务卡](tasks/20261129-documentation-drift/TASK.md)。
 
 ## 接着查哪里
