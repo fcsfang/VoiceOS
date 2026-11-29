@@ -1,7 +1,7 @@
 import Foundation
 
 /// Physical pairing is separate from user-only semantic expression membership.
-public struct RecordingContext: Codable, Sendable {
+public struct RecordingContext: Codable, Equatable, Sendable {
     public let personalSourceID: String
     public let externalSourceID: String
     public let sessionID: String

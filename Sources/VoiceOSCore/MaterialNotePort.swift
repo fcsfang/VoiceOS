@@ -44,11 +44,14 @@ public struct NoteBoardClaimRef: Sendable, Equatable {
 public struct MaterialNoteRequest: Sendable {
     public let members: [MaterialNoteMember]
     public let expressionDate: String?
+    public let recordingContexts: [RecordingContext]
     public let actions: [NoteBoardActionRef]
     public let claims: [NoteBoardClaimRef]
     public init(members: [MaterialNoteMember], expressionDate: String? = nil,
+                recordingContexts: [RecordingContext] = [],
                 actions: [NoteBoardActionRef] = [], claims: [NoteBoardClaimRef] = []) {
         self.members = members; self.expressionDate = expressionDate
+        self.recordingContexts = recordingContexts
         self.actions = actions; self.claims = claims
     }
 }

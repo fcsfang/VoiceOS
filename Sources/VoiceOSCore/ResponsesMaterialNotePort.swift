@@ -6,7 +6,7 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
     private let transport: any ModelHTTPTransport
     private let deadline: TimeInterval
     private let effort: String
-    static let promptVersion = "material-note-v6"
+    static let promptVersion = "material-note-v7"
     static let schemaVersion = "note-v5"
     static let outputTokens = 32768
     static let instructions = """
@@ -81,10 +81,18 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
                              transcriptVersionID: member.transcriptVersionID, transcript: member.transcript,
                              spans: member.spans.map { NoteInput.Span(id: $0.id, startMS: $0.startMS, endMS: $0.endMS, text: $0.text) },
                              origin: member.origin, speaker: member.speaker)
+        }, recordingContexts: request.recordingContexts.isEmpty ? nil : request.recordingContexts.map {
+            NoteInput.RecordingPair(personalSourceID: $0.personalSourceID,
+                                    externalSourceID: $0.externalSourceID, offsetMS: $0.offsetMS)
         }, actions: request.actions.map { NoteInput.ActionRef(id: $0.id, title: $0.title, state: $0.state) },
            claims: request.claims.map { NoteInput.ClaimRef(id: $0.id, statement: $0.statement) })
+        let instructions = input.recordingContexts == nil ? Self.instructions : Self.instructions + """
+
+
+        同一次录制可能有麦克风和电脑两份校正稿。recordingContexts 给出配对，电脑轨时间加 offsetMS 就是麦克风轨时间。请结合两边的内容、来源和时间，理解这次录制里值得记下的事。如果互动推动了思考，就把它自然写进笔记。写哪些、怎么写、是否引用原话，由你根据内容决定。
+        """
         let payload: [String: Any] = ["model": model, "store": false, "reasoning": ["effort": effort],
-            "max_output_tokens": Self.outputTokens, "truncation": "disabled", "instructions": Self.instructions,
+            "max_output_tokens": Self.outputTokens, "truncation": "disabled", "instructions": instructions,
             "input": [["role": "user", "content": try VoiceOSStore.relevanceJSON(input)]],
             "text": ["format": ["type": "json_schema", "name": "voiceos_material_note", "strict": true, "schema": schema]]]
         let envelope = try await send(payload, operation: "笔记生成")
@@ -190,7 +198,13 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
             let id: String; let statement: String
         }
         let expressionDate: String?
+        struct RecordingPair: Encodable {
+            let personalSourceID: String
+            let externalSourceID: String
+            let offsetMS: Int
+        }
         let members: [Member]
+        let recordingContexts: [RecordingPair]?
         let actions: [ActionRef]
         let claims: [ClaimRef]
     }

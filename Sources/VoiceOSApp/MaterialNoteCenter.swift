@@ -99,7 +99,11 @@ extension ControlCenter {
                       !memberSet.isDisjoint(with: Set(claim.references.map(\.sourceID))) else { return nil }
                 return NoteBoardActionRef(id: record.id, title: record.title, state: record.state)
             }
-            let note = try await port.writeNote(MaterialNoteRequest(members: noteMembers, actions: actionRefs, claims: claimRefs))
+            let recordingContexts = memberIDs.compactMap {
+                MaterialNoteGating.recordingContext(sourceID: $0, catalog: catalog)
+            }.filter { memberSet.contains($0.externalSourceID) }
+            let note = try await port.writeNote(MaterialNoteRequest(members: noteMembers,
+                recordingContexts: recordingContexts, actions: actionRefs, claims: claimRefs))
             let anchored = MaterialNoteAnchoring.anchored(note, members: noteMembers)
             let identity = port.identity
             // 快照比对与保存同在一个 actor 回合内，校验后到落库之间不会再有
@@ -207,9 +211,14 @@ extension ControlCenter {
     /// 参与一篇笔记的成员：本人各段在前，配对的外部来源（访谈对方/节目轨）
 /// 按 sourceID 排序随后；与表达级讨论、知识核查的展开口径一致。
     func materialNoteMemberIDs(sourceID: String) -> [String] {
-        guard let expression = sourcePageIndex.expression(for: sourceID) else { return [sourceID] }
-        let external = (expression.externalVersions ?? [:]).keys.sorted()
-        return expression.sourceIDs + external.filter { !expression.sourceIDs.contains($0) }
+        if let expression = sourcePageIndex.expression(for: sourceID) {
+            let external = (expression.externalVersions ?? [:]).keys.sorted()
+            return expression.sourceIDs + external.filter { !expression.sourceIDs.contains($0) }
+        }
+        if let pair = MaterialNoteGating.recordingContext(sourceID: sourceID, catalog: sourcePageIndex.recordsByID) {
+            return [sourceID, pair.externalSourceID]
+        }
+        return [sourceID]
     }
 
     private func materialNoteSpans(for record: SourceRecord) -> [MaterialNoteSpan] {
