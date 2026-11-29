@@ -233,7 +233,7 @@ extension VoiceOSStore {
             id: newActionID, claimID: newClaimID, title: new["title"]!, kind: newKind,
             note: new["note"]!, state: new["state"]!, version: Int(new["version"]!)!,
             claimReviewVersion: Int(new["claim_review_version"]!)!, statement: "")
-        try dismissExpressionAction(item, note: "用户核对为同一件事：接回 " + oldActionID)
+        try dismissExpressionAction(item, note: Self.adoptionDismissalNote(oldActionID))
         try db.execute("UPDATE actions SET validity='frozen' WHERE id=?", [newActionID])
         try db.execute("UPDATE reminder_links SET desired_title=? WHERE action_id=?", [new["title"]!, oldActionID])
     }
@@ -253,6 +253,52 @@ extension VoiceOSStore {
             id: row["id"]!, expressionID: row["expression_id"]!, decisionsDigest: row["decisions_digest"]!,
             judgment: .acknowledgeExpression, survivorActionID: nil, dismissedActionID: nil,
             createdAt: row["created_at"]!)
+    }
+
+    private static func adoptionDismissalNote(_ survivorID: String) -> String {
+        "用户核对为同一件事：接回 " + survivorID
+    }
+
+    // A user-confirmed adoption rewrites the surviving action's current fields.
+    // The dismissed candidate and its receipt bind those fields to an extraction.
+    static func matchesStoredActionAdoption(_ db: Database, action: [String: String],
+                                            origin: ExpressionActionAdoption?, extractedKind: ActionKind,
+                                            kindOverridden: Bool) throws -> Bool {
+        guard let id = action["id"],
+              let claimID = origin?.fromClaimID ?? action["claim_id"],
+              let reviewVersion = origin?.fromReviewVersion ?? action["claim_review_version"].flatMap(Int.init) else {
+            return false
+        }
+        let candidates = try db.query("""
+        SELECT candidate.*, revision.from_version AS dismissal_version,
+               revision.input_fingerprint AS dismissal_fingerprint
+        FROM action_review_resolutions resolution
+        JOIN actions candidate ON candidate.id=resolution.new_action_id
+        JOIN action_revisions revision ON revision.action_id=candidate.id AND revision.version=candidate.version
+        WHERE resolution.old_action_id=? AND resolution.relation='same'
+          AND candidate.state='dismissed' AND candidate.validity='frozen'
+          AND revision.actor='user' AND revision.state='dismissed' AND revision.note=?
+          AND revision.command_id=('expression-dismiss:' || candidate.id || ':' || revision.from_version)
+        """, [id, adoptionDismissalNote(id)])
+        let checked = try candidates.filter { candidate in
+            let fingerprint = try actionHash([candidate["id"]!, candidate["dismissal_version"]!,
+                                              "dismissed", adoptionDismissalNote(id)])
+            return candidate["dismissal_fingerprint"] == fingerprint
+        }
+        let keptTask = extractedKind == .task || checked.contains { $0["kind"] == "task" }
+        for candidate in checked where candidate["claim_id"] == claimID {
+            guard candidate["title"] == (origin?.fromTitle ?? action["title"]),
+                  candidate["note"] == (origin?.fromNote ?? action["note"]),
+                  kindOverridden || (origin?.fromKind ?? action["kind"]) == (keptTask ? "task" : candidate["kind"]),
+                  let adoptedVersion = candidate["claim_review_version"].flatMap(Int.init),
+                  adoptedVersion >= 0, reviewVersion >= adoptedVersion else { continue }
+            let reviews = try db.query("""
+            SELECT reason FROM claim_reviews WHERE claim_id=? AND version>CAST(? AS INTEGER) AND version<=CAST(? AS INTEGER)
+            """, [claimID, String(adoptedVersion), String(reviewVersion)])
+            if reviews.count == reviewVersion - adoptedVersion,
+               reviews.allSatisfy({ $0["reason"] == "explicit_endorsement" }) { return true }
+        }
+        return false
     }
 
     static func validateStoredActionReviewResolutions(_ database: Database) throws {

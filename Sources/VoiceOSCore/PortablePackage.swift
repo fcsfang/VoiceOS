@@ -474,13 +474,13 @@ extension VoiceOSStore {
             WHERE s.state IN ('saved','reference_only') AND
             (a.id IS NULL OR a.source_id!=s.id OR a.relative_path!=s.relative_path OR a.sha256!=s.expected_hash OR a.bytes!=s.expected_bytes)
             """).isEmpty else { throw VoiceOSError("恢复的已保存来源缺少一致原件记录") }
+            try VoiceOSStore.validateStoredActionReviewResolutions(database)
             try VoiceOSStore.validateStoredCognition(database)
             try VoiceOSStore.validateStoredRelevance(database)
             try VoiceOSStore.validateStoredCognitiveFeedback(database)
             try VoiceOSStore.validateStoredRecordings(database)
             if tables.contains("task_initiations") { try VoiceOSStore.validateStoredTaskInitiations(database) }
             try VoiceOSStore.validateStoredExpressionActionReviews(database)
-            try VoiceOSStore.validateStoredActionReviewResolutions(database)
             try VoiceOSStore.validateStoredConversations(database)
             try VoiceOSStore.validateStoredDiscussionAttempts(database)
             try VoiceOSStore.validateStoredDiscussionDerivations(database)

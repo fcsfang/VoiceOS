@@ -227,6 +227,24 @@ final class ActionReviewResolutionChecks: XCTestCase {
         let database = await store.db
         try VoiceOSStore.validateStoredActions(database)
         try VoiceOSStore.validateStoredExpressionActionReviews(database)
+
+        _ = try await store.setActionState(actionID: survivor.id, expectedVersion: survivor.version, state: .completed)
+        let package = root.appendingPathComponent("same-action-package")
+        let destination = root.appendingPathComponent("same-action-restored")
+        try await store.exportPackage(to: package)
+        try await VoiceOSStore.restorePackage(from: package, to: destination, inspector: NativeMediaInspector())
+        let restored = try VoiceOSStore(root: destination, inspector: NativeMediaInspector())
+        try await restored.recover()
+        let restoredSurvivor = try await action(restored, fixture.oldID)
+        let restoredReplacement = try await action(restored, fixture.newID)
+        XCTAssertEqual(restoredSurvivor.claimID, survivor.claimID)
+        XCTAssertEqual(restoredSurvivor.state, "completed")
+        XCTAssertEqual(restoredReplacement.state, "dismissed")
+        XCTAssertEqual(restoredReplacement.validity, "frozen")
+
+        let restoredDatabase = await restored.db
+        try restoredDatabase.execute("UPDATE actions SET title=? WHERE id=?", ["脱离接续依据的标题", survivor.id])
+        XCTAssertThrowsError(try VoiceOSStore.validateStoredCognition(restoredDatabase))
     }
 
     func testLegacyAffirmationIsBoundToStoredUnderstanding() async throws {

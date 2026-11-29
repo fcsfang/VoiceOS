@@ -217,6 +217,10 @@ extension VoiceOSStore {
         try checkpoint(.claimsCommitted)
         return ids
     }
+    private static func extractedActionFingerprint(claimID: String, proposal: ExtractedAction, actor: String) throws -> String {
+        try actionHash([claimID, "0", proposal.title, proposal.kind.rawValue, actor, proposal.quote])
+    }
+
     /// Caller owns the transaction and has validated the original typed producer.
     func insertValidatedClaims(attemptID: String, proposals: [ClaimProposal], additionalCommit: ([String]) throws -> Void = { _ in }) throws -> [String] {
         guard let attempt=try db.query("SELECT * FROM model_attempts WHERE id=? AND state='reserved'",[attemptID]).first else { throw VoiceOSError("认知生产者未预留") }
@@ -228,7 +232,7 @@ extension VoiceOSStore {
             if let action = proposal.action {
                 let actor = action.kind == .aiSuggestion ? "ai" : "user"
                 let command = "extracted:" + attemptID + ":" + String(ordinal)
-                let fingerprint = try Self.actionHash([id,"0",action.title,action.kind.rawValue,actor,action.quote])
+                let fingerprint = try Self.extractedActionFingerprint(claimID: id, proposal: action, actor: actor)
                 let nature = ActionNature.derive(title: action.title, contentKind: proposal.contentKind)
                 try db.execute("INSERT INTO actions(id,claim_id,claim_review_version,title,kind,intent_actor,note,state,validity,command_id,input_fingerprint,created_at,auto_send,nature) VALUES(?,?,0,?,?,?,?,'open','current',?,?,?,?,?)", [UUID().uuidString,id,action.title,action.kind.rawValue,actor,action.quote,command,fingerprint,timestamp(),action.autoSend ? "1" : "0",nature.rawValue])
             }
@@ -455,6 +459,7 @@ extension VoiceOSStore {
         try validateStoredActionFeedback(db)
         let clarifiedOpportunities = try Self.clarifiedOpportunityActionIDs(db)
         let promotedActions = try Self.promotedActionIDs(db)
+        var adoptedExtractions: Set<String> = []
         for claim in try db.query("SELECT * FROM claims WHERE action_json IS NOT NULL") {
             let proposal = try JSONDecoder().decode(ExtractedAction.self, from: Data(claim["action_json"]!.utf8))
             let command = "extracted:" + claim["attempt_id"]! + ":" + claim["ordinal"]!
@@ -466,19 +471,39 @@ extension VoiceOSStore {
             let kindOverride = clarified || promotedActions.contains(action["id"]!)
             let effectiveKind = kindOverride ? proposal.kind.rawValue : action["kind"]
             let effectiveActor = clarified ? (proposal.kind == .aiSuggestion ? "ai" : "user") : action["intent_actor"]
-            guard (origin?.fromClaimID ?? action["claim_id"]) == claim["id"],
-                  (origin?.fromTitle ?? action["title"]) == proposal.title,(origin?.fromKind ?? effectiveKind) == proposal.kind.rawValue,
-                  (origin?.fromNote ?? action["note"]) == proposal.quote,
-                  effectiveActor == (proposal.kind == .aiSuggestion ? "ai" : "user"),
-                  (origin?.fromAutoSend ?? (action["auto_send"] == "1")) == proposal.autoSend else { throw VoiceOSError("行动提取结果与原始调用不一致") }
-            let pinned = origin?.fromReviewVersion ?? (Int(action["claim_review_version"] ?? "") ?? -1)
+            let proposalActor = proposal.kind == .aiSuggestion ? "ai" : "user"
+            let originalMatches = (origin?.fromClaimID ?? action["claim_id"]) == claim["id"]
+                && (origin?.fromTitle ?? action["title"]) == proposal.title
+                && (origin?.fromKind ?? effectiveKind) == proposal.kind.rawValue
+                && (origin?.fromNote ?? action["note"]) == proposal.quote
+            let pinned: Int
+            if originalMatches {
+                pinned = origin?.fromReviewVersion ?? (Int(action["claim_review_version"] ?? "") ?? -1)
+            } else {
+                let originalFingerprint = try extractedActionFingerprint(claimID: claim["id"]!, proposal: proposal,
+                                                                         actor: proposalActor)
+                guard action["input_fingerprint"] == originalFingerprint,
+                      try matchesStoredActionAdoption(db, action: action, origin: origin, extractedKind: proposal.kind,
+                                                      kindOverridden: kindOverride) else {
+                    throw VoiceOSError("行动提取结果与原始调用不一致")
+                }
+                adoptedExtractions.insert(action["id"]!)
+                pinned = 0
+            }
+            guard effectiveActor == proposalActor,
+                  (origin?.fromAutoSend ?? (action["auto_send"] == "1")) == proposal.autoSend else {
+                throw VoiceOSError("行动提取结果与原始调用不一致")
+            }
             let reviews = try db.query("SELECT reason FROM claim_reviews WHERE claim_id=? AND version<=CAST(? AS INTEGER)", [claim["id"],String(pinned)])
             guard pinned >= 0, reviews.count == pinned, reviews.allSatisfy({ $0["reason"] == "explicit_endorsement" }) else {
                 throw VoiceOSError("提取行动只能沿用内容未变的认可版本")
             }
         }
         for action in try db.query("SELECT a.* FROM actions a JOIN claims c ON c.id=a.claim_id WHERE a.auto_send=1 AND (c.action_json IS NULL OR a.command_id!=('extracted:' || c.attempt_id || ':' || c.ordinal))") {
-            guard !(try validatedExpressionHistory(db,action:action)).isEmpty else { throw VoiceOSError("自动行动缺少提取依据") }
+            if adoptedExtractions.contains(action["id"]!) { continue }
+            guard !(try validatedExpressionHistory(db,action:action)).isEmpty else {
+                throw VoiceOSError("自动行动缺少提取依据")
+            }
         }
         try validateStoredClaimReviews(db)
         try validateStoredActions(db)
