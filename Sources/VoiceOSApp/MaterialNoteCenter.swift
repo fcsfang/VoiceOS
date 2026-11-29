@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import VoiceOSCore
 
 /// Note generation state for one entry material, read by the material page.
@@ -234,5 +235,401 @@ extension ControlCenter {
     private static func materialNoteFailureMessage(_ error: Error) -> String {
         if case ModelPortFailure.rejected(let reason, _, _) = error { return reason }
         return error.localizedDescription
+    }
+}
+
+// MARK: - 笔记进展建议
+
+/// 笔记详情里的进展建议区。聚合该笔记各成员来源的待采纳建议，旧值在每次读取时
+/// 从 store 派生；采纳或忽略后重新读取。没有建议也没有分析失败时整体不占位。
+struct KeyResultSuggestionsSection: View {
+    @Environment(\.workspacePalette) private var palette
+    @ObservedObject var model: ControlCenter
+    let sourceID: String
+    let openSource: (String) -> Void
+
+    @State private var suggestions: [KeyResultSuggestionRecord] = []
+    @State private var currents: [String: KeyResultCurrent] = [:]
+    @State private var loaded = false
+    @State private var readError: String?
+    @State private var actionError: String?
+    @State private var busyID: String?
+    @State private var editingID: String?
+    @State private var editValue = ""
+    @State private var editStatus: KeyResultStatus = .open
+    @State private var retrying = false
+
+    private var memberIDs: [String] { model.materialNoteMemberIDs(sourceID: sourceID) }
+    private var shownError: String? { actionError ?? readError }
+    private var memberFailure: String? {
+        memberIDs.compactMap { model.keyResultSuggestionFailures[$0] }.first
+    }
+    private var reloadKey: String {
+        sourceID + "|" + String(model.materialNotesRevision) + "|" + String(model.keyResultSuggestionsRevision)
+    }
+
+    var body: some View {
+        Group {
+            if loaded, !suggestions.isEmpty {
+                suggestionCard
+            } else if loaded, retrying || shownError != nil || memberFailure != nil {
+                failureCard
+            }
+        }
+        .task(id: reloadKey) { await load() }
+    }
+
+    // MARK: 建议区
+
+    private var suggestionCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WorkspaceSectionHeading(title: "进展建议", count: "\(suggestions.count) 条") {
+                retryControl
+            }
+            if retrying { retryingRow.padding(.top, 8) }
+            if let shownError {
+                WorkspaceNoticeText(message: shownError, severity: .danger)
+                    .padding(.top, 8)
+            } else if let memberFailure {
+                WorkspaceNoticeText(message: memberFailure, severity: .warning)
+                    .padding(.top, 8)
+            }
+            ForEach(suggestions) { suggestion in
+                if suggestion.id != suggestions.first?.id { WorkspaceListDivider() }
+                suggestionRow(suggestion)
+            }
+        }
+        .padding(WorkspaceMetrics.containerPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius).strokeBorder(palette.border, lineWidth: 1)
+        }
+    }
+
+    private var failureCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            WorkspaceSectionHeading(title: "进展建议") { retryControl }
+            if retrying {
+                retryingRow
+            } else if let message = shownError ?? memberFailure {
+                WorkspaceNoticeText(message: message, severity: .warning)
+            }
+        }
+        .padding(WorkspaceMetrics.containerPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius).strokeBorder(palette.border, lineWidth: 1)
+        }
+    }
+
+    private var retryControl: some View {
+        Button("重新分析") { retry() }
+            .buttonStyle(.workspaceQuietCompact)
+            .disabled(retrying || busyID != nil)
+            .help("按当前校正稿重新分析这份笔记的进展")
+            .accessibilityLabel("重新分析这份笔记的进展建议")
+    }
+
+    private var retryingRow: some View {
+        HStack(spacing: 9) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            Text("正在重新分析这份笔记的进展建议…")
+                .vosFont(WorkspaceText.meta)
+                .foregroundStyle(palette.secondaryText)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: 单条建议
+
+    private func suggestionRow(_ suggestion: KeyResultSuggestionRecord) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(suggestion.keyResultTitle)
+                    .vosFont(WorkspaceText.rowTitle)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if let observed = observedLabel(suggestion) {
+                    Text(observed).vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
+                }
+            }
+            valueChangeLine(suggestion)
+            Text(suggestion.reason)
+                .vosFont(WorkspaceText.meta)
+                .foregroundStyle(palette.secondaryText)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+            quoteView(suggestion)
+            if editingID == suggestion.id {
+                editorView(suggestion)
+            } else {
+                actionRow(suggestion)
+            }
+        }
+        .padding(.vertical, WorkspaceMetrics.rowPadding)
+    }
+
+    private func valueChangeLine(_ suggestion: KeyResultSuggestionRecord) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(currentText(suggestion))
+                .vosFont(WorkspaceText.body, monospacedDigit: suggestion.keyResultKind == .numeric)
+            Image(systemName: "arrow.right")
+                .vosFont(WorkspaceText.caption.size, weight: .semibold)
+                .foregroundStyle(palette.tertiaryText)
+                .accessibilityHidden(true)
+            Text(suggestedText(suggestion))
+                .vosFont(WorkspaceText.body, monospacedDigit: suggestion.keyResultKind == .numeric)
+                .foregroundStyle(palette.accent)
+            Spacer(minLength: 0)
+        }
+        .help("旧值 → 建议值")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("当前 " + currentText(suggestion) + "，建议 " + suggestedText(suggestion))
+    }
+
+    private func quoteView(_ suggestion: KeyResultSuggestionRecord) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(palette.secondaryText.opacity(0.25))
+                .frame(width: 2)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("「" + suggestion.quote + "」")
+                    .vosFont(WorkspaceText.meta)
+                    .foregroundStyle(palette.secondaryText)
+                    .lineSpacing(2)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                HStack(spacing: 10) {
+                    if model.sourcePageIndex.recordsByID[suggestion.sourceID] != nil {
+                        Button("查看原话") { openSource(suggestion.sourceID) }
+                            .buttonStyle(.workspaceQuietCompact)
+                            .accessibilityLabel("查看这条建议的原话")
+                    }
+                    if let (record, start, end) = playableSpan(suggestion) {
+                        Button("回听原话") {
+                            Task { _ = await model.playSpan(record, milliseconds: start, endMilliseconds: end) }
+                        }
+                        .buttonStyle(.workspaceQuietCompact)
+                        .accessibilityLabel("回听这条建议的原话")
+                    }
+                }
+            }
+        }
+        .padding(.leading, 2)
+    }
+
+    private func actionRow(_ suggestion: KeyResultSuggestionRecord) -> some View {
+        HStack(spacing: 8) {
+            Button("采纳") { adopt(suggestion) }
+                .buttonStyle(.workspaceSecondaryCompact)
+                .disabled(busyID != nil || retrying)
+                .accessibilityLabel("采纳这条进展建议")
+            Button("编辑") { beginEditing(suggestion) }
+                .buttonStyle(.workspaceQuietCompact)
+                .disabled(busyID != nil || retrying)
+                .accessibilityLabel("编辑后采纳这条进展建议")
+            Button("忽略") { dismiss(suggestion) }
+                .buttonStyle(.workspaceQuietCompact)
+                .disabled(busyID != nil || retrying)
+                .accessibilityLabel("忽略这条进展建议")
+            Spacer(minLength: 0)
+            if busyID == suggestion.id {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func editorView(_ suggestion: KeyResultSuggestionRecord) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch suggestion.keyResultKind {
+            case .numeric:
+                TextField("新的数值", text: $editValue)
+                    .workspaceFieldSurface()
+                    .disabled(busyID != nil)
+                    .accessibilityLabel("采纳时使用的数值")
+                if KeyResult.normalizeDecimal(editValue) == nil {
+                    WorkspaceNoticeText(message: "请输入数字，例如 3 或 3.5。", severity: .danger)
+                }
+            case .status:
+                Picker("完成状态", selection: $editStatus) {
+                    Text("未完成").tag(KeyResultStatus.open)
+                    Text("已完成").tag(KeyResultStatus.done)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(busyID != nil)
+            }
+            HStack(spacing: 8) {
+                Button("取消") { editingID = nil }
+                    .buttonStyle(.workspaceSecondaryCompact)
+                    .disabled(busyID != nil)
+                Spacer(minLength: 0)
+                Button("保存并采纳") { adopt(suggestion, edited: true) }
+                    .buttonStyle(.workspacePrimary)
+                    .disabled(busyID != nil || !editValid(suggestion))
+                    .accessibilityLabel("保存并采纳这条进展建议")
+            }
+        }
+    }
+
+    private func editValid(_ suggestion: KeyResultSuggestionRecord) -> Bool {
+        suggestion.keyResultKind == .numeric ? KeyResult.normalizeDecimal(editValue) != nil : true
+    }
+
+    // MARK: 读取与操作
+
+    @MainActor
+    private func load() async {
+        guard let store = model.store else { return }
+        let members = memberIDs
+        var found: [KeyResultSuggestionRecord] = []
+        var failure: String?
+        for id in members {
+            if Task.isCancelled { return }
+            do {
+                found += try await store.pendingSuggestions(sourceID: id)
+            } catch {
+                if failure == nil { failure = error.localizedDescription }
+            }
+        }
+        if Task.isCancelled { return }
+        found.sort { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        var values: [String: KeyResultCurrent] = [:]
+        for keyResultID in Set(found.map(\.keyResultID)) {
+            if Task.isCancelled { return }
+            do {
+                values[keyResultID] = try await store.currentValue(keyResultID: keyResultID)
+            } catch {
+                if failure == nil { failure = error.localizedDescription }
+            }
+        }
+        if Task.isCancelled { return }
+        suggestions = found
+        currents = values
+        loaded = true
+        readError = failure
+    }
+
+    private func beginEditing(_ suggestion: KeyResultSuggestionRecord) {
+        editingID = suggestion.id
+        editValue = suggestion.suggestedNumericValue ?? ""
+        editStatus = suggestion.suggestedStatusValue ?? .open
+        actionError = nil
+    }
+
+    private func adopt(_ suggestion: KeyResultSuggestionRecord, edited: Bool = false) {
+        guard busyID == nil, let store = model.store else { return }
+        let numeric: String?
+        let status: KeyResultStatus?
+        switch suggestion.keyResultKind {
+        case .numeric:
+            let raw = edited ? editValue : (suggestion.suggestedNumericValue ?? "")
+            guard let value = KeyResult.normalizeDecimal(raw) else {
+                actionError = "采纳的数值不合法"
+                return
+            }
+            numeric = value
+            status = nil
+        case .status:
+            let chosen: KeyResultStatus? = edited ? editStatus : suggestion.suggestedStatusValue
+            guard let chosen else {
+                actionError = "建议缺少完成状态"
+                return
+            }
+            numeric = nil
+            status = chosen
+        }
+        busyID = suggestion.id
+        actionError = nil
+        Task {
+            defer { busyID = nil }
+            do {
+                _ = try await store.adoptSuggestion(id: suggestion.id, editedNumericValue: numeric, editedStatus: status)
+                editingID = nil
+                await load()
+            } catch {
+                actionError = error.localizedDescription
+                await load()
+            }
+        }
+    }
+
+    private func dismiss(_ suggestion: KeyResultSuggestionRecord) {
+        guard busyID == nil, let store = model.store else { return }
+        busyID = suggestion.id
+        actionError = nil
+        Task {
+            defer { busyID = nil }
+            do {
+                try await store.dismissSuggestion(id: suggestion.id)
+                if editingID == suggestion.id { editingID = nil }
+                await load()
+            } catch {
+                actionError = error.localizedDescription
+                await load()
+            }
+        }
+    }
+
+    private func retry() {
+        guard !retrying else { return }
+        retrying = true
+        actionError = nil
+        let members = memberIDs
+        Task {
+            defer { retrying = false }
+            do {
+                try await model.retryKeyResultSuggestions(sourceIDs: members)
+            } catch {
+                actionError = error.localizedDescription
+            }
+            await load()
+        }
+    }
+
+    // MARK: 文案
+
+    private func observedLabel(_ suggestion: KeyResultSuggestionRecord) -> String? {
+        guard let date = TimestampFormatting.dayDate(suggestion.observedDay) else { return nil }
+        return "观测 " + WorkspaceDateLabels.relativeDay(date)
+    }
+
+    private func currentText(_ suggestion: KeyResultSuggestionRecord) -> String {
+        let current = currents[suggestion.keyResultID]
+        switch suggestion.keyResultKind {
+        case .numeric: return Self.numericText(current?.numericValue, unit: suggestion.unit)
+        case .status: return Self.statusText(current?.statusValue)
+        }
+    }
+
+    private func suggestedText(_ suggestion: KeyResultSuggestionRecord) -> String {
+        switch suggestion.keyResultKind {
+        case .numeric: return Self.numericText(suggestion.suggestedNumericValue, unit: suggestion.unit)
+        case .status: return Self.statusText(suggestion.suggestedStatusValue)
+        }
+    }
+
+    private static func numericText(_ value: String?, unit: String?) -> String {
+        let text = value ?? "—"
+        guard let unit, !unit.isEmpty else { return text }
+        return text + " " + unit
+    }
+
+    private static func statusText(_ status: KeyResultStatus?) -> String {
+        (status ?? .open) == .done ? "已完成" : "未完成"
+    }
+
+    private func playableSpan(_ suggestion: KeyResultSuggestionRecord) -> (SourceRecord, Int, Int)? {
+        guard let record = model.sourcePageIndex.recordsByID[suggestion.sourceID],
+              record.transcriptVersionID == suggestion.transcriptVersionID,
+              ["audio", "video"].contains(record.kind),
+              let spanID = suggestion.spanID,
+              let span = record.spans.first(where: { $0.id == spanID }),
+              let start = span.startMS, let end = span.endMS else { return nil }
+        return (record, start, end)
     }
 }

@@ -164,6 +164,11 @@ final class ControlCenter: ObservableObject {
     /// Advances when a note revision is saved, so the home timeline picks up a
     /// title or preview that changed while it stayed open.
     @Published private(set) var materialNotesRevision = 0
+    /// Advances as suggestion runs start and finish, so an open note picks up
+    /// suggestions produced after the note was saved.
+    @Published private(set) var keyResultSuggestionsRevision = 0
+    /// In-session analysis failure per source; the note shows it and offers a retry.
+    @Published private(set) var keyResultSuggestionFailures: [String: String] = [:]
     func materialNoteDidSave() {
         materialNotesRevision &+= 1
         scheduleNoteHistorySync()
@@ -5811,6 +5816,23 @@ extension ControlCenter {
         }
     }
 
+    /// Rebuilds suggestions for a note's member sources and drains the queue.
+    /// Re-throws the first store error so the note can show it verbatim.
+    func retryKeyResultSuggestions(sourceIDs: [String]) async throws {
+        guard let store else { throw VoiceOSError("资料库尚未打开") }
+        var firstError: Error?
+        for sourceID in sourceIDs {
+            do {
+                _ = try await store.retrySuggestionAnalysis(sourceID: sourceID)
+                keyResultSuggestionFailures[sourceID] = nil
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+        resumeKeyResultSuggestions()
+        if let firstError { throw firstError }
+    }
+
     /// 笔记保存后的异步入口：入队该材料的建议分析并排空队列；保存路径不等待模型。
     private func queueKeyResultSuggestions() {
         guard initialized, let store, textModels?.keyResultSuggestion != nil else { return }
@@ -5830,7 +5852,14 @@ extension ControlCenter {
                 var attempted = Set<String>()
                 while let next = try await store.pendingKeyResultSuggestionRuns().first(where: { !attempted.contains($0.id) }) {
                     try Task.checkCancellation(); attempted.insert(next.id)
-                    _ = try await store.processQueuedKeyResultSuggestionRun(id: next.id, using: port)
+                    // 开跑即清掉旧失败；每次状态变化都推进代际，打开中的笔记据此刷新。
+                    keyResultSuggestionFailures[next.sourceID] = nil
+                    keyResultSuggestionsRevision &+= 1
+                    if let done = try await store.processQueuedKeyResultSuggestionRun(id: next.id, using: port) {
+                        keyResultSuggestionFailures[done.sourceID] = done.state == "failed"
+                            ? (done.error ?? "建议分析未完成") : nil
+                    }
+                    keyResultSuggestionsRevision &+= 1
                 }
             } catch {}
         }
