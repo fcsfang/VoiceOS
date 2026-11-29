@@ -100,10 +100,7 @@ extension VoiceOSStore {
                       revision["input_fingerprint"] == (try actionHash([link["action_id"]!, String(from), revision["state"]!, revision["note"]!])) else {
                     throw VoiceOSError("迁移提醒事项状态恢复依据或版本不一致")
                 }
-                guard try db.query("""
-                    SELECT r.id FROM reminder_observations o JOIN action_revisions r ON r.id=o.feedback_revision_id
-                    WHERE o.link_id=? AND o.sequence<=? AND r.version>?
-                    """, [link["id"],String(sequence),String(from)]).isEmpty else {
+                guard try !db.hasFutureActionObservation(linkID: link["id"]!, sequence: sequence, actionVersion: from) else {
                     throw VoiceOSError("迁移提醒事项状态恢复引用了未来观测")
                 }
                 baseline = to; priorSequence = sequence
@@ -114,5 +111,16 @@ extension VoiceOSStore {
                 throw VoiceOSError("迁移提醒事项状态恢复缺少绑定记录")
             }
         }
+    }
+}
+
+extension Database {
+    /// A pinned baseline must not sit behind an action revision it has not seen:
+    /// any observation at or before this sequence may not carry a newer revision.
+    func hasFutureActionObservation(linkID: String, sequence: Int, actionVersion: Int) throws -> Bool {
+        try !query("""
+        SELECT r.id FROM reminder_observations o JOIN action_revisions r ON r.id=o.feedback_revision_id
+        WHERE o.link_id=? AND o.sequence<=? AND r.version>?
+        """, [linkID, String(sequence), String(actionVersion)]).isEmpty
     }
 }

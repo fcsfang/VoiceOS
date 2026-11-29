@@ -271,10 +271,8 @@ extension VoiceOSStore {
                     if try db.query("SELECT id FROM reminder_schedule_bases WHERE intent_id=?", [row["id"]]).isEmpty {
                         guard intent.baseAuthority == expected else { throw VoiceOSError("旧排期不能降级人工或承诺基线") }
                     }
-                    guard try db.query("""
-                        SELECT r.id FROM reminder_observations o JOIN action_revisions r ON r.id=o.feedback_revision_id
-                        WHERE o.link_id=? AND o.sequence<=? AND r.version>?
-                        """, [observation["link_id"],String(sequence),String(intent.actionVersion)]).isEmpty else {
+                    guard try !db.hasFutureActionObservation(linkID: observation["link_id"]!, sequence: sequence,
+                                                             actionVersion: intent.actionVersion) else {
                         throw VoiceOSError("排期基线引用了未来的行动观测")
                     }
                     priorBaseSequence = sequence

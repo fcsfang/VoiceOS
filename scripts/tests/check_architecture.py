@@ -132,6 +132,11 @@ RULES = (
         re.compile(r"\.font\(\.system\(size:"),
         "Text and icon sizing belongs in",
     ),
+    (
+        (Path("Sources/VoiceOSCore/ReminderStatusResolution.swift"),),
+        re.compile(r"FROM\s+reminder_observations\s+o\s+JOIN\s+action_revisions\s+r\s+ON\s+r\.id\s*=\s*o\.feedback_revision_id"),
+        "Future-observation checks belong to",
+    ),
 )
 
 
