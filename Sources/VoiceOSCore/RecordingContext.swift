@@ -142,7 +142,8 @@ public struct SourcePageIndex: Sendable {
     private let actionByID: [String: ActionRecord]
     private let actionPositionByID: [String: Int]
     private let actionIDsBySourceID: [String: [String]]
-    private let reviewRequiredActionIDs: Set<String>
+    private let recordingReviewActionIDs: Set<String>
+    private let pauseReasonsByActionID: [String: WorkspaceActionPauseReason]
     private let openActionIDsBySourceID: [String: Set<String>]
     private let allActionByID: [String: ActionRecord]
     /// Task-kind actions that need review, in workspace order. The same set
@@ -214,17 +215,19 @@ public struct SourcePageIndex: Sendable {
         let gate = WorkspaceActionPause.Gate(sources: records, claims: claims,
                                              currentClaimsBySource: currentClaimsBySource,
                                              actions: actions, ledgers: ledgers)
-        var reviewRequired: Set<String> = []
-        for action in actionByID.values where gate.reason(for: action) != nil {
-            reviewRequired.insert(action.id)
+        var reasons: [String: WorkspaceActionPauseReason] = [:]
+        var recordingReview: Set<String> = []
+        for action in allActionByID.values {
+            let requiresReview = gate.recordingReviewRequired(action)
+            if requiresReview { recordingReview.insert(action.id) }
+            reasons[action.id] = gate.reason(for: action, recordingReviewRequired: requiresReview)
         }
-        reviewRequiredActionIDs = reviewRequired
-        var paused: [ActionRecord] = []
-        for action in actions where action.kind == "task" && reviewRequired.contains(action.id) { paused.append(action) }
-        pausedTasks = paused
+        recordingReviewActionIDs = recordingReview
+        pauseReasonsByActionID = reasons
+        pausedTasks = actions.filter { $0.kind == "task" && reasons[$0.id] != nil }
 
         var openActionIDsBySourceID: [String: Set<String>] = [:]
-        for action in actionByID.values where action.isCurrentOpenTask && !reviewRequired.contains(action.id) {
+        for action in actionByID.values where action.isCurrentOpenTask && reasons[action.id] == nil {
             guard let claim = claimByID[action.claimID] else { continue }
             for sourceID in Set(claim.references.map(\.sourceID)) {
                 openActionIDsBySourceID[sourceID, default: []].insert(action.id)
@@ -303,7 +306,25 @@ public struct SourcePageIndex: Sendable {
 
     /// The same decision `ControlCenter.workspaceTaskRequiresReview` makes.
     public func requiresReview(_ actionID: String) -> Bool {
-        reviewRequiredActionIDs.contains(actionID)
+        pauseReasonsByActionID[actionID] != nil
+    }
+
+    public func requiresRecordingReview(_ actionID: String) -> Bool {
+        recordingReviewActionIDs.contains(actionID)
+    }
+
+    public func pausedActionBatchPlan(busySources: Set<String>) -> PausedActionBatchPlan {
+        let paused = pausedTasks.compactMap { action in
+            pauseReasonsByActionID[action.id].map { (action, $0) }
+        }
+        return PausedActionBatch.plan(paused: paused, sourcesByID: recordsByID, claimsByID: claimByID,
+                                     busySources: busySources)
+    }
+
+    public func extractionPausedTaskIDs(for sourceID: String) -> [String] {
+        (actionIDsBySourceID[sourceID] ?? []).filter {
+            actionByID[$0]?.kind == "task" && pauseReasonsByActionID[$0] == .extractionPaused
+        }.sorted()
     }
 
     /// Open, current tasks still to do for any of these materials. One

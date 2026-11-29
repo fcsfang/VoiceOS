@@ -12,33 +12,16 @@ public enum WorkspaceActionPause {
                               currentClaimsBySource: [String: [CandidateClaim]],
                               actions: [ActionRecord],
                               ledgers: [String: ActionReviewLedger] = [:]) -> WorkspaceActionPauseReason? {
-        if recordingReviewRequired(action: action, sources: sources, claims: claims, ledgers: ledgers) {
-            return action.state == "open" ? .recordingActionReview : nil
-        }
-        guard action.validity != "current", action.state == "open" else { return nil }
-        if actions.contains(where: { $0.claimID == action.claimID && $0.validity == "current" && $0.claimReviewVersion > action.claimReviewVersion }) {
-            return nil
-        }
-        let references = claims.first(where: { $0.id == action.claimID })?.references ?? []
-        // The latest completed extraction is shown at its source. Keep earlier records
-        // in history instead of making the same recording ask for repair forever.
-        let replaced = !references.isEmpty && references.allSatisfy { reference in
-            let latest = currentClaimsBySource[reference.sourceID] ?? []
-            return !latest.isEmpty && !latest.contains { $0.id == action.claimID }
-        }
-        return replaced ? nil : .extractionPaused
+        Gate(sources: sources, claims: claims, currentClaimsBySource: currentClaimsBySource,
+             actions: actions, ledgers: ledgers).reason(for: action)
     }
 
     public static func recordingReviewRequired(action: ActionRecord,
                                                sources: [SourceRecord],
                                                claims: [CandidateClaim],
                                                ledgers: [String: ActionReviewLedger] = [:]) -> Bool {
-        let sourceIDs = Set(claims.first(where: { $0.id == action.claimID })?.references.map(\.sourceID) ?? [])
-        return sources.contains { source in
-            guard let expression = source.presentation?.expression else { return false }
-            guard sourceIDs.contains(source.id) || expression.previousActionIDs.contains(action.id) else { return false }
-            return ledgers[expression.id]?.requiresReview(actionID: action.id) ?? true
-        }
+        Gate(sources: sources, claims: claims, currentClaimsBySource: [:],
+             actions: [], ledgers: ledgers).recordingReviewRequired(action)
     }
 
     public static func evaluate(actionIDs: [String],
@@ -65,8 +48,7 @@ public enum WorkspaceActionPause {
         return (resolved, remaining, reasons)
     }
 
-    /// Per-snapshot dictionary reads. `reason(for:)` above stays the reference
-    /// implementation; this gate makes repeated reads constant time.
+    /// Indexes pause inputs for both single-action and snapshot evaluation.
     struct Gate {
         private let claimsByID: [String: CandidateClaim]
         private let expressionsBySourceID: [String: [RecordingExpression]]
@@ -110,7 +92,11 @@ public enum WorkspaceActionPause {
         }
 
         func reason(for action: ActionRecord) -> WorkspaceActionPauseReason? {
-            if recordingReviewRequired(action) {
+            reason(for: action, recordingReviewRequired: recordingReviewRequired(action))
+        }
+
+        func reason(for action: ActionRecord, recordingReviewRequired: Bool) -> WorkspaceActionPauseReason? {
+            if recordingReviewRequired {
                 return action.state == "open" ? .recordingActionReview : nil
             }
             guard action.validity != "current", action.state == "open" else { return nil }
@@ -119,7 +105,7 @@ public enum WorkspaceActionPause {
             return replacedClaimIDs.contains(action.claimID) ? nil : .extractionPaused
         }
 
-        private func recordingReviewRequired(_ action: ActionRecord) -> Bool {
+        func recordingReviewRequired(_ action: ActionRecord) -> Bool {
             if let claim = claimsByID[action.claimID] {
                 for reference in claim.references {
                     if expressionsBySourceID[reference.sourceID]?.contains(where: { requiresReview($0, action.id) }) == true {
