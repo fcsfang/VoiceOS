@@ -462,9 +462,15 @@ extension View {
 
 /// The content paints itself with the palette canvas, so the NSWindow must
 /// do the same; otherwise the titlebar keeps the system near-white and reads
-/// as a separate strip above the warm canvas.
+/// as a separate strip above the warm canvas. The same adapter keeps the
+/// titlebar veil: the window runs full-size under a transparent titlebar, so
+/// content scrolls up into the bar and a material strip, solid across the bar
+/// and dissolving just below it, softens the page before it reaches the title
+/// and toolbar controls.
 private struct WindowCanvasTint: NSViewRepresentable {
     let color: Color
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -477,15 +483,138 @@ private struct WindowCanvasTint: NSViewRepresentable {
     }
 
     private func apply(to window: NSWindow?) {
-        guard let window, window.backgroundColor != NSColor(color) else { return }
-        window.backgroundColor = NSColor(color)
-        window.titlebarAppearsTransparent = true
+        guard let window else { return }
+        let canvas = NSColor(color)
+        if window.backgroundColor != canvas {
+            window.backgroundColor = canvas
+            window.titlebarAppearsTransparent = true
+        }
+        WindowTitlebarVeil.install(in: window, canvas: canvas,
+                                   reduceTransparency: reduceTransparency,
+                                   increasedContrast: contrast == .increased)
     }
 }
 
 extension View {
     func windowCanvasTint(_ color: Color) -> some View {
         background(WindowCanvasTint(color: color))
+    }
+}
+
+/// Lives in window coordinates because the split view lays out below the
+/// titlebar while page content still scrolls up into the bar. Solid over the
+/// bar, then a short linear fade, so the strip has no hard bottom edge.
+private final class WindowTitlebarVeil: NSView {
+    private static let fade: CGFloat = 34
+
+    private let effectView = NSVisualEffectView()
+    private let tintView = NSView()
+    private let maskLayer = CAGradientLayer()
+    private var canvas: NSColor = .windowBackgroundColor
+    private var reduceTransparency = false
+    private var increasedContrast = false
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.mask = maskLayer
+        effectView.material = .headerView
+        effectView.blendingMode = .withinWindow
+        effectView.state = .active
+        addSubview(effectView)
+        tintView.wantsLayer = true
+        addSubview(tintView)
+        applyTint()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    static func install(in window: NSWindow, canvas: NSColor,
+                        reduceTransparency: Bool, increasedContrast: Bool) {
+        guard let content = window.contentView, let container = content.superview else { return }
+        let veil = container.subviews.compactMap { $0 as? WindowTitlebarVeil }.first ?? {
+            let veil = WindowTitlebarVeil()
+            veil.autoresizingMask = [.width]
+            container.addSubview(veil, positioned: .above, relativeTo: content)
+            return veil
+        }()
+        veil.canvas = canvas
+        veil.reduceTransparency = reduceTransparency
+        veil.increasedContrast = increasedContrast
+        veil.applyTint()
+        veil.sync(tracking: window)
+        DispatchQueue.main.async { [weak veil] in veil?.sync(tracking: veil?.window) }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        sync(tracking: window)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        let center = NotificationCenter.default
+        center.removeObserver(self)
+        for name in [NSWindow.didResizeNotification, NSWindow.didEnterFullScreenNotification,
+                     NSWindow.didExitFullScreenNotification] {
+            center.addObserver(self, selector: #selector(windowGeometryChanged),
+                               name: name, object: window)
+        }
+        sync(tracking: window)
+    }
+
+    @objc private func windowGeometryChanged() {
+        sync(tracking: window)
+    }
+
+    private func sync(tracking window: NSWindow?) {
+        guard let window, let container = superview else { return }
+        let bar = window.styleMask.contains(.fullScreen) ? 0 : Self.titlebarHeight(of: window)
+        let height = bar > 0 ? bar + Self.fade : 0
+        isHidden = height == 0
+        let originY = container.isFlipped ? 0 : container.bounds.height - height
+        let target = NSRect(x: 0, y: originY,
+                            width: container.bounds.width, height: height)
+        if frame != target { frame = target }
+        if !isHidden, bounds.height > 0 {
+            if layer?.mask !== maskLayer { layer?.mask = maskLayer }
+            effectView.frame = bounds
+            tintView.frame = bounds
+            maskLayer.frame = bounds
+            let band = bar / bounds.height
+            maskLayer.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
+            maskLayer.locations = [0, NSNumber(value: Double(band)), 1]
+            maskLayer.startPoint = CGPoint(x: 0.5, y: 0)
+            maskLayer.endPoint = CGPoint(x: 0.5, y: 1)
+        }
+    }
+
+    private func applyTint() {
+        if reduceTransparency {
+            tintView.layer?.backgroundColor = canvas.cgColor
+        } else {
+            tintView.layer?.backgroundColor = canvas.withAlphaComponent(increasedContrast ? 0.85 : 0.5).cgColor
+        }
+    }
+
+    /// The titlebar view that holds the window buttons spans exactly the
+    /// chrome the veil must cover; contentLayoutRect does not report it once
+    /// the window runs full-size under a transparent titlebar.
+    private static func titlebarHeight(of window: NSWindow) -> CGFloat {
+        if let close = window.standardWindowButton(.closeButton),
+           let themeFrame = window.contentView?.superview {
+            var view: NSView? = close
+            while let candidate = view, candidate.superview !== themeFrame {
+                view = candidate.superview
+            }
+            if let titlebar = view, !titlebar.isHidden, titlebar.frame.height > 0 {
+                return titlebar.frame.height
+            }
+        }
+        return max(0, window.frame.height - window.contentLayoutRect.height)
     }
 }
 
