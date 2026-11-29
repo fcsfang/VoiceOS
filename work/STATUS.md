@@ -19,13 +19,11 @@
 
 - 已集成的产品基线含笔记目录、统一侧栏及全库历史批注。架构治理 A01–A71 已集成到 `main`。合并时的验证见[项目进展](PROGRESS.md)及[治理任务卡](tasks/20261128-architecture-governance/TASK.md)。
 - SQLite schema 78，资料迁移包格式 52。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
-- 本机日常版由合并后 `main`（`a3d4c3b`）签名构建，安装在主工作区 `dist/VoiceOS.app`，2026-11-29 13:37 已按空闲闸门重启（pid 8986）。
+- 本机日常版由代码集成提交 `f895332` 签名构建。唯一日常入口为主工作区 `dist/VoiceOS.app`，2026-11-29 20:34 已重启并核对笔记入口。
 
-## 待集成
+## 最近发布
 
-- 双轨互动关联提示词已完成本地改写和模型对照。见[任务卡](tasks/20261129-dual-track-prompt/TASK.md)。
-
-- README、文档索引和协作说明已按当前实现校准。见[文档任务卡](tasks/20261129-documentation-drift/TASK.md)。
+- 双轨笔记与监测页细节已纳入日常版。见[双轨笔记](tasks/20261129-dual-track-prompt/TASK.md)与[工作区细节](tasks/20261129-workspace-polish/TASK.md)任务卡。
 
 ## 接着查哪里
 
