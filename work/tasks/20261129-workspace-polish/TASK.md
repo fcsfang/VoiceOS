@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-11-29
 updated: 2026-11-29
 branch: codex/finish-workspace-polish-20261129
@@ -18,4 +18,4 @@ owner: Codex
 
 ## 下一步
 
-Swift 构建与架构边界检查通过。隔离窗口已点击监测入口，验证失败报告、运行入口与历史折叠控件。通过 PR #257 集成后随日常版发布。
+Swift 构建与架构边界检查通过。隔离窗口已点击监测入口，验证失败报告、运行入口与历史折叠控件。已通过 [PR #257](https://github.com/fcsfang/VoiceOS/pull/257) 集成并随日常版发布。
