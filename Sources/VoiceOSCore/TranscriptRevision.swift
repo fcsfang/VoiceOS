@@ -43,6 +43,42 @@ extension Database {
         try execute("UPDATE transcripts SET current_version_id=?,version=? WHERE id=?", [id, String(number), transcriptID])
         return id
     }
+
+    // Retried legacy empty results keep the original row and append a system
+    // transcription. It is a new recognition result rather than a manual edit.
+    func validateTranscriptVersionChain() throws {
+        guard try query("""
+        SELECT t.id FROM transcripts t LEFT JOIN transcript_versions v ON v.id=t.current_version_id
+        WHERE v.id IS NULL OR v.transcript_id!=t.id OR v.version_no!=t.version
+        UNION ALL
+        SELECT t.id FROM transcripts t LEFT JOIN transcript_versions v ON v.transcript_id=t.id AND v.version_no=1
+        WHERE v.id IS NULL OR v.text!=t.text OR v.reason NOT IN ('original','ai_corrected','ai_superseded') OR v.actor!='system'
+        UNION ALL
+        SELECT t.id FROM transcripts t JOIN transcript_versions v ON v.transcript_id=t.id GROUP BY t.id HAVING COUNT(v.id)!=t.version
+        UNION ALL
+        SELECT v.id FROM transcript_versions v JOIN transcripts t ON t.id=v.transcript_id
+        LEFT JOIN transcript_revisions r ON r.to_version_id=v.id
+        LEFT JOIN transcript_versions previous
+          ON previous.transcript_id=t.id AND previous.version_no=v.version_no-1
+        WHERE v.version_no<1 OR v.version_no>t.version OR (v.version_no>1 AND
+        (r.id IS NULL OR v.reason!='transcription_error' OR v.actor!='user') AND
+        NOT (v.actor='system' AND (
+            v.reason LIKE 'qwen_audio_review:%' OR v.reason LIKE 'qwen_context_review:%'
+            OR v.reason IN ('ai_corrected','ai_superseded')
+            OR (v.reason='original' AND previous.id IS NOT NULL
+                AND previous.reason='original' AND previous.actor='system'
+                AND length(trim(previous.text))=0 AND length(trim(v.text))>0)
+        )))
+        UNION ALL
+        SELECT r.id FROM transcript_revisions r JOIN transcript_versions f ON f.id=r.from_version_id
+        JOIN transcript_versions n ON n.id=r.to_version_id
+        WHERE f.transcript_id!=r.transcript_id OR n.transcript_id!=r.transcript_id OR n.version_no!=f.version_no+1
+        """).isEmpty else { throw VoiceOSError("恢复的逐字稿版本链不一致") }
+        for version in try query("SELECT v.*,s.duration FROM transcript_versions v JOIN transcripts t ON t.id=v.transcript_id JOIN sources s ON s.id=t.source_id") {
+            let spans = try JSONDecoder().decode([TranscriptSpan].self, from: Data(version["spans_json"]!.utf8))
+            try SpeechText(text: version["text"]!, spans: spans).validate(duration: version["duration"].flatMap(Double.init))
+        }
+    }
 }
 
 extension VoiceOSStore {

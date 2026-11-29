@@ -102,6 +102,7 @@ extension CoreFlowTests {
         try await store.processTranscriptions(using: SpeakingSpeech(text: "第一版文字。"))
         let db = await store.db
         try db.execute("UPDATE transcript_versions SET text='',spans_json='[]' WHERE id=(SELECT current_version_id FROM transcripts WHERE source_id=?)", [id])
+        try db.execute("UPDATE transcripts SET text='' WHERE source_id=?", [id])
         let historical = try await sourceRecord(store, id: id)
         XCTAssertEqual(historical.jobState, "completed")
         XCTAssertTrue(historical.needsEmptyTranscriptionReview)
@@ -116,5 +117,18 @@ extension CoreFlowTests {
         XCTAssertEqual(history.count, 2)
         XCTAssertEqual(history.first?.text, text)
         XCTAssertTrue(history.first?.isCurrent == true)
+
+        let package = root.appendingPathComponent("empty-transcript-package")
+        let restoredRoot = root.appendingPathComponent("restored-empty-transcript")
+        try await store.exportPackage(to: package)
+        try await VoiceOSStore.restorePackage(from: package, to: restoredRoot, inspector: NativeMediaInspector())
+        let restored = try VoiceOSStore(root: restoredRoot, inspector: NativeMediaInspector())
+        try await restored.recover()
+        let restoredRecord = try await sourceRecord(restored, id: id)
+        let restoredHistory = try await restored.transcriptHistory(sourceID: id)
+        XCTAssertEqual(restoredRecord.transcript, text)
+        XCTAssertEqual(restoredHistory.map(\.id), history.map(\.id))
+        XCTAssertEqual(restoredHistory.map(\.text), [text, ""])
+        XCTAssertTrue(restoredHistory.first?.isCurrent == true)
     }
 }
