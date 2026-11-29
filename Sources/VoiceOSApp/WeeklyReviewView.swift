@@ -17,6 +17,8 @@ struct WeeklyReviewView: View {
     @State private var focusLoaded = false
     @State private var undoEntry: UndoEntry?
     @State private var somedayRows: [ActionRecord] = []
+    @State private var keyResultRows: [KeyResultWeeklyRow] = []
+    @State private var keyResultError = ""
     @State private var showingClarifyQueue = false
     @State private var nextStepGoal: ActionRecord?
     @State private var nextStepNotice = ""
@@ -134,6 +136,7 @@ struct WeeklyReviewView: View {
                     if !somedayRows.isEmpty { somedaySection }
                     if !weekCompleted.isEmpty { weekCompletedSection.id("review.completed") }
                     if !weekProgress.isEmpty { progressSection }
+                    if !keyResultRows.isEmpty || !keyResultError.isEmpty { keyResultSection }
                     if !pausedTasks.isEmpty { pausedSection }
                 }.frame(maxWidth: WorkspaceMetrics.pageWidth, alignment: .leading).padding(WorkspaceMetrics.pagePadding)
             }
@@ -227,6 +230,7 @@ struct WeeklyReviewView: View {
         let previousStatus = model.status
         focusedIDs = await model.focusedActionIDs()
         somedayRows = await model.somedayReviewCandidates()
+        await loadKeyResultRows()
         focusLoaded = true
         if model.status != previousStatus {
             loadError = model.status
@@ -652,6 +656,131 @@ struct WeeklyReviewView: View {
         return model.workspaceTaskRequiresReview(action) ? "任务已暂停" : "任务已结束"
     }
 
+    private var keyResultDisplayRows: [KeyResultWeeklyRow] {
+        let changed = keyResultRows.filter(\.changed)
+        return changed.isEmpty ? keyResultRows : changed
+    }
+    private var keyResultShowsEmptyState: Bool {
+        keyResultRows.allSatisfy { $0.latest.observedDay == nil }
+    }
+    private var keyResultSection: some View {
+        let rows = keyResultDisplayRows
+        let hasChanges = keyResultRows.contains(where: \.changed)
+        let subtitle = hasChanges ? "最近 7 天有确认变化的关键结果。"
+            : "最近 7 天没有确认变化；显示最近确认值。"
+        return WorkspaceSection(title: "关键结果进展", subtitle: subtitle,
+                                count: keyResultError.isEmpty && !keyResultShowsEmptyState ? rows.count : nil) {
+            if !keyResultError.isEmpty {
+                WorkspaceNoticeText(message: keyResultError, severity: .danger)
+            } else if keyResultShowsEmptyState {
+                Text("本周暂无进展记录").vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText)
+                    .padding(.vertical, 10)
+            } else {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    if index > 0 { WorkspaceListDivider() }
+                    keyResultRow(row, highlighted: isReviewHighlighted("keyResults", row.id))
+                        .id(reviewRowID("keyResults", row.id))
+                }
+            }
+        }
+    }
+
+    private func keyResultRow(_ row: KeyResultWeeklyRow, highlighted: Bool) -> some View {
+        let evidence = row.weekRecords.last { $0.source != nil }
+        let source = evidence?.source
+        let canOpenSource = source.map { anchor in model.records.contains { $0.id == anchor.sourceID } } ?? false
+        return HStack(alignment: .top, spacing: 12) {
+            Button { openTask(row.goalID) } label: {
+                HStack(alignment: .top, spacing: 14) {
+                    Image(systemName: row.changed ? "chart.line.uptrend.xyaxis" : "circle")
+                        .vosFont(WorkspaceText.rowTitle.size)
+                        .foregroundStyle(row.changed ? palette.accent : palette.secondaryText)
+                        .frame(width: 34, height: 34)
+                        .background(palette.selection.opacity(0.6), in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(row.title).vosFont(WorkspaceText.rowTitle).lineLimit(2).multilineTextAlignment(.leading)
+                        Text("目标：" + row.goalTitle).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                            .lineLimit(1).multilineTextAlignment(.leading)
+                        Text(keyResultValueLine(row))
+                            .vosFont(WorkspaceText.body, monospacedDigit: row.kind == .numeric)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                        if let source {
+                            Text("原话：" + source.quote).vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText)
+                                .lineLimit(3).multilineTextAlignment(.leading)
+                        }
+                        if row.changed, let observedDay = row.weekRecords.last?.observedDay {
+                            Text("观测 " + keyResultDayLabel(observedDay))
+                                .vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    WorkspaceRowChevron().padding(.top, 3)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+            }.buttonStyle(.plain)
+            if canOpenSource, let source {
+                Button("查看原话") {
+                    model.requestWorkspaceSource(source.sourceID)
+                    dismiss()
+                }
+                .buttonStyle(.workspaceQuietCompact)
+                .accessibilityLabel("查看原话：" + row.title)
+            }
+        }
+        .padding(.vertical, 10).padding(.horizontal, 10)
+        .background(highlighted ? palette.selection.opacity(0.5) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
+        .workspaceHoverHighlight(cornerRadius: WorkspaceMetrics.panelRadius)
+        .workspaceFocusRing(highlighted, radius: WorkspaceMetrics.panelRadius)
+    }
+
+    private func keyResultValueLine(_ row: KeyResultWeeklyRow) -> String {
+        if row.changed {
+            let start = keyResultValue(row.weekStart, row)
+            let end = keyResultValue(row.weekEnd, row)
+            return start == end ? "本周有新进展记录 · " + end : "周初 " + start + " → 周末 " + end
+        }
+        guard let day = row.latest.observedDay else { return "还没有确认记录" }
+        return "最近确认 " + keyResultValue(row.latest, row) + " · 观测 " + keyResultDayLabel(day)
+    }
+
+    private func keyResultValue(_ current: KeyResultCurrent, _ row: KeyResultWeeklyRow) -> String {
+        switch row.kind {
+        case .numeric:
+            let value = current.numericValue ?? row.startValue ?? "—"
+            let target = row.targetValue ?? "—"
+            let unit = row.unit.map { " " + $0 } ?? ""
+            return value + "/" + target + unit
+        case .status:
+            return (current.statusValue ?? .open) == .done ? "已完成" : "未完成"
+        }
+    }
+
+    private func keyResultDayLabel(_ day: String) -> String {
+        TimestampFormatting.dayDate(day).map(WorkspaceDateLabels.monthDay) ?? day
+    }
+
+    private func loadKeyResultRows() async {
+        keyResultError = ""
+        guard let store = model.store else {
+            keyResultRows = []
+            return
+        }
+        let cutoff = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? .distantPast
+        do {
+            keyResultRows = try await KeyResultWeekly.rows(actions: model.actionRecords,
+                                                           startDay: TimestampFormatting.dayString(cutoff),
+                                                           endDay: TimestampFormatting.dayString(Date()),
+                                                           store: store)
+        } catch {
+            keyResultRows = []
+            keyResultError = "关键结果进展读取失败：" + error.localizedDescription
+        }
+    }
+
     private var weekCompletedSection: some View {
         WorkspaceSection(title: "本周完成", subtitle: "最近 7 天完成的行动。", count: weekCompleted.count) {
             ForEach(Array(weekCompleted.enumerated()), id: \.element.id) { index, action in
@@ -942,6 +1071,9 @@ struct WeeklyReviewView: View {
                     dismiss()
                 }
             }
+        }
+        if keyResultError.isEmpty && !keyResultShowsEmptyState {
+            for row in keyResultDisplayRows { add("keyResults", row.id) { openTask(row.goalID) } }
         }
         for action in pausedTasks.prefix(5) { add("paused", action.id) { openTask(action.id) } }
         return rows
