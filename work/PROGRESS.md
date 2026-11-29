@@ -161,3 +161,4 @@
 - A53 删除四个冗余不变量包装（25 行），合并 `f9e93a9`；593 项 Swift 测试通过。
 - PR #255（A55–A59 与笔记配色、文档校准）合并 `f4a5c31`；593 项 Swift、20 项 Python 测试通过。
 - A62 UI 间距与图标令牌化：`WorkspaceMetrics` 新增容器三级（`contentPadding` 24 / `cardPadding` 20 / `containerPadding` 12）、行（`rowInset` 20 / `rowPadding` 12）；图标统一 `vosFont`，`MaterialRowIcon` 自持字形比例。codemod 逐模式断言迁移 223 处 padding、6 处圆角、1 处字体字面量，全部值等价；检查器新增 5 条规则。合并 `8022e70`；593 项 Swift、20 项 Python 测试通过；签名版重建并按空闲闸门重启。
+- 标题栏渐进模糊：内容滚动进入透明标题栏时与 VoiceOS 名称和工具栏图标重叠。遮罩装入窗口主题框（标题栏元素之下、内容之上），材质在标题栏带内实心并于向下 34pt 线性渐隐，叠加画布色调保持暖色；命中测试放行，全屏隐藏，减少透明度时改为不透明画布。合并 `8a56189`；593 项 Swift、20 项 Python 测试与边界检查通过；签名版重建并重启。
