@@ -5794,13 +5794,15 @@ extension ControlCenter {
                 while let next = try await store.pendingKnowledgeReviews().first(where: { !attempted.contains($0.id) }) {
                     try Task.checkCancellation(); attempted.insert(next.id)
                     knowledgeReviewStatus = "正在查证知识判断，核对来源与适用条件…"
-                    await refresh(.knowledge)
                     knowledgeReviewBusy = true
                     defer { knowledgeReviewBusy = false }
-                    let result = try await store.processKnowledgeReview(sourceID: next.sourceID, using: port)
-                    knowledgeReviewStatus = result.state == "completed"
-                        ? (result.issues.isEmpty ? "本次未提出需要纠偏的知识判断。" : "已保存 \(result.issues.count) 条知识核查建议与依据。")
-                        : (result.error ?? "知识核查尚未完成，可手动重试。")
+                    if let result = try await store.processQueuedKnowledgeReview(id: next.id, using: port) {
+                        knowledgeReviewStatus = result.state == "completed"
+                            ? (result.issues.isEmpty ? "本次未提出需要纠偏的知识判断。" : "已保存 \(result.issues.count) 条知识核查建议与依据。")
+                            : (result.error ?? "知识核查尚未完成，可手动重试。")
+                    } else {
+                        knowledgeReviewStatus = ""
+                    }
                     await refresh(.knowledge)
                 }
             } catch { knowledgeReviewStatus = error.localizedDescription; await refresh(.knowledge) }

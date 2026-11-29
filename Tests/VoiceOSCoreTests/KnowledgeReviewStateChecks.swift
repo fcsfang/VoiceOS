@@ -86,6 +86,38 @@ final class KnowledgeReviewStateChecks: XCTestCase {
         XCTAssertEqual(persisted.issueState(seenIssue), .seen)
     }
 
+    func testPendingQueueDoesNotReadUnrelatedReviewHistory() async throws {
+        let store = try await openStore()
+        let completed = try await completedReview(store)
+        let db = await store.db
+        try db.execute("UPDATE knowledge_reviews SET input_json='{' WHERE id=?", [completed.id])
+
+        let sourceID = try await store.recordUserExpression("核查队列应当隔离不相关的历史记录。")
+        _ = try await store.continueSourceUnderstanding(sourceID: sourceID, using: StateUnderstandingModel())
+        let queued = try await store.enqueueKnowledgeReview(sourceID: sourceID)
+        let pending = try await store.pendingKnowledgeReviews()
+        XCTAssertEqual(pending.map(\.id), [queued.id])
+
+        let record = try await store.sourceRecord(id: sourceID)
+        let version = try XCTUnwrap(record?.transcriptVersionID)
+        let revised = "更正后的资料只能由明确的新请求核查。"
+        _ = try await store.correctTranscript(sourceID: sourceID, expectedVersionID: version, text: revised)
+        _ = try await store.continueSourceUnderstanding(sourceID: sourceID, using: StateUnderstandingModel())
+
+        let port = StateKnowledgePort(quotes: [revised])
+        let stale = try await store.processQueuedKnowledgeReview(id: queued.id, using: port)
+        XCTAssertEqual(stale?.state, "frozen")
+        XCTAssertTrue(stale?.responseIDs.isEmpty == true)
+        let afterStale = try await store.pendingKnowledgeReviews()
+        XCTAssertTrue(afterStale.isEmpty)
+        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM knowledge_reviews WHERE source_id=?", [sourceID]).first?["n"], "1")
+
+        let replacement = try await store.enqueueKnowledgeReview(sourceID: sourceID)
+        let processed = try await store.processQueuedKnowledgeReview(id: replacement.id, using: port)
+        XCTAssertEqual(processed?.state, "completed")
+        XCTAssertEqual(processed?.issues.first?.quote, revised)
+    }
+
     func testStateWriteRejectsUnknownReviewAndUnknownIssue() async throws {
         let store = try await openStore()
         let record = try await completedReview(store)
