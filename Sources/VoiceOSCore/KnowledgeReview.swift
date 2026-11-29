@@ -250,7 +250,7 @@ extension VoiceOSStore {
         case unavailable
     }
     private static let knowledgeReviewSourceSelection = """
-    SELECT s.id,s.state,s.kind,s.version_id AS source_version_id,s.origin,s.speaker,s.local_only,s.policy_version,s.duration,s.relative_path,s.presentation_json,
+    SELECT s.id,s.state,s.kind,s.version_id AS source_version_id,s.origin,s.speaker,s.local_only,s.policy_version,s.duration,s.relative_path,s.expected_bytes,s.expected_hash,s.presentation_json,
            t.input_version_id,t.current_version_id,t.backend,v.id AS transcript_version_id,length(v.text) AS text_length,v.spans_json,
            (SELECT COUNT(*) FROM transcripts t2 WHERE t2.source_id=s.id) AS transcript_count
     FROM sources s
@@ -277,8 +277,13 @@ extension VoiceOSStore {
               let transcriptVersion = row["transcript_version_id"],transcriptVersion == row["current_version_id"],row["input_version_id"] == sourceVersion,
               let transcriptCount = row["transcript_count"].flatMap(Int.init),transcriptCount == 1,
               let textLength = row["text_length"].flatMap(Int.init),textLength >= 0,
-              let policyVersion = row["policy_version"].flatMap(Int.init),policyVersion > 0,
-              let spansJSON = row["spans_json"],
+              let policyVersion = row["policy_version"].flatMap(Int.init),policyVersion > 0 else { return nil }
+        if row["state"] == "saved" {
+            guard let path = row["relative_path"], let url = try? assetURL(relativePath: path),
+                  let bytes = row["expected_bytes"].flatMap(Int64.init), let hash = row["expected_hash"],
+                  hasVerifiedOriginal(url, expectedBytes: bytes, expectedHash: hash) else { return nil }
+        }
+        guard let spansJSON = row["spans_json"],
               let spans = try? JSONDecoder().decode([TranscriptSpan].self,from:Data(spansJSON.utf8)),
               Set(spans.map(\.id)).count == spans.count,spans.allSatisfy({ UUID(uuidString: $0.id) != nil }) else { return nil }
         var offset = 0
@@ -290,9 +295,6 @@ extension VoiceOSStore {
             offset = span.textEnd
         }
         guard offset == textLength else { return nil }
-        if row["state"] == "saved" {
-            guard let relativePath = row["relative_path"],let url = try? assetURL(relativePath: relativePath),hasCurrentVerifiedFile(url) else { return nil }
-        }
         var presentation: RecordingPresentation?
         if let json = row["presentation_json"] {
             guard let decoded = try? JSONDecoder().decode(RecordingPresentation.self,from:Data(json.utf8)) else { return nil }
