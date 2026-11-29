@@ -384,7 +384,6 @@ extension VoiceOSStore {
     }
     @discardableResult
     public func enqueueKnowledgeReview(sourceID: String, retry: Bool = false) throws -> KnowledgeReviewRecord {
-        let reviews = try knowledgeReviews(sourceID:sourceID)
         if knowledgeReviewScanFastPathEnabled {
             let rows = try db.query("SELECT id,state,input_digest,input_json FROM knowledge_reviews WHERE source_id=? AND state!='frozen' ORDER BY created_at DESC,id",[sourceID])
             let current: KnowledgeReviewSourceSignature?
@@ -394,7 +393,8 @@ extension VoiceOSStore {
                     guard let storedJSON = row["input_json"],
                           let storedInput = try? decodeWithPath(KnowledgeReviewInput.self,from:Data(storedJSON.utf8),label:"知识核查输入"),
                           let stored = KnowledgeReviewSourceSignature(storedInput,storedDigest: row["input_digest"] ?? ""),
-                          stored == current,let id = row["id"],let record = reviews.first(where: { $0.id == id }) else { continue }
+                          stored == current,let id = row["id"],
+                          let record = try? knowledgeReviewRecord(id: id) else { continue }
                     if retry,record.state == "failed" {
                         try db.execute("UPDATE knowledge_reviews SET state='queued',error=NULL WHERE id=?",[id])
                         return try knowledgeReviewRecord(id: id)

@@ -326,6 +326,8 @@ final class KnowledgeReviewScanChecks: XCTestCase {
         let result = try await store.enqueueKnowledgeReview(sourceID: sourceID)
         XCTAssertEqual(result.id, older.id)
         let after = await store.knowledgeReviewPreparations
-        XCTAssertEqual(after, before + 1)
+        // Reuse reads only the matched review; the stale newest row is validated
+        // when a reading projection shows it.
+        XCTAssertEqual(after, before)
     }
 }
