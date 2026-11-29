@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-11-29
 updated: 2026-11-29
 branch: codex/dual-track-prompt-20261129
-pr: -
+pr: 256
 owner: Codex
 ---
 # 双轨互动分析提示词
@@ -22,7 +22,7 @@ owner: Codex
 
 ## 下一步
 
-提交后待评审集成。真实长录音和重叠讲话仍待验收。
+合并 [PR #256](https://github.com/fcsfang/VoiceOS/pull/256) 后构建并更新本机日常版。真实长录音和重叠讲话仍待验收。
 
 ## 验证
 
