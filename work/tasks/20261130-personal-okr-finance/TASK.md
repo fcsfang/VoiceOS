@@ -110,10 +110,12 @@ t005,2026-12-01,expense,-200.00,餐饮
 - 2026-11-30 角色：主会话承担编排与验收（pstack 工作流，用户本次明确启用）；实现单元由 poteto-agent 并发执行，并行写入者使用独立 worktree，禁止共享脏工作区（AGENTS.md Git 交付）；验证者非作者、换模型族。
 - 2026-11-30 构建纪律：16GB 内存，任何时刻只跑一个 swift build/test（共享锁 `/tmp/voiceos-swift-build.lock`）；并行单元不各自构建，并入集成分支后一轮验证。
 - 2026-11-30 测试纪律：按 AGENTS.md 默认验证、不堆测试；只按任务书为重复进展与重复记账加最小集成验证。
+- 2026-11-30 包版本计划（财务侦察结论）：DB 版本与包版本双轨（开工时 schema 78 / package 52）。OKR 项把包版本升 53，登记关键结果相关表与其身份键；财务项升 54，登记财务表（交易身份键 `transaction_id` 非 UUID，须在 `identityColumns` 显式登记；金额列登记 `integerFields` 以免 JSONL 存成字符串），并把 `PackageRoundTripChecks` 中「更新的包版本」夹具从 53 改为 54。导出清单（硬编码表集）、`tables(for:)` 的 case、旧包守卫三处必须同步，漏掉会导出缺表或回退 v23 表集。
+- 2026-11-30 财务实现约束（侦察结论）：现有回顾 AI 走讨论端口会发送整段原文，财务回顾必须新建只含月度汇总快照的最小载荷端口（仿 `ResponsesRelevancePort`），发送前按 `BilingualView` 文案模式告知将发送内容；金额以整数分存储与汇总，金额与月份显示格式放 `TimestampFormatting`/`WorkspaceDateLabels` 唯一入口；全仓无 CSV 先例，解析器须自建。旧 CLI（`ReadOnlyLibrary`）遇新 schema 会拒绝，属既有行为。
 
 ## 当前状态
 
-开工。两项均未实现。OKR 领域侦察已完成并成图：目标即 actions 行（nature=goal）、现有进展纯派生无历史、笔记保存后钩子只做缓存索引、知识核查可作 AI 建议任务模板、schema 78、全仓无金额/Decimal 先例。据此已派发单元 U1（关键结果数据基座，schema 79）；财务侦察仍在后台，不影响 U1。
+开工。两项均未实现。OKR 领域侦察已完成并成图：目标即 actions 行（nature=goal）、现有进展纯派生无历史、笔记保存后钩子只做缓存索引、知识核查可作 AI 建议任务模板、schema 78、全仓无金额/Decimal 先例。据此已派发单元 U1（关键结果数据基座，schema 79）；财务侦察也已返回（迁移与包双轨、回顾入口与最小载荷端口、无 CSV 与金额先例），全文已存 `runtime/personal-okr-finance/`。
 
 ## 下一步
 
