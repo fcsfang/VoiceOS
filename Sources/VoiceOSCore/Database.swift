@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 78
+    static let schemaVersion = 79
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1535,6 +1535,54 @@ final class Database {
                     try execute("ALTER TABLE actions ADD COLUMN \(name) \(definition)")
                 }
                 try execute("PRAGMA user_version=78")
+            }
+
+        case 78:
+            try transaction {
+                // 数值存规范十进制文本，比较在 Swift 侧做；更正追加新行指向旧行，历史不改写。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS goal_periods (
+                  goal_id TEXT PRIMARY KEY,
+                  start_day TEXT NOT NULL,
+                  end_day TEXT NOT NULL,
+                  created_at TEXT NOT NULL,
+                  updated_at TEXT NOT NULL
+                )
+                """)
+                try execute("""
+                CREATE TABLE IF NOT EXISTS key_results (
+                  id TEXT PRIMARY KEY,
+                  goal_id TEXT NOT NULL,
+                  title TEXT NOT NULL,
+                  kind TEXT NOT NULL CHECK(kind IN ('numeric','status')),
+                  unit TEXT,
+                  start_value TEXT,
+                  target_value TEXT,
+                  position INTEGER NOT NULL,
+                  created_at TEXT NOT NULL,
+                  archived_at TEXT
+                )
+                """)
+                try execute("""
+                CREATE TABLE IF NOT EXISTS key_result_progress (
+                  id TEXT PRIMARY KEY,
+                  key_result_id TEXT NOT NULL,
+                  observed_day TEXT NOT NULL,
+                  numeric_value TEXT,
+                  status_value TEXT CHECK(status_value IN ('open','done')),
+                  recorded_at TEXT NOT NULL,
+                  supersedes_id TEXT,
+                  origin TEXT NOT NULL CHECK(origin IN ('manual','note_suggestion','finance_review')),
+                  evidence_key TEXT UNIQUE,
+                  source_id TEXT,
+                  transcript_version_id TEXT,
+                  span_id TEXT,
+                  quote TEXT
+                )
+                """)
+                try execute("CREATE INDEX IF NOT EXISTS key_results_goal_position ON key_results(goal_id, position)")
+                try execute("CREATE INDEX IF NOT EXISTS key_result_progress_key_result_day ON key_result_progress(key_result_id, observed_day)")
+                try execute("PRAGMA user_version=79")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
