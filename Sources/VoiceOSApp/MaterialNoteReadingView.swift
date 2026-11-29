@@ -151,7 +151,7 @@ struct MaterialNoteReadingView: View {
                             }
                             .pickerStyle(.segmented)
                             .labelsHidden()
-                            .padding(12)
+                            .padding(WorkspaceMetrics.containerPadding)
                             Divider()
                             if historyPresented {
                                 historyInspector
@@ -353,7 +353,7 @@ struct MaterialNoteReadingView: View {
                     }
                     .background {
                         if selected {
-                            RoundedRectangle(cornerRadius: 6)
+                            RoundedRectangle(cornerRadius: WorkspaceMetrics.chipRadius)
                                 .fill(palette.selection)
                                 .padding(-5)
                         }
@@ -424,7 +424,7 @@ struct MaterialNoteReadingView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
         }
-        .padding(12)
+        .padding(WorkspaceMetrics.containerPadding)
         .padding(.leading, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(tint.fill, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
@@ -432,7 +432,7 @@ struct MaterialNoteReadingView: View {
             RoundedRectangle(cornerRadius: 1)
                 .fill(tint.ink.opacity(0.60))
                 .frame(width: 2)
-                .padding(.vertical, 12)
+                .padding(.vertical, WorkspaceMetrics.rowPadding)
                 .padding(.leading, 10)
                 .accessibilityHidden(true)
         }
@@ -555,7 +555,7 @@ struct MaterialNoteReadingView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(12)
+            .padding(WorkspaceMetrics.containerPadding)
             .background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
             .overlay { RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius).strokeBorder(palette.border, lineWidth: 1) }
         }
@@ -579,7 +579,7 @@ struct MaterialNoteReadingView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
+                .padding(WorkspaceMetrics.containerPadding)
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
                 .overlay { RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius).strokeBorder(palette.border, lineWidth: 1) }
                 .contentShape(Rectangle())
@@ -631,7 +631,7 @@ struct MaterialNoteReadingView: View {
                 .foregroundStyle(palette.text)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(12)
+                .padding(WorkspaceMetrics.containerPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(markTint(block.tone).fill, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
         }
@@ -947,7 +947,7 @@ struct MaterialNoteReadingView: View {
                 .disabled(historyRun || display?.isCurrent != true)
                 .accessibilityIdentifier("note.history.request")
             }
-            .padding(12)
+            .padding(WorkspaceMetrics.containerPadding)
             if model.noteHistorySyncing {
                 noteText("正在同步历史记忆…").padding(.horizontal, 12)
             }
@@ -969,7 +969,7 @@ struct MaterialNoteReadingView: View {
                                     .id(annotation.id)
                             }
                         }
-                        .padding(12)
+                        .padding(WorkspaceMetrics.containerPadding)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .transformAnchorPreference(key: HistoryConnectorAnchors.self, value: .bounds) { value, anchor in
@@ -1057,11 +1057,11 @@ struct MaterialNoteReadingView: View {
                 }
             }
         }
-        .padding(12)
+        .padding(WorkspaceMetrics.containerPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? palette.selection : palette.surface, in: RoundedRectangle(cornerRadius: 8))
+        .background(selected ? palette.selection : palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
         .overlay {
-            RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? palette.accent : palette.border)
+            RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius).strokeBorder(selected ? palette.accent : palette.border)
         }
     }
 

@@ -599,7 +599,7 @@ struct RecordingInboxView: View {
                         }.padding(.top, 8)
                     }
                     .vosFont(WorkspaceText.body)
-                    .padding(.horizontal, 20).padding(.vertical, 12)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                 }
                 WorkspaceSettingsCard(title: "接收位置", subtitle: "VoiceOS 收件箱与语音备忘录") {
                     HStack {
@@ -607,7 +607,7 @@ struct RecordingInboxView: View {
                         Button("其他文件夹…") { inbox.chooseFolder(voiceMemos: false) }.buttonStyle(.workspaceSecondary)
                         Button("连接语音备忘录…") { inbox.chooseFolder(voiceMemos: true) }.buttonStyle(.workspaceSecondary)
                     }
-                    .padding(.horizontal, 20).padding(.vertical, 12)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                     if !inbox.folders.isEmpty && (!model.speechConfigured || !model.modelConfigured) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("已连接；配置模型后开始处理新录音").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
@@ -616,7 +616,7 @@ struct RecordingInboxView: View {
                                 if !model.modelConfigured { Button("配置文本模型…") { model.chooseTextModel() }.buttonStyle(.workspaceSecondaryCompact) }
                             }
                         }
-                        .padding(.horizontal, 20).padding(.bottom, 12)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.bottom, 12)
                     }
                     ForEach(inbox.folders) { folder in
                         WorkspaceSettingsRow(title: folder.voiceMemos ? "语音备忘录" : URL(fileURLWithPath: folder.path).lastPathComponent,
@@ -632,7 +632,7 @@ struct RecordingInboxView: View {
                         }
                         .textSelection(.enabled)
                         if let error = inbox.folderErrors[folder.id] {
-                            WorkspaceNoticeText(message: error).padding(.horizontal, 20).padding(.bottom, 8)
+                            WorkspaceNoticeText(message: error).padding(.horizontal, WorkspaceMetrics.rowInset).padding(.bottom, 8)
                         }
                     }
                     .alert("移除这个自动入口？", isPresented: Binding(get: { folderPendingRemoval != nil }, set: { if !$0 { folderPendingRemoval = nil } }), presenting: folderPendingRemoval) { folder in
@@ -642,7 +642,7 @@ struct RecordingInboxView: View {
                         Text("移除入口不会删除原文件，只是不再自动接收这个文件夹的新录音。")
                     }
                     Text(inbox.status).vosFont(WorkspaceText.meta).textSelection(.enabled)
-                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                 }
                 if !inbox.pendingItems.isEmpty {
                     WorkspaceSettingsCard(title: "需要处理", subtitle: "失败或已完成待确认的素材") {
@@ -650,7 +650,7 @@ struct RecordingInboxView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(inbox.pendingItems.enumerated()), id: \.element.id) { index, item in
                                     VStack(alignment: .leading, spacing: 0) {
-                                        if index > 0 { WorkspaceListDivider().padding(.horizontal, 20) }
+                                        if index > 0 { WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset) }
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(URL(fileURLWithPath: item.path).lastPathComponent).vosFont(WorkspaceText.rowTitle).lineLimit(1)
                                             if item.state == .processing {
@@ -671,7 +671,7 @@ struct RecordingInboxView: View {
                                                 Text("入口已暂停，恢复前不会自动重试").foregroundStyle(palette.secondaryText)
                                             }
                                         }.vosFont(WorkspaceText.meta)
-                                        .padding(.horizontal, 20).padding(.vertical, 12)
+                                        .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                                     }
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -699,11 +699,11 @@ struct RecordingInboxView: View {
                         if inbox.voiceMemosNeedsPermission || inbox.folderErrors.values.contains(where: { $0.contains("隐私") }) { Button("打开系统隐私设置") { inbox.openPrivacySettings() }.buttonStyle(.workspaceSecondary) }
                         Spacer(); if !embedded { Button("完成", action: dismiss).buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction) }
                     }
-                    .padding(.horizontal, 20).padding(.vertical, 12)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                 }
             }
             .frame(maxWidth: 680, alignment: .leading)
-            .padding(24)
+            .padding(WorkspaceMetrics.contentPadding)
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .frame(width: embedded ? nil : 700)

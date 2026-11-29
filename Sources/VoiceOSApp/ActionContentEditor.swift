@@ -34,6 +34,6 @@ struct ActionContentEditor: View {
                     }
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(minWidth: 460).workspaceModalSurface().disabled(saving)
+        }.padding(WorkspaceMetrics.contentPadding).frame(minWidth: 460).workspaceModalSurface().disabled(saving)
     }
 }

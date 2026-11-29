@@ -83,7 +83,7 @@ struct FullRecordingView: View {
                     }
                 }
             }
-        }.padding(24).frame(width: embedded ? nil : WorkspaceMetrics.modalSmall).frame(maxWidth: embedded ? 780 : nil)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: embedded ? nil : WorkspaceMetrics.modalSmall).frame(maxWidth: embedded ? 780 : nil)
             .onAppear {
                 track = input.media.personalTrack
                 ownVoice = input.media.usesPersonalRecordingLayout

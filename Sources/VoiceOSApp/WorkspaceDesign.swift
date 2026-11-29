@@ -13,6 +13,15 @@ enum WorkspaceMetrics {
     static let sectionGap: CGFloat = 28
     static let controlPadding: CGFloat = 12
     static let toolbarPadding: CGFloat = 16
+    // Container insets come at three nesting levels: a sheet or page pads its
+    // content 24, a card pads 20, and a surface nested inside one pads 12.
+    static let contentPadding: CGFloat = 24
+    static let cardPadding: CGFloat = 20
+    static let containerPadding: CGFloat = 12
+    // List rows sit on the card grid, so row, divider and heading insets all
+    // take the same horizontal measure and lines stay aligned down a surface.
+    static let rowInset: CGFloat = 20
+    static let rowPadding: CGFloat = 12
     static let sectionRadius: CGFloat = 16
     static let panelRadius: CGFloat = 12
     static let chipRadius: CGFloat = 6
@@ -815,7 +824,7 @@ extension WorkspaceSectionHeading where Trailing == EmptyView {
 /// hairline, so a page never drifts into a different container style.
 struct WorkspaceCard<Content: View>: View {
     @Environment(\.workspacePalette) private var palette
-    var padding: CGFloat = 20
+    var padding: CGFloat = WorkspaceMetrics.cardPadding
     var radius: CGFloat = WorkspaceMetrics.sectionRadius
     @ViewBuilder var content: () -> Content
 
@@ -871,7 +880,7 @@ struct WorkspaceSettingsRow<Trailing: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showsDivider { WorkspaceListDivider().padding(.horizontal, 20) }
+            if showsDivider { WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset) }
             HStack(alignment: .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).vosFont(WorkspaceText.body).foregroundStyle(palette.text)
@@ -883,7 +892,7 @@ struct WorkspaceSettingsRow<Trailing: View>: View {
                 Spacer(minLength: 12)
                 trailing()
             }
-            .padding(.horizontal, 20).padding(.vertical, 12)
+            .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
             .frame(minHeight: 46)
         }
     }
@@ -922,7 +931,7 @@ struct WorkspaceSettingsValueRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showsDivider { WorkspaceListDivider().padding(.horizontal, 20) }
+            if showsDivider { WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset) }
             HStack(alignment: .firstTextBaseline, spacing: 16) {
                 Text(label).vosFont(emphasized ? WorkspaceText.body.size + 0.5 : WorkspaceText.body.size,
                                      weight: emphasized ? .semibold : .regular)
@@ -934,7 +943,7 @@ struct WorkspaceSettingsValueRow: View {
                 Text(value).vosFont(WorkspaceText.body, monospacedDigit: true)
                     .foregroundStyle(emphasized ? palette.text : palette.secondaryText)
             }
-            .padding(.horizontal, 20).padding(.vertical, 10)
+            .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, 10)
             .frame(minHeight: 38)
         }
     }

@@ -45,7 +45,7 @@ struct OutcomeFollowupView: View {
                                 }.padding(.top, 6)
                             }.vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
                         }
-                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(WorkspaceMetrics.containerPadding).frame(maxWidth: .infinity, alignment: .leading)
                         .background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
                     }
                 }.padding(.vertical, 4)
@@ -55,7 +55,7 @@ struct OutcomeFollowupView: View {
                 Spacer()
                 Button("完成", action: onDone).keyboardShortcut(.cancelAction).buttonStyle(.workspaceSecondary)
             }
-        }.padding(24).frame(minWidth: 680, idealWidth: 820, minHeight: 540, maxHeight: .infinity)
+        }.padding(WorkspaceMetrics.contentPadding).frame(minWidth: 680, idealWidth: 820, minHeight: 540, maxHeight: .infinity)
             .workspaceResizableSheet()
             .workspaceModalSurface()
     }

@@ -64,7 +64,7 @@ struct ReminderSettingsView: View {
                     WorkspaceSectionHeading("日期、提醒与优先级")
                     Text(action.title).vosFont(WorkspaceText.rowTitle)
                     Text("保存前会重新核对提醒事项当前设置。").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
-                }.padding(.horizontal, 24)
+                }.padding(.horizontal, WorkspaceMetrics.contentPadding)
                 VStack(alignment: .leading, spacing: 0) {
                     WorkspaceSettingsRow(title: "安排日期", subtitle: !hasDate && snapshot.fields?.alerts.isEmpty == false ? "保存后会移除原有的定时通知。" : nil, showsDivider: false) {
                         Toggle("安排日期", isOn: $hasDate).toggleStyle(.switch).labelsHidden()
@@ -100,18 +100,18 @@ struct ReminderSettingsView: View {
             }
             WorkspaceListDivider()
             VStack(alignment: .leading, spacing: WorkspaceMetrics.controlPadding) {
-                WorkspaceSectionHeading("快捷改期").padding(.horizontal, 24)
+                WorkspaceSectionHeading("快捷改期").padding(.horizontal, WorkspaceMetrics.contentPadding)
                 HStack(spacing: 8) {
                     ForEach(SnoozePreset.allCases, id: \.self) { preset in
                         Button(preset.title) { apply(preset) }.buttonStyle(.workspaceSecondaryCompact)
                     }
                 }
-                .padding(.horizontal, 20).padding(.vertical, 12)
+                .padding(.horizontal, WorkspaceMetrics.rowInset).padding(.vertical, WorkspaceMetrics.rowPadding)
                 .frame(minHeight: 46)
             }
             WorkspaceListDivider()
             VStack(alignment: .leading, spacing: WorkspaceMetrics.controlPadding) {
-                WorkspaceSectionHeading("地点").padding(.horizontal, 24)
+                WorkspaceSectionHeading("地点").padding(.horizontal, WorkspaceMetrics.contentPadding)
                 VStack(alignment: .leading, spacing: 0) {
                     WorkspaceSettingsRow(title: "地点提醒", showsDivider: false) {
                         Toggle("地点提醒", isOn: $hasLocation).toggleStyle(.switch).labelsHidden()
@@ -128,7 +128,7 @@ struct ReminderSettingsView: View {
                     }
                 }
             }
-            if !error.isEmpty { WorkspaceNoticeText(message: error, severity: .danger).padding(.horizontal, 24) }
+            if !error.isEmpty { WorkspaceNoticeText(message: error, severity: .danger).padding(.horizontal, WorkspaceMetrics.contentPadding) }
             HStack {
                 Button("取消", action: dismiss).buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction).disabled(model.reminderFieldEditing)
                 Spacer()
@@ -142,8 +142,8 @@ struct ReminderSettingsView: View {
                         } catch { self.error = error.localizedDescription }
                     }
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(model.remindersBusy || model.reminderFieldEditing)
-            }.padding(.horizontal, 24)
-        }.padding(.vertical, 24).frame(width: WorkspaceMetrics.modalSmall).environment(\.timeZone, zone)
+            }.padding(.horizontal, WorkspaceMetrics.contentPadding)
+        }.padding(.vertical, WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall).environment(\.timeZone, zone)
             .workspaceModalSurface()
         .onAppear { load() }.interactiveDismissDisabled(model.reminderFieldEditing)
         .onChange(of: hasTime) { _, on in

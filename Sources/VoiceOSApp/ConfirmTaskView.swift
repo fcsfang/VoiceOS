@@ -28,7 +28,7 @@ struct ConfirmTaskView: View {
                     }
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(model.savingAction || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(width: WorkspaceMetrics.modalSmall)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall)
         .workspaceModalSurface()
         .onAppear {
             title = action.title.replacingOccurrences(of: "（待核对）", with: "")

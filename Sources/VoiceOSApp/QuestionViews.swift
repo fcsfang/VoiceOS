@@ -54,7 +54,7 @@ struct QuestionStateView: View {
                     ScrollView { Text(source.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 260)
                 }
                 HStack { Spacer(); Button("完成") { answerHistory = nil }.keyboardShortcut(.cancelAction).buttonStyle(.workspaceSecondary) }
-            }.padding(24).frame(width: WorkspaceMetrics.modalSmall)
+            }.padding(WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall)
                 .workspaceModalSurface()
         }.sheet(isPresented: $changing) {
             QuestionTransitionView(question: question, model: model) { changing = false }
@@ -107,7 +107,7 @@ struct QuestionTransitionView: View {
                     }
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(model.savingQuestion || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (target == .resolved && (answerSource.isEmpty || answerQuote.isEmpty)))
             }
-        }.padding(24).frame(width: WorkspaceMetrics.modalSmall)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall)
         .workspaceModalSurface()
         .onAppear { target = allowed[0] }
         .task { try? await Task.sleep(for: .milliseconds(100)); reasonFocused = true }

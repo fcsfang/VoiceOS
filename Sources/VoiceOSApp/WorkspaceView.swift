@@ -679,7 +679,7 @@ struct WorkspaceView: View {
                         Button("取消") { model.choosingReminderCalendar=false }.buttonStyle(.workspaceSecondary).keyboardShortcut(.cancelAction)
                         Spacer()
                     }
-                }.padding(24)
+                }.padding(WorkspaceMetrics.contentPadding)
                     .frame(minWidth:440,idealWidth:440,maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                     .workspaceModalSurface()
             }
@@ -751,7 +751,7 @@ struct WorkspaceView: View {
                 Spacer()
                 Button("保存") { Task { await saveView() } }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(!canSaveView || savingView)
             }
-        }.padding(24).frame(width:400)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width:400)
             .workspaceModalSurface()
     }
     private var importIssueAlertPresented: Binding<Bool> {
@@ -1143,7 +1143,7 @@ struct WorkspaceView: View {
                                 NativePlayerView(player: player).frame(height: 56)
                             }
                         }
-                        .padding(12)
+                        .padding(WorkspaceMetrics.containerPadding)
                         .background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
                         .overlay {
                             RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius)
@@ -1166,7 +1166,7 @@ struct WorkspaceView: View {
                             if !model.modelConfigured { Button("配置文本模型…") { model.chooseTextModel() }.controlSize(.small) }
                         }
                     }
-                }.padding(24)
+                }.padding(WorkspaceMetrics.contentPadding)
                 TextCaptureView(model:model,draft:$model.textCaptureDraft,onSaved:{ if page == .capture { go(.source($0)) } },dismiss:back)
             }.frame(maxWidth: WorkspaceMetrics.pageWidth).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         case .search:
@@ -3470,7 +3470,7 @@ struct WorkspaceView: View {
                     .buttonStyle(.workspacePrimary)
                     .disabled(planSelection.isEmpty || planningToday)
             }
-        }.padding(24).frame(minWidth:560,idealWidth:560,maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+        }.padding(WorkspaceMetrics.contentPadding).frame(minWidth:560,idealWidth:560,maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             .workspaceModalSurface()
     }
     private func planCandidateRow(_ entry:ActionTimeEntry) -> some View {
@@ -3865,7 +3865,7 @@ struct WorkspaceView: View {
                     .buttonStyle(.workspacePrimary)
                     .disabled(model.remindersBusy || model.pendingReminderSyncs.isEmpty)
             }
-        }.padding(24).frame(minWidth:520)
+        }.padding(WorkspaceMetrics.contentPadding).frame(minWidth:520)
             .workspaceModalSurface()
     }
     private func dateLabel(_ text:String) -> String { ConversationReflectionFocus.date(text)?.formatted(date:.abbreviated,time:.omitted) ?? text }
@@ -4015,7 +4015,7 @@ struct WorkspaceView: View {
                         .buttonStyle(.workspacePrimary).disabled(selected == nil || mergingTopic)
                 }
             }
-        }.padding(24).frame(width:460)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width:460)
             .workspaceModalSurface()
     }
     private var trimmedNewViewName: String { newViewName.trimmingCharacters(in:.whitespacesAndNewlines) }
@@ -4330,7 +4330,7 @@ private struct TopicPreviewCard: View {
                 Text(metaLine).vosFont(WorkspaceText.meta,monospacedDigit:true)
                     .foregroundStyle(palette.tertiaryText)
             }.frame(maxWidth:.infinity,alignment:.topLeading)
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .padding(.horizontal, 16).padding(.vertical, WorkspaceMetrics.rowPadding)
                 .background(highlighted ? palette.selection : hovered ? palette.hover : palette.surface,in:RoundedRectangle(cornerRadius:WorkspaceMetrics.sectionRadius))
                 .overlay { RoundedRectangle(cornerRadius:WorkspaceMetrics.sectionRadius).strokeBorder(highlighted ? palette.focusRing : palette.border,lineWidth:1) }
                 .contentShape(RoundedRectangle(cornerRadius:WorkspaceMetrics.sectionRadius))

@@ -107,6 +107,31 @@ RULES = (
         re.compile(r'\.dateFormat\s*=\s*"(?:M月d日|yyyy年M月d日|HH:mm)"'),
         "Workspace date formats belong in",
     ),
+    (
+        (Path("Sources/VoiceOSApp/WorkspaceDesign.swift"),),
+        re.compile(r"\.padding\(24\)|\.padding\(\.horizontal, 24\)|\.padding\(\.vertical, 24\)"),
+        "Top-level surface inset literals belong in",
+    ),
+    (
+        (Path("Sources/VoiceOSApp/WorkspaceDesign.swift"),),
+        re.compile(r"\.padding\(12\)"),
+        "Nested container inset literals belong in",
+    ),
+    (
+        (Path("Sources/VoiceOSApp/WorkspaceDesign.swift"),),
+        re.compile(r"\.padding\(\.horizontal, 20\)|\.padding\(\.vertical, 12\)"),
+        "List row inset literals belong in",
+    ),
+    (
+        (Path("Sources/VoiceOSApp/WorkspaceDesign.swift"),),
+        re.compile(r"cornerRadius: (?:6|8|12)\b"),
+        "Shared corner radii belong in",
+    ),
+    (
+        (Path("Sources/VoiceOSApp/WorkspaceTextScale.swift"), Path("Sources/VoiceOSApp/MaterialRowIcon.swift")),
+        re.compile(r"\.font\(\.system\(size:"),
+        "Text and icon sizing belongs in",
+    ),
 )
 
 

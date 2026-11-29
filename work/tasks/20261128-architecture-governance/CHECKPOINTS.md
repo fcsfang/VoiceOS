@@ -390,3 +390,9 @@
 - 完成：A61 删除零引用的 `NativeReminders.voiceOSCalendar()`（10 行）：现行流程由用户选择现有清单，自动建单路径不再被调用。
 - 证据：架构检查 0 违规；593 项 Swift 测试通过；全仓确认无引用。
 - 下一步：合并发布；除 UI 令牌化外无进一步安全项。
+
+## 2026-11-29T00:36:27Z
+
+- 完成：A62 定义 UI 间距与图标语义令牌并迁移调用点。新增 `contentPadding` 24、`cardPadding` 20、`containerPadding` 12、`rowInset` 20、`rowPadding` 12；图标统一经 `vosFont`/`WorkspaceText`，停止键改用 `vosFont` 随阅读字号缩放；`MaterialRowIcon` 保留自身字形比例。迁移 223 处 padding、6 处圆角与 1 处字体字面量，全部值等价（停止键图标除外，属预期缩放）。
+- 证据：codemod 逐模式断言精确计数；架构检查新增 5 条规则后 0 违规；593 项 Swift 测试与 20 项 Python 测试通过。
+- 下一步：合并发布。

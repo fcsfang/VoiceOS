@@ -1931,7 +1931,7 @@ struct WorkspaceTranscriptEditor:View {
                     .buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction)
                     .disabled(saving || text == source.transcript || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(width:WorkspaceMetrics.modalSmall).onAppear { text=source.transcript ?? "" }
+        }.padding(WorkspaceMetrics.contentPadding).frame(width:WorkspaceMetrics.modalSmall).onAppear { text=source.transcript ?? "" }
             .workspaceModalSurface()
             .task { try? await Task.sleep(for:.milliseconds(100)); textFocused=true }
     }
@@ -1995,7 +1995,7 @@ struct ClaimCorrectionView:View {
                     .buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction)
                     .disabled(saving || model.reviewingClaim || (text == claim.statement && ownership == claim.ownership) || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(width:WorkspaceMetrics.modalSmall)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width:WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
             .task { try? await Task.sleep(for:.milliseconds(100)); textFocused=true }
     }
@@ -2037,7 +2037,7 @@ struct RecordingExpressionTitleEditor:View {
                 Button("保存") { save(title) }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction)
                     .disabled(saving || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || title.count > 100)
             }
-        }.padding(24).frame(width:WorkspaceMetrics.modalSmall)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width:WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
             .task { try? await Task.sleep(for:.milliseconds(100)); titleFocused=true }
     }

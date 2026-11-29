@@ -250,7 +250,7 @@ struct TextCaptureView: View {
                     .disabled(templateSaving || templateName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityLabel("保存为模板")
             }
-        }.padding(24).frame(width: WorkspaceMetrics.modalSmall)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
             .task { try? await Task.sleep(for: .milliseconds(100)); sheetFocus = .templateName }
     }
@@ -282,7 +282,7 @@ struct TextCaptureView: View {
                     }
                 }.frame(maxHeight: 360)
             }
-        }.padding(24).frame(width: WorkspaceMetrics.modalMedium)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalMedium)
             .workspaceModalSurface()
     }
     private var linkImportSheet: some View {
@@ -295,7 +295,7 @@ struct TextCaptureView: View {
                 Spacer()
                 Button("抓取正文") { importLink() }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width: WorkspaceMetrics.modalSmall)
+        }.padding(WorkspaceMetrics.contentPadding).frame(width: WorkspaceMetrics.modalSmall)
             .workspaceModalSurface()
             .task { try? await Task.sleep(for: .milliseconds(100)); sheetFocus = .link }
     }

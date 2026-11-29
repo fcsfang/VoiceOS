@@ -40,7 +40,7 @@ struct DictationRecordingBar: View {
                     .accessibilityIdentifier("capture.record.pause")
                 Button { model.stopDictation() } label: {
                     Image(systemName: "stop.fill")
-                        .font(.system(size: 12, weight: .semibold))
+                        .vosFont(WorkspaceText.meta.size, weight: .semibold)
                         .foregroundStyle(palette.danger)
                         .frame(width: 34, height: 34)
                         .background(palette.danger.opacity(0.12), in: Circle())

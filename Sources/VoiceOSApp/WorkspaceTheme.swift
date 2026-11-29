@@ -171,7 +171,7 @@ struct WorkspaceThemeOption: View {
                         RoundedRectangle(cornerRadius: 2).fill(preview.text.opacity(0.65)).frame(width: 64, height: 4)
                         RoundedRectangle(cornerRadius: 2).fill(preview.text.opacity(0.16)).frame(width: 96, height: 3)
                         RoundedRectangle(cornerRadius: 4).fill(preview.surface).frame(height: 20)
-                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(preview.canvas)
+                    }.padding(WorkspaceMetrics.containerPadding).frame(maxWidth: .infinity, alignment: .leading).background(preview.canvas)
                 }.frame(height: 72).clipShape(RoundedRectangle(cornerRadius: 5))
                     .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(preview.border, lineWidth: 1) }
                 HStack {

@@ -19,8 +19,8 @@ struct KnowledgeReviewSection: View {
                 WorkspaceCard(padding: 14) { content }
             } else {
                 content
-                    .padding(12)
-                    .background(palette.accent.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(WorkspaceMetrics.containerPadding)
+                    .background(palette.accent.opacity(0.05), in: RoundedRectangle(cornerRadius: WorkspaceMetrics.panelRadius))
             }
         }
     }

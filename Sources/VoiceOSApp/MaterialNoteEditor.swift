@@ -63,6 +63,6 @@ struct MaterialNoteEditor: View {
                     }
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(minWidth: 480, minHeight: 420).workspaceModalSurface().disabled(saving)
+        }.padding(WorkspaceMetrics.contentPadding).frame(minWidth: 480, minHeight: 420).workspaceModalSurface().disabled(saving)
     }
 }
