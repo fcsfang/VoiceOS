@@ -9,6 +9,7 @@ final class PackageRoundTripChecks: XCTestCase {
     private static let addedIn50Tables = ["task_initiations"]
     private static let addedIn51Tables = ["panorama_attempts", "panorama_steps", "panorama_theme_replies", "panorama_themes", "panorama_theme_batches", "panorama_theme_appearances"]
     private static let addedIn52Tables = ["material_notes"]
+    private static let addedIn53Tables = ["goal_periods", "key_results", "key_result_progress"]
     private var base: URL!
     private var root: URL!
     private var input: URL!
@@ -149,8 +150,8 @@ final class PackageRoundTripChecks: XCTestCase {
         let package = base.appendingPathComponent("package51")
         try await store.exportPackage(to: package, includeMedia: true)
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: package.appendingPathComponent("manifest.json"))) as? [String: Any]
-        XCTAssertEqual(manifest?["version"] as? Int, 52)
-        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 52)
+        XCTAssertEqual(manifest?["version"] as? Int, 53)
+        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 53)
         let counts = try XCTUnwrap(manifest?["counts"] as? [String: Any])
         XCTAssertEqual(counts["task_initiations"] as? Int, 1)
 
@@ -241,15 +242,15 @@ final class PackageRoundTripChecks: XCTestCase {
     }
 
     private func rewriteAsVersion48(_ package: URL, attachment: SourceAttachment) throws {
-        try rewriteManifest(package, version: 48, dropping: Self.newTables + Self.optionalTables + Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables, removing: [attachment.relativePath])
+        try rewriteManifest(package, version: 48, dropping: Self.newTables + Self.optionalTables + Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables, removing: [attachment.relativePath])
     }
 
     private func rewriteAsVersion49(_ package: URL) throws {
-        try rewriteManifest(package, version: 49, dropping: Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables, removing: [])
+        try rewriteManifest(package, version: 49, dropping: Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables, removing: [])
     }
 
     private func rewriteAsVersion50(_ package: URL) throws {
-        try rewriteManifest(package, version: 50, dropping: Self.addedIn51Tables + Self.addedIn52Tables, removing: [])
+        try rewriteManifest(package, version: 50, dropping: Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables, removing: [])
     }
 
     private func rewriteManifest(_ package: URL, version: Int, dropping tables: [String], removing paths: [String]) throws {
@@ -298,8 +299,8 @@ final class PackageRoundTripChecks: XCTestCase {
         _ = try await makeFixture(store)
         let package = base.appendingPathComponent("package-newer")
         try await store.exportPackage(to: package, includeMedia: true)
-        try rewriteManifest(package, version: 53, dropping: [], removing: [])
-        let message = "此迁移包由更新版本的 VoiceOS 创建（包版本 53），请升级后再恢复"
+        try rewriteManifest(package, version: 54, dropping: [], removing: [])
+        let message = "此迁移包由更新版本的 VoiceOS 创建（包版本 54），请升级后再恢复"
 
         do {
             _ = try VoiceOSStore.packageSummary(at: package)
@@ -315,5 +316,96 @@ final class PackageRoundTripChecks: XCTestCase {
             XCTAssertEqual((error as? VoiceOSError)?.message, message)
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: restoredRoot.path))
+    }
+
+    private func addGoal(_ store: VoiceOSStore, title: String) async throws -> ActionRecord {
+        let source = try await store.recordUserExpression("需要核对的内容。")
+        let context = try await store.prepareLocalTranscriptContext(sourceIDs: [source])
+        let references = context.sources.map {
+            ClaimReference(sourceID: $0.sourceID, transcriptVersionID: $0.transcriptVersionID, spanID: $0.spans[0].id)
+        }
+        let quote = try XCTUnwrap(context.sources.first?.text)
+        let claimIDs = try await store.importOrganizedClaims(context: context, proposals: [
+            .init(statement: title, ownership: .userTentative, references: references,
+                  action: .init(title: title, kind: .opportunity, quote: quote))
+        ], commandID: "package-round-trip-goal-" + UUID().uuidString)
+        let claimID = try XCTUnwrap(claimIDs.first)
+        let actions = try await store.actions()
+        let goal = try XCTUnwrap(actions.first { $0.claimID == claimID })
+        if goal.nature != ActionNature.goal.rawValue {
+            _ = try await store.setActionNature(id: goal.id, expectedVersion: goal.version, nature: .goal,
+                                                commandID: "package-round-trip-goal-nature-" + goal.id)
+        }
+        return goal
+    }
+
+    func testPackageVersion53RoundTripPreservesGoalRecords() async throws {
+        let store = try await openStore()
+        let goal = try await addGoal(store, title: "季度储蓄计划")
+        try await store.setGoalPeriod(goalID: goal.id, startDay: "2026-01-01", endDay: "2026-12-31")
+        let keyResult = try await store.addKeyResult(goalID: goal.id, title: "存下的钱", kind: .numeric, unit: "元",
+                                                     startValue: "0", targetValue: "10000")
+        let first = try await store.recordProgress(keyResultID: keyResult.id, observedDay: "2026-01-10",
+                                                   numericValue: "3.50", evidenceKey: " package-evidence-1 ")
+        let corrected = try await store.correctProgress(progressID: first.id, newNumericValue: "4")
+        let package = base.appendingPathComponent("package53")
+        try await store.exportPackage(to: package, includeMedia: true)
+        let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: package.appendingPathComponent("manifest.json"))) as? [String: Any]
+        XCTAssertEqual(manifest?["version"] as? Int, 53)
+        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 53)
+        let counts = try XCTUnwrap(manifest?["counts"] as? [String: Any])
+        XCTAssertEqual(counts["goal_periods"] as? Int, 1)
+        XCTAssertEqual(counts["key_results"] as? Int, 1)
+        XCTAssertEqual(counts["key_result_progress"] as? Int, 2)
+
+        let restoredRoot = base.appendingPathComponent("restored53")
+        try await VoiceOSStore.restorePackage(from: package, to: restoredRoot, inspector: NativeMediaInspector())
+        let restored = try await openStore(restoredRoot)
+        try await assertGoalRecords(restored, goal: goal, keyResult: keyResult, first: first, corrected: corrected)
+
+        let againRoot = base.appendingPathComponent("restored53-again")
+        try await VoiceOSStore.restorePackage(from: package, to: againRoot, inspector: NativeMediaInspector())
+        let restoredAgain = try await openStore(againRoot)
+        try await assertGoalRecords(restoredAgain, goal: goal, keyResult: keyResult, first: first, corrected: corrected)
+    }
+
+    private func assertGoalRecords(_ restored: VoiceOSStore, goal: ActionRecord, keyResult: KeyResult,
+                                   first: KeyResultProgress, corrected: KeyResultProgress) async throws {
+        let storedPeriod = try await restored.goalPeriod(goalID: goal.id)
+        let period = try XCTUnwrap(storedPeriod)
+        XCTAssertEqual(period.startDay, "2026-01-01")
+        XCTAssertEqual(period.endDay, "2026-12-31")
+
+        let storedResults = try await restored.keyResults(goalID: goal.id)
+        XCTAssertEqual(storedResults.map(\.id), [keyResult.id])
+        let result = try XCTUnwrap(storedResults.first)
+        XCTAssertEqual(result.goalID, goal.id)
+        XCTAssertEqual(result.title, "存下的钱")
+        XCTAssertEqual(result.kind, .numeric)
+        XCTAssertEqual(result.unit, "元")
+        XCTAssertEqual(result.startValue, "0")
+        XCTAssertEqual(result.targetValue, "10000")
+        XCTAssertEqual(result.position, 1)
+
+        let history = try await restored.progressHistory(keyResultID: keyResult.id)
+        XCTAssertEqual(history.count, 2)
+        let byID = Dictionary(uniqueKeysWithValues: history.map { ($0.id, $0) })
+        let storedFirst = try XCTUnwrap(byID[first.id])
+        XCTAssertEqual(storedFirst.observedDay, "2026-01-10")
+        XCTAssertEqual(storedFirst.numericValue, "3.5")
+        XCTAssertEqual(storedFirst.evidenceKey, "package-evidence-1")
+        let storedCorrected = try XCTUnwrap(byID[corrected.id])
+        XCTAssertEqual(storedCorrected.numericValue, "4")
+        XCTAssertEqual(storedCorrected.supersedesID, first.id)
+        XCTAssertNil(storedCorrected.evidenceKey)
+
+        let current = try await restored.currentValue(keyResultID: keyResult.id)
+        XCTAssertEqual(current.numericValue, "4")
+        XCTAssertEqual(current.progressID, corrected.id)
+
+        let db = await restored.db
+        XCTAssertEqual(try db.query("SELECT count(*) AS n FROM goal_periods").first?["n"], "1")
+        XCTAssertEqual(try db.query("SELECT count(*) AS n FROM key_results").first?["n"], "1")
+        XCTAssertEqual(try db.query("SELECT count(*) AS n FROM key_result_progress").first?["n"], "2")
     }
 }
