@@ -26,6 +26,7 @@ struct WeeklyReviewView: View {
     @State private var expandedOutcomeID: String?
     @State private var outcomeError = ""
     @State private var showingReflectionMap = false
+    @State private var showingMonthlyFinance = false
     @State private var showingDiscussion = false
     @State private var discussionDraft = ""
     @State private var loadError = ""
@@ -107,6 +108,9 @@ struct WeeklyReviewView: View {
                     WorkspacePageHeading(eyebrow: "行动 · 每周回顾", title: "这一周，行动走到了哪里",
                                          subtitle: "最近 7 天完成的行动，和仍等你处理的积压。") {
                         HStack(spacing: 10) {
+                            Button("月度财务", systemImage: "chart.bar.xaxis") { showingMonthlyFinance = true }
+                                .buttonStyle(.workspaceSecondary)
+                                .help("导入账单，查看当月收支、预算与储蓄进度")
                             Button("认知地图", systemImage: "point.3.connected.trianglepath.dotted") { showingReflectionMap = true }
                                 .buttonStyle(.workspaceSecondary)
                                 .help("周期切换、认知对照与一起回顾都在这里")
@@ -168,11 +172,13 @@ struct WeeklyReviewView: View {
                 NextActionFormSheet(model: model, outcome: goal, onAdded: { _ in nextStepNotice = "已添加下一步" })
             }
             .sheet(isPresented: $showingReflectionMap) { reflectionMapSheet }
+            .sheet(isPresented: $showingMonthlyFinance) { MonthlyFinanceView(model: model) }
             // A dismissed sheet leaves the sheet's window with first responder;
             // re-request the list focus so arrows/Return keep working.
             .onChange(of: showingClarifyQueue) { _, shown in if !shown { requestReviewFocus() } }
             .onChange(of: nextStepGoal?.id) { _, id in if id == nil { requestReviewFocus() } }
             .onChange(of: showingReflectionMap) { _, shown in if !shown { requestReviewFocus() } }
+            .onChange(of: showingMonthlyFinance) { _, shown in if !shown { requestReviewFocus() } }
         }
         .workspaceModalSurface()
     }

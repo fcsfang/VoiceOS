@@ -3,10 +3,15 @@ import Foundation
 enum WorkspaceDateLabels {
     private static let monthAndDay = formatter("M月d日")
     private static let yearMonthAndDay = formatter("yyyy年M月d日")
+    private static let yearMonthLabel = formatter("yyyy年M月")
     private static let clock = formatter("HH:mm")
 
     static func monthDay(_ date: Date) -> String {
         monthAndDay.string(from: date)
+    }
+
+    static func yearMonth(_ date: Date) -> String {
+        yearMonthLabel.string(from: date)
     }
 
     static func relativeDay(_ date: Date) -> String {
