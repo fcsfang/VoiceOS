@@ -54,6 +54,28 @@ public enum TimestampFormatting {
         dayFormatters.setObject(formatter, forKey: key)
         return formatter
     }
+    private static let monthFormatters = NSCache<NSString, DateFormatter>()
+    /// Month-key strings ("yyyy-MM") for grouping monthly ledger data, with the
+    /// same per-zone, per-calendar cache as day keys.
+    public static func monthString(_ date: Date, timeZone: TimeZone = .current,
+                                   calendar: Calendar = .current) -> String {
+        monthFormatter(timeZone: timeZone, calendar: calendar).string(from: date)
+    }
+    public static func monthDate(_ text: String, timeZone: TimeZone = .current,
+                                 calendar: Calendar = .current) -> Date? {
+        monthFormatter(timeZone: timeZone, calendar: calendar).date(from: text)
+    }
+    private static func monthFormatter(timeZone: TimeZone, calendar: Calendar) -> DateFormatter {
+        let key = "month|\(calendar.identifier)|\(timeZone.identifier)" as NSString
+        if let cached = monthFormatters.object(forKey: key) { return cached }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM"
+        monthFormatters.setObject(formatter, forKey: key)
+        return formatter
+    }
     public static func parse(_ text: String) -> Date? {
         isoFractional.date(from: text) ?? iso.date(from: text)
     }
