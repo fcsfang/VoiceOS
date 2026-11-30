@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-11-30
 updated: 2026-11-30
 branch: codex/compact-recording-grouping-20261130
-pr: -
+pr: 266
 owner: main-session
 ---
 
