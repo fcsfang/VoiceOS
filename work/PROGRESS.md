@@ -174,3 +174,5 @@
 - 录音收件箱笔记阻塞修复（[#264](https://github.com/fcsfang/VoiceOS/pull/264)，`3a934b4`）。同批两份真实录音在旧版未生成笔记，修复版为有本人转写的录音保存一篇笔记和对应回执，另一份保留本人转写为空的原因。617 项 Swift 测试和架构检查通过。签名日常版已更新，原收件箱 15 条未完成条目已恢复排队，升级前资料库已备份。
 
 - 连续表达请求去重（[#266](https://github.com/fcsfang/VoiceOS/pull/266)，`9283f63`）。日常库副本保留 71 份全文与 12 组双轨时间关系，原请求从约 4.36 MB 减至 1.37 MB，13 组通过独立复核及原话校验。617 项 Swift 测试通过。签名日常版已更新并重新排队 15 条素材。
+
+- 四项录音处理与笔记改动经 [#273](https://github.com/fcsfang/VoiceOS/pull/273) 合并为 `a6abc42`，包括 [#268](https://github.com/fcsfang/VoiceOS/pull/268)、[#269](https://github.com/fcsfang/VoiceOS/pull/269)、[#270](https://github.com/fcsfang/VoiceOS/pull/270)、[#271](https://github.com/fcsfang/VoiceOS/pull/271)。617 项 Swift、20 项 Python 测试、架构及签名校验通过。日常版安装并启动，44 条旧笔记内容及 335 份材料和原件均保留。重复占位退出队列，原节目音轨任务只执行一次后因空转写停止。

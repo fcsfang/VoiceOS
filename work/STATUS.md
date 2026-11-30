@@ -1,12 +1,6 @@
 # 项目状态
 
-- 2026-11-30 录音逐组保存笔记已通过隔离真实资料验证，待合并。见[任务卡](tasks/20261130-per-expression-note-pipeline/TASK.md)。
-
-- 2026-11-30 笔记正文滚动修复已在隔离资料库验证，待合并。见[任务卡](tasks/20261130-note-scroll-performance/TASK.md)。
-
-- 2026-11-30 录音分段接续前情已通过实际模型与中断续跑验证，待合并。见[任务卡](tasks/20261130-recording-segment-context/TASK.md)。
-
-- 2026-11-30 转写队列重复领取修复通过回归验证，待合并。见[任务卡](tasks/20261130-transcription-queue-collision/TASK.md)。
+- 2026-11-30 四项录音处理与笔记改动已合并并安装日常版（`a6abc42`）。重复转写占位已退出队列，资料核对通过。
 
 - 2026-11-30 连续表达请求去重修复已发布，日常库副本 13 组通过校验，原收件箱已续跑。见[任务卡](tasks/20261130-recording-grouping-payload/TASK.md)。
 
@@ -32,7 +26,7 @@
 
 - 已集成的产品基线含笔记目录、统一侧栏及全库历史批注。架构治理 A01–A71 已集成到 `main`。合并时的验证见[项目进展](PROGRESS.md)及[治理任务卡](tasks/20261128-architecture-governance/TASK.md)。
 - SQLite schema 83，资料迁移包格式 54。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
-- 本机日常版为代码集成提交 `9283f63` 对应的签名构建。唯一日常入口为主工作区 `dist/VoiceOS.app`，2026-11-30 已重启并核对资料库完整性。
+- 本机日常版为代码集成提交 `a6abc42` 对应的签名构建。唯一日常入口为主工作区 `dist/VoiceOS.app`，2026-11-30 已重启并核对资料库完整性。
 
 ## 最近发布
 
