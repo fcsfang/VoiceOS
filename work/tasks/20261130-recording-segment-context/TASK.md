@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-11-30
 updated: 2026-11-30
 branch: codex/recording-segment-context-20261130
-pr: -
+pr: 270
 owner: main-session
 ---
 
