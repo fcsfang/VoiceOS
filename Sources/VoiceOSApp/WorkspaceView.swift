@@ -844,7 +844,7 @@ struct WorkspaceView: View {
                 openSource: { id in openSourceOriginal(id) }, openTask: { go(.task($0)) },
                 openDiscussion: { conv in Task { await openSavedDiscussion(conv) } },
                 openHistoryNote: { go(.note($0)) }, backToNotes: { back() },
-                hasNote: $notePageHasNote, restoreScroll: sourceScrollBinding("note-reading:" + id),
+                hasNote: $notePageHasNote,
                 sidebar: $noteSidebar, discussionPanel: AnyView(noteDiscussionPanel),
                 discussParagraph: { paragraph in
                     Task { await toggleDiscussion(force: true, prompt: "关于这段内容：\n“" + paragraph + "”\n\n") }
