@@ -2150,36 +2150,21 @@ final class ControlCenter: ObservableObject {
                 setFullRecordingStatus("AI 正在阅读全部分段并独立核对连续性…")
                 try await preparePendingCorrectedRecordingContexts()
                 _ = try await store.connectRecordingExpressions(using:grouping)
-                let failures = try await understandPendingRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script)
+                let intake = Dictionary(grouping: imported, by: \.sourceID).mapValues { $0.map(\.digest) }
+                var savedCount = 0
+                let failures = try await processRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script,intake:intake) { expression, digests in
+                    for digest in digests { outcomes[digest] = .completed }
+                    savedCount += 1
+                    if fullRecordingCompletedSourceID == nil { fullRecordingCompletedSourceID = expression.sourceIDs.first }
+                }
                 for failure in failures {
-                    for entry in imported where failure.expression.sourceIDs.contains(entry.sourceID) {
-                        outcomes[entry.digest] = RecordingInboxOutcome.failure(failure.error, mode: .automatic)
+                    for id in failure.expression.sourceIDs {
+                        for digest in intake[id] ?? [] {
+                            outcomes[digest] = RecordingInboxOutcome.failure(failure.error, mode: .automatic)
+                        }
                     }
                 }
                 requestReminderRefresh();queueRecordingTitles();queueTopicOrganization()
-                await refresh()
-                setFullRecordingStatus("正在将录音整理成笔记…")
-                let expressions = try await store.recordingExpressions().filter { $0.state == "completed" }
-                var savedCount = 0
-                for expression in expressions {
-                    let entries = imported.filter { expression.sourceIDs.contains($0.sourceID) }
-                    guard let first = entries.first else { continue }
-                    do {
-                        try Task.checkCancellation()
-                        await requestMaterialNote(sourceID: first.sourceID)
-                        try Task.checkCancellation()
-                        if case .failed(let reason) = materialNoteStates[first.sourceID] { throw VoiceOSError(reason) }
-                        if case .unavailable(let reason) = materialNoteStates[first.sourceID] { throw VoiceOSError(reason) }
-                        guard try await store.hasCurrentRecordingNote(expression) else {
-                            throw VoiceOSError("录音笔记尚未保存，请重试")
-                        }
-                        for entry in entries { outcomes[entry.digest] = .completed }
-                        savedCount += 1
-                        if fullRecordingCompletedSourceID == nil { fullRecordingCompletedSourceID = first.sourceID }
-                    } catch {
-                        for entry in entries { outcomes[entry.digest] = RecordingInboxOutcome.failure(error, mode: .automatic) }
-                    }
-                }
                 for entry in imported where outcomes[entry.digest] == nil {
                     let reason = "录音尚未完成连续表达整理，请重试"
                     outcomes[entry.digest] = .retryableFailure(reason)
@@ -2209,15 +2194,18 @@ final class ControlCenter: ObservableObject {
               let configuration=textModelOrganizerEnvironment,let script=Bundle.main.url(forResource:"organize_podcast",withExtension:"py"),
               !fullRecordingBusy else { return nil }
         resumedSavedRecordingExpressions=true
+        let intake: [String: [String]]
         do {
             try await store.enrollPreviouslyImportedAutomaticRecordings()
             let corrected = try await store.pendingRecordingContextReview().hasPendingGroup
-            // A corrected programme deliberately invalidates the old pair. Repair
-            // its saved versions before asking for fresh semantic grouping.
-            let newInput=corrected ? nil : try await store.prepareRecordingExpressions()
-            let pending=try await store.recordingExpressions().contains { $0.state != "completed" }
-            try await acknowledgeCompletedRecordingExpressions(store:store)
-            guard newInput != nil || pending || corrected else { return nil }
+            // Repair saved pair versions before asking for fresh semantic grouping.
+            let newInput = corrected ? nil : try await store.prepareRecordingExpressions()
+            let expressions = try await store.recordingExpressions()
+            intake = try await savedRecordingIntake(store: store)
+            let recoverable = expressions.contains { expression in
+                expression.state != "completed" || expression.sourceIDs.contains { intake[$0] != nil }
+            }
+            guard newInput != nil || recoverable || corrected else { return nil }
         } catch { setFullRecordingStatus(error.localizedDescription);return nil }
         fullRecordingBusy=true;fullRecordingCount=nil
         let task=Task {
@@ -2227,8 +2215,7 @@ final class ControlCenter: ObservableObject {
                 setFullRecordingStatus("正在为已接收录音补充连续表达判断，复用完整转写…")
                 try await preparePendingCorrectedRecordingContexts()
                 _ = try await store.connectRecordingExpressions(using:grouping)
-                let failures = try await understandPendingRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script)
-                try await acknowledgeCompletedRecordingExpressions(store:store)
+                let failures = try await processRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script,intake:intake)
                 requestReminderRefresh();queueRecordingTitles();queueTopicOrganization()
                 if failures.isEmpty {
                     setFullRecordingStatus("已接收录音的连续表达已整理，原始分段保留")
@@ -2242,20 +2229,18 @@ final class ControlCenter: ObservableObject {
         fullRecordingWorker=task
         return task
     }
-    private func acknowledgeCompletedRecordingExpressions(store:VoiceOSStore) async throws {
-        guard !recordingInbox.pendingItems.isEmpty else { return }
-        let completed = try await store.recordingExpressions().filter { $0.state == "completed" }
-        // Recovery may finish outside the inbox callback, including before a
-        // restart. Clear stale failures only when the current group is complete.
-        for item in recordingInbox.pendingItems where item.state != .processing {
-            for track in [0,1] {
-                if let id=try await store.importedSourceID(commandID:"automatic-recording:"+item.id+":\(track)"),
-                   let expression = completed.first(where: { $0.sourceIDs.contains(id) }),
-                   try await store.hasCurrentRecordingNote(expression) {
-                    recordingInbox.acknowledgeCompleted(item.id);break
+    private func savedRecordingIntake(store: VoiceOSStore) async throws -> [String: [String]] {
+        var intake: [String: [String]] = [:]
+        let enabledFolders = Set(recordingInbox.folders.filter(\.enabled).map(\.id))
+        for item in recordingInbox.pendingItems where item.state != .processing && enabledFolders.contains(item.folderID) {
+            for track in [0, 1] {
+                if let id = try await store.importedSourceID(commandID: "automatic-recording:" + item.id + ":\(track)") {
+                    intake[id, default: []].append(item.id)
+                    break
                 }
             }
         }
+        return intake
     }
     private func preparePendingCorrectedRecordingContexts() async throws {
         guard let store else { return }
@@ -2270,21 +2255,51 @@ final class ControlCenter: ObservableObject {
         }
         try await store.refreshCorrectedRecordingContexts(sourceIDs: pending.sourceIDs)
     }
-    private func understandPendingRecordingExpressions(store:VoiceOSStore,speech:LocalQwenSpeechPort,grouping:ResponsesRecordingExpressionPort,modelEnvironment:[String:String],script:URL) async throws -> [(expression: RecordingExpression, error: Error)] {
-        let root=await store.root
-        let groups=try await store.recordingExpressions().filter { $0.state != "completed" }
+    private func processRecordingExpressions(store: VoiceOSStore, speech: LocalQwenSpeechPort,
+                                             grouping: ResponsesRecordingExpressionPort, modelEnvironment: [String: String],
+                                             script: URL, intake: [String: [String]],
+                                             onNoteSaved: (RecordingExpression, [String]) -> Void = { _, _ in })
+        async throws -> [(expression: RecordingExpression, error: Error)] {
+        let root = await store.root
+        let expressions = try await store.recordingExpressions()
+        let alreadyUnderstood = expressions.filter { expression in
+            expression.state == "completed" && expression.sourceIDs.contains { intake[$0] != nil }
+        }
+        let pendingUnderstanding = expressions.filter { $0.state != "completed" }
         var failures: [(expression: RecordingExpression, error: Error)] = []
-        for expression in groups {
+        for expression in alreadyUnderstood + pendingUnderstanding {
             do {
-                try await understandRecordingExpression(expression, root: root, store: store, speech: speech, grouping: grouping, modelEnvironment: modelEnvironment, script: script)
+                try Task.checkCancellation()
+                if expression.state != "completed" {
+                    try await understandRecordingExpression(expression, root: root, store: store, speech: speech,
+                                                             grouping: grouping, modelEnvironment: modelEnvironment, script: script)
+                    await refresh()
+                }
+                let pendingDigests = Set(recordingInbox.pendingItems.map(\.id))
+                let digests = expression.sourceIDs.flatMap { intake[$0] ?? [] }.filter { pendingDigests.contains($0) }
+                guard !digests.isEmpty, let sourceID = expression.sourceIDs.first else { continue }
+                try await saveRecordingExpressionNote(expression, sourceID: sourceID, store: store)
+                for digest in digests { recordingInbox.acknowledgeCompleted(digest) }
+                onNoteSaved(expression, digests)
             } catch is CancellationError { throw CancellationError() }
             catch {
-                let reason = error.localizedDescription
-                NSLog("VoiceOS recording recovery %@: %@", expression.id, reason)
+                NSLog("VoiceOS recording recovery %@: %@", expression.id, error.localizedDescription)
                 failures.append((expression, error))
             }
         }
         return failures
+    }
+
+    private func saveRecordingExpressionNote(_ expression: RecordingExpression, sourceID: String, store: VoiceOSStore) async throws {
+        if try await store.hasCurrentRecordingNote(expression) { return }
+        fullRecordingLog = nil
+        fullRecordingSourceID = sourceID
+        setFullRecordingStatus("正在将录音整理成笔记…")
+        await requestMaterialNote(sourceID: sourceID)
+        try Task.checkCancellation()
+        if case .failed(let reason) = materialNoteStates[sourceID] { throw VoiceOSError(reason) }
+        if case .unavailable(let reason) = materialNoteStates[sourceID] { throw VoiceOSError(reason) }
+        guard try await store.hasCurrentRecordingNote(expression) else { throw VoiceOSError("录音笔记尚未保存，请重试") }
     }
 
     private func understandRecordingExpression(_ expression: RecordingExpression, root: URL, store: VoiceOSStore, speech: LocalQwenSpeechPort, grouping: ResponsesRecordingExpressionPort, modelEnvironment: [String:String], script: URL) async throws {
@@ -2311,7 +2326,6 @@ final class ControlCenter: ObservableObject {
                 _ = try await store.enqueueRecordingFollowup(sourceID:id)
                 if !(try await store.latestCandidateClaims(for:id)).isEmpty { _ = try await store.enqueueKnowledgeReview(sourceID:id) }
             }
-            await refresh()
     }
     /// 完成面板的「打开这篇笔记」：收起面板并打开这次录音的材料页。
     func openCompletedFullRecording(_ sourceID: String) {
