@@ -10,6 +10,7 @@ final class PackageRoundTripChecks: XCTestCase {
     private static let addedIn51Tables = ["panorama_attempts", "panorama_steps", "panorama_theme_replies", "panorama_themes", "panorama_theme_batches", "panorama_theme_appearances"]
     private static let addedIn52Tables = ["material_notes"]
     private static let addedIn53Tables = ["goal_periods", "key_results", "key_result_progress"]
+    private static let addedIn54Tables = ["finance_transactions", "finance_month_settings"]
     private var base: URL!
     private var root: URL!
     private var input: URL!
@@ -150,8 +151,8 @@ final class PackageRoundTripChecks: XCTestCase {
         let package = base.appendingPathComponent("package51")
         try await store.exportPackage(to: package, includeMedia: true)
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: package.appendingPathComponent("manifest.json"))) as? [String: Any]
-        XCTAssertEqual(manifest?["version"] as? Int, 53)
-        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 53)
+        XCTAssertEqual(manifest?["version"] as? Int, 54)
+        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 54)
         let counts = try XCTUnwrap(manifest?["counts"] as? [String: Any])
         XCTAssertEqual(counts["task_initiations"] as? Int, 1)
 
@@ -242,15 +243,15 @@ final class PackageRoundTripChecks: XCTestCase {
     }
 
     private func rewriteAsVersion48(_ package: URL, attachment: SourceAttachment) throws {
-        try rewriteManifest(package, version: 48, dropping: Self.newTables + Self.optionalTables + Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables, removing: [attachment.relativePath])
+        try rewriteManifest(package, version: 48, dropping: Self.newTables + Self.optionalTables + Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables + Self.addedIn54Tables, removing: [attachment.relativePath])
     }
 
     private func rewriteAsVersion49(_ package: URL) throws {
-        try rewriteManifest(package, version: 49, dropping: Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables, removing: [])
+        try rewriteManifest(package, version: 49, dropping: Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables + Self.addedIn54Tables, removing: [])
     }
 
     private func rewriteAsVersion50(_ package: URL) throws {
-        try rewriteManifest(package, version: 50, dropping: Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables, removing: [])
+        try rewriteManifest(package, version: 50, dropping: Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables + Self.addedIn54Tables, removing: [])
     }
 
     private func rewriteManifest(_ package: URL, version: Int, dropping tables: [String], removing paths: [String]) throws {
@@ -299,8 +300,8 @@ final class PackageRoundTripChecks: XCTestCase {
         _ = try await makeFixture(store)
         let package = base.appendingPathComponent("package-newer")
         try await store.exportPackage(to: package, includeMedia: true)
-        try rewriteManifest(package, version: 54, dropping: [], removing: [])
-        let message = "此迁移包由更新版本的 VoiceOS 创建（包版本 54），请升级后再恢复"
+        try rewriteManifest(package, version: 55, dropping: [], removing: [])
+        let message = "此迁移包由更新版本的 VoiceOS 创建（包版本 55），请升级后再恢复"
 
         do {
             _ = try VoiceOSStore.packageSummary(at: package)
@@ -339,7 +340,7 @@ final class PackageRoundTripChecks: XCTestCase {
         return goal
     }
 
-    func testPackageVersion53RoundTripPreservesGoalRecords() async throws {
+    func testPackageVersion54RoundTripPreservesGoalRecords() async throws {
         let store = try await openStore()
         let goal = try await addGoal(store, title: "季度储蓄计划")
         try await store.setGoalPeriod(goalID: goal.id, startDay: "2026-01-01", endDay: "2026-12-31")
@@ -348,22 +349,22 @@ final class PackageRoundTripChecks: XCTestCase {
         let first = try await store.recordProgress(keyResultID: keyResult.id, observedDay: "2026-01-10",
                                                    numericValue: "3.50", evidenceKey: " package-evidence-1 ")
         let corrected = try await store.correctProgress(progressID: first.id, newNumericValue: "4")
-        let package = base.appendingPathComponent("package53")
+        let package = base.appendingPathComponent("package54")
         try await store.exportPackage(to: package, includeMedia: true)
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: package.appendingPathComponent("manifest.json"))) as? [String: Any]
-        XCTAssertEqual(manifest?["version"] as? Int, 53)
-        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 53)
+        XCTAssertEqual(manifest?["version"] as? Int, 54)
+        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 54)
         let counts = try XCTUnwrap(manifest?["counts"] as? [String: Any])
         XCTAssertEqual(counts["goal_periods"] as? Int, 1)
         XCTAssertEqual(counts["key_results"] as? Int, 1)
         XCTAssertEqual(counts["key_result_progress"] as? Int, 2)
 
-        let restoredRoot = base.appendingPathComponent("restored53")
+        let restoredRoot = base.appendingPathComponent("restored54")
         try await VoiceOSStore.restorePackage(from: package, to: restoredRoot, inspector: NativeMediaInspector())
         let restored = try await openStore(restoredRoot)
         try await assertGoalRecords(restored, goal: goal, keyResult: keyResult, first: first, corrected: corrected)
 
-        let againRoot = base.appendingPathComponent("restored53-again")
+        let againRoot = base.appendingPathComponent("restored54-again")
         try await VoiceOSStore.restorePackage(from: package, to: againRoot, inspector: NativeMediaInspector())
         let restoredAgain = try await openStore(againRoot)
         try await assertGoalRecords(restoredAgain, goal: goal, keyResult: keyResult, first: first, corrected: corrected)
@@ -407,5 +408,93 @@ final class PackageRoundTripChecks: XCTestCase {
         XCTAssertEqual(try db.query("SELECT count(*) AS n FROM goal_periods").first?["n"], "1")
         XCTAssertEqual(try db.query("SELECT count(*) AS n FROM key_results").first?["n"], "1")
         XCTAssertEqual(try db.query("SELECT count(*) AS n FROM key_result_progress").first?["n"], "2")
+    }
+
+    private func importFinanceFixture(_ store: VoiceOSStore) async throws {
+        let csv = """
+        transaction_id,date,kind,amount,category
+        t001,2026-11-02,income,8000.00,工资
+        t002,2026-11-03,expense,-1200.00,房租
+        t003,2026-11-05,expense,-300.00,餐饮
+        t004,2026-11-06,transfer,-500.00,账户转账
+        t005,2026-12-01,expense,-200.00,餐饮
+        """
+        let imported = try await store.importFinanceCSV(csv)
+        XCTAssertEqual(imported.insertedCount, 5)
+        try await store.setFinanceMonthSettings(month: "2026-11", budgetCents: 500_000, savingsGoalCents: 1_000_000)
+        try await store.setFinanceMonthSettings(month: "2026-12", budgetCents: 300_000, savingsGoalCents: nil)
+    }
+
+    func testPackageVersion54RoundTripPreservesFinanceAndGoalRecords() async throws {
+        let store = try await openStore()
+        let goal = try await addGoal(store, title: "季度储蓄计划")
+        try await store.setGoalPeriod(goalID: goal.id, startDay: "2026-01-01", endDay: "2026-12-31")
+        let keyResult = try await store.addKeyResult(goalID: goal.id, title: "存下的钱", kind: .numeric, unit: "元",
+                                                     startValue: "0", targetValue: "10000")
+        let first = try await store.recordProgress(keyResultID: keyResult.id, observedDay: "2026-01-10",
+                                                   numericValue: "3.50", evidenceKey: " package-evidence-1 ")
+        let corrected = try await store.correctProgress(progressID: first.id, newNumericValue: "4")
+        try await importFinanceFixture(store)
+        let package = base.appendingPathComponent("package54-finance")
+        try await store.exportPackage(to: package, includeMedia: true)
+        let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: package.appendingPathComponent("manifest.json"))) as? [String: Any]
+        XCTAssertEqual(manifest?["version"] as? Int, 54)
+        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 54)
+        let counts = try XCTUnwrap(manifest?["counts"] as? [String: Any])
+        XCTAssertEqual(counts["finance_transactions"] as? Int, 5)
+        XCTAssertEqual(counts["finance_month_settings"] as? Int, 2)
+
+        let restoredRoot = base.appendingPathComponent("restored54-finance")
+        try await VoiceOSStore.restorePackage(from: package, to: restoredRoot, inspector: NativeMediaInspector())
+        let restored = try await openStore(restoredRoot)
+        try await assertFinanceRecords(restored)
+        try await assertGoalRecords(restored, goal: goal, keyResult: keyResult, first: first, corrected: corrected)
+
+        let againRoot = base.appendingPathComponent("restored54-finance-again")
+        try await VoiceOSStore.restorePackage(from: package, to: againRoot, inspector: NativeMediaInspector())
+        let restoredAgain = try await openStore(againRoot)
+        try await assertFinanceRecords(restoredAgain)
+        try await assertGoalRecords(restoredAgain, goal: goal, keyResult: keyResult, first: first, corrected: corrected)
+    }
+
+    private func assertFinanceRecords(_ restored: VoiceOSStore) async throws {
+        let november = try await restored.financeTransactions(inMonth: "2026-11")
+        XCTAssertEqual(november, [
+            FinanceTransaction(transactionID: "t001", day: "2026-11-02", kind: .income, amountCents: 800_000, category: "工资"),
+            FinanceTransaction(transactionID: "t002", day: "2026-11-03", kind: .expense, amountCents: -120_000, category: "房租"),
+            FinanceTransaction(transactionID: "t003", day: "2026-11-05", kind: .expense, amountCents: -30_000, category: "餐饮"),
+            FinanceTransaction(transactionID: "t004", day: "2026-11-06", kind: .transfer, amountCents: -50_000, category: "账户转账")
+        ])
+        let december = try await restored.financeTransactions(inMonth: "2026-12")
+        XCTAssertEqual(december, [
+            FinanceTransaction(transactionID: "t005", day: "2026-12-01", kind: .expense, amountCents: -20_000, category: "餐饮")
+        ])
+        let totals = try await restored.financeMonthlyTotals(inMonth: "2026-11")
+        XCTAssertEqual(totals.incomeCents, 800_000)
+        XCTAssertEqual(totals.expenseCents, -150_000)
+
+        let novemberSettingsRow = try await restored.financeMonthSettings(month: "2026-11")
+        let novemberSettings = try XCTUnwrap(novemberSettingsRow)
+        XCTAssertEqual(novemberSettings.budgetCents, 500_000)
+        XCTAssertEqual(novemberSettings.savingsGoalCents, 1_000_000)
+        let decemberSettingsRow = try await restored.financeMonthSettings(month: "2026-12")
+        let decemberSettings = try XCTUnwrap(decemberSettingsRow)
+        XCTAssertEqual(decemberSettings.budgetCents, 300_000)
+        XCTAssertNil(decemberSettings.savingsGoalCents)
+
+        let db = await restored.db
+        XCTAssertEqual(try db.query("SELECT count(*) AS n FROM finance_transactions").first?["n"], "5")
+        XCTAssertEqual(try db.query("SELECT count(*) AS n FROM (SELECT transaction_id FROM finance_transactions GROUP BY transaction_id HAVING count(*)>1)").first?["n"], "0")
+        let rows = try db.query("SELECT transaction_id,amount_cents,typeof(id) AS id_type,typeof(amount_cents) AS amount_type FROM finance_transactions ORDER BY transaction_id")
+        XCTAssertEqual(rows.map { $0["transaction_id"] }, ["t001", "t002", "t003", "t004", "t005"])
+        XCTAssertEqual(rows.map { $0["amount_cents"] }, ["800000", "-120000", "-30000", "-50000", "-20000"])
+        XCTAssertEqual(Set(rows.compactMap { $0["id_type"] }), ["integer"])
+        XCTAssertEqual(Set(rows.compactMap { $0["amount_type"] }), ["integer"])
+        let settings = try db.query("SELECT month,budget_cents,savings_goal_cents,typeof(savings_goal_cents) AS savings_type FROM finance_month_settings ORDER BY month")
+        XCTAssertEqual(settings.map { $0["month"] }, ["2026-11", "2026-12"])
+        XCTAssertEqual(settings.map { $0["budget_cents"] }, ["500000", "300000"])
+        XCTAssertEqual(settings[0]["savings_goal_cents"], "1000000")
+        XCTAssertNil(settings[1]["savings_goal_cents"])
+        XCTAssertEqual(settings.map { $0["savings_type"] ?? "" }, ["integer", "null"])
     }
 }
