@@ -376,7 +376,7 @@ public actor VoiceOSStore {
 
     private static let queuedTranscriptionJobs = """
         FROM jobs j JOIN sources s ON s.id=j.source_id
-        WHERE j.state='queued' AND s.state='saved' AND j.input_version_id=s.version_id
+        WHERE j.stage='transcription' AND j.state='queued' AND s.state='saved' AND j.input_version_id=s.version_id
         """
 
     public func queuedTranscriptionSourceIDs() throws -> [String] {
@@ -396,10 +396,32 @@ public actor VoiceOSStore {
         processing = true
         defer { processing = false }
         while let row = try db.query("""
-        SELECT j.id,j.source_id,j.input_version_id,s.asset_id \(Self.queuedTranscriptionJobs)\(scope)
+        SELECT j.id,j.source_id,j.input_version_id,j.config,s.asset_id \(Self.queuedTranscriptionJobs)\(scope)
         ORDER BY s.created_at,j.rowid LIMIT 1
         """, bindings).first {
-            let job = row["id"]!; let source = row["source_id"]!; let lease = UUID().uuidString
+            let job = row["id"]!, source = row["source_id"]!, version = row["input_version_id"]!
+            if row["config"] != backend, let existing = try db.query("""
+                SELECT id FROM jobs WHERE source_id=? AND input_version_id=? AND stage='transcription' AND config=?
+                """, [source, version, backend]).first?["id"] {
+                // Re-verifying the original may leave an unclaimed placeholder next
+                // to an existing job for this backend. Preserve its established ID.
+                try db.transaction {
+                    try db.execute("""
+                        DELETE FROM jobs WHERE id=? AND config='pending-local-speech-v1' AND attempts=0
+                        AND NOT EXISTS(SELECT 1 FROM transcripts WHERE job_id=jobs.id)
+                        """, [job])
+                    try db.execute("""
+                        UPDATE jobs SET state='failed',lease_token=NULL,error=?
+                        WHERE id=? AND state='queued'
+                        """, ["这份转写已交给同输入版本的模型任务", job])
+                    try db.execute("""
+                        UPDATE jobs SET state='queued',lease_token=NULL,error=NULL
+                        WHERE id=? AND state IN ('blocked','failed')
+                        """, [existing])
+                }
+                continue
+            }
+            let lease = UUID().uuidString
             try db.execute("UPDATE jobs SET state='running',config=?,lease_token=?,attempts=attempts+1 WHERE id=?", [backend,lease,job])
             do {
                 try checkpoint(.jobClaimed)
