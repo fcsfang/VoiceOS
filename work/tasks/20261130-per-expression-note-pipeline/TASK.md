@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-11-30
 updated: 2026-11-30
 branch: codex/per-expression-note-pipeline-20261130
-pr: -
+pr: 268
 owner: main-session
 ---
 
@@ -20,3 +20,5 @@ owner: main-session
 ## 验证
 
 在日常资料库副本验证一份已整体理解但缺少笔记的真实录音，观察其笔记和回执是否在其他表达尚未整理完时先行保存。
+
+已验证真实音频中的一组先保存一篇笔记和一条回执，当时另有 9 份来源仍待整体整理。构建、架构检查和 617 项 Swift 测试通过。
