@@ -588,6 +588,9 @@ final class ControlCenter: ObservableObject {
     @Published var englishStatus = "选择一份我的英文原话，再明确发送文本反馈。"
     private var knowledgeReviewWorker: Task<Void, Never>?
     private var keyResultSuggestionWorker: Task<Void, Never>?
+    /// 全录流水线尾部保存笔记时唤醒会被 busy 挡下；记住这次唤醒，空闲后重试。
+    private var keyResultSuggestionWakePending = false
+    private var keyResultSuggestionWakeRetry: Task<Void, Never>?
     @Published var knowledgeReviews: [KnowledgeReviewRecord] = []
     @Published var knowledgeReviewBusy = false
     @Published var knowledgeReviewStatus = ""
@@ -5843,8 +5846,14 @@ extension ControlCenter {
     }
 
     private func resumeKeyResultSuggestions() {
-        guard initialized, let store, let port = textModels?.keyResultSuggestion, keyResultSuggestionWorker == nil,
-              !fullRecordingBusy, !dictationActive else { return }
+        guard initialized, let store, let port = textModels?.keyResultSuggestion else { return }
+        guard keyResultSuggestionWorker == nil else { return }
+        guard !fullRecordingBusy, !dictationActive else {
+            keyResultSuggestionWakePending = true
+            scheduleKeyResultSuggestionWakeRetry()
+            return
+        }
+        keyResultSuggestionWakePending = false
         keyResultSuggestionWorker = Task {
             defer { keyResultSuggestionWorker = nil }
             do {
@@ -5862,6 +5871,22 @@ extension ControlCenter {
                     keyResultSuggestionsRevision &+= 1
                 }
             } catch {}
+        }
+    }
+
+    /// 唤醒被 busy 挡下后每秒重试；能启动 worker 即停，无常驻轮询。
+    private func scheduleKeyResultSuggestionWakeRetry() {
+        guard keyResultSuggestionWakeRetry == nil else { return }
+        keyResultSuggestionWakeRetry = Task { [weak self] in
+            defer { self?.keyResultSuggestionWakeRetry = nil }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, self.keyResultSuggestionWakePending else { return }
+                if self.fullRecordingBusy || self.dictationActive { continue }
+                self.keyResultSuggestionWakePending = false
+                self.resumeKeyResultSuggestions()
+                return
+            }
         }
     }
 }
