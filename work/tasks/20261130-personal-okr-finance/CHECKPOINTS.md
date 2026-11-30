@@ -77,3 +77,10 @@
 - 证据：面板 AX 状态（`完整整理我的录音或 OBS 视频`，行 `okr-scenario.wav` 可见）。
 - 下一步：用户空闲后：选中文件 → 选择完整素材 → 走转写与后续流程。
 - 阻塞：用户活跃使用中（礼貌性回避，非权限问题）。
+
+## 2026-11-30T00:48:38Z
+
+- 完成：验收记录核查与两个缺陷定位（证据见下），派发修复单元 U6。（一）空建议根因：应用内两次运行（A25BC257…、9A73ECC5…）completed 0 条建议约 9 秒；编排者用与 ResponsesKeyResultSuggestionPort 完全一致的载荷（同模型 gpt-6.2-sol、同 instructions、同 strict schema、同 input）直连网关复测一次，模型返回合法建议（numeric_value 3，quote「今天我又完成了两组实验」逐字在转写内）。相对增量换算是模型保守边缘，instructions 未明确要求，判定为提示词问题而非管线缺陷。（二）排空挂起：自动流水线保存笔记（00:40:56Z 入队 2 条运行）后，resumeKeyResultSuggestions 被 fullRecordingBusy 守卫挡下且无后续唤醒，运行滞留 queued 约 3 分钟，直至编排者重启应用由启动恢复排空（00:44:02/00:44:08 completed）。重启后两条运行均产出 pending 建议（各 3，分别引两条录音原话），另证明管线通路正常。
+- 证据：隔离库 /tmp/okr-accept.0aEFIG/voiceos.sqlite（只读核对）；直连复测响应 /tmp/okr-probe-resp.json（载荷复刻 /tmp/okr-probe.py、/tmp/okr-probe-req.json，内容为合成场景，未含任何密钥）。
+- 下一步：U6 交付后独立验证并入，重建候选，换全新隔离库重跑任务书验收场景；
+- 阻塞：无。
