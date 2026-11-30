@@ -25,6 +25,42 @@ private struct MaterialNoteRequestKey: Hashable {
 private struct MaterialNoteDisplay: Equatable {
     let note: StoredMaterialNote
     let isCurrent: Bool
+    let blocks: [NoteBlock]
+    let readingAnchors: [String]
+
+    init(note: StoredMaterialNote, isCurrent: Bool) {
+        self.note = note
+        self.isCurrent = isCurrent
+        blocks = NoteBoardAdapting.blocks(for: note.note)
+        readingAnchors = ["note.title"] + blocks.flatMap { block in
+            (block.paragraphs ?? []).indices.map { Self.paragraphAnchor(block, $0) }
+        }
+    }
+
+    static func paragraphAnchor(_ block: NoteBlock, _ index: Int) -> String {
+        "note.b.\(block.id).p\(index)"
+    }
+}
+
+private struct NoteReadingPositionProbe: ViewModifier {
+    struct Position: Equatable, Sendable {
+        let noteID: String
+        let hasReachedTop: Bool
+    }
+
+    // Match the restored paragraph's top alignment, with a small layout tolerance.
+    private static let topTolerance: CGFloat = 8
+
+    let noteID: String
+    let update: (Position) -> Void
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: Position.self) { proxy in
+            Position(noteID: noteID, hasReachedTop: proxy.frame(in: .scrollView(axis: .vertical)).minY <= Self.topTolerance)
+        } action: { position in
+            update(position)
+        }
+    }
 }
 
 private struct HistoryConnectorAnchors: PreferenceKey {
@@ -60,8 +96,6 @@ struct MaterialNoteReadingView: View {
     var relatedActions: [ActionRecord] = []
     var relatedDiscussions: [ConversationRecord] = []
     @Binding var hasNote: Bool
-    /// 材料页的滚动位置；重开页面时据此回到上次读到的段落。
-    var restoreScroll: Binding<ScrollPosition>? = nil
     var sidebar: Binding<NoteSidebarTab?>? = nil
     var discussionPanel: AnyView? = nil
     var discussParagraph: ((String) -> Void)? = nil
@@ -116,6 +150,7 @@ struct MaterialNoteReadingView: View {
     }
 
     var body: some View {
+        let history = historyPresented ? orderedHistory : []
         Group {
             if let backToNotes {
                 HStack(spacing: 0) {
@@ -128,16 +163,16 @@ struct MaterialNoteReadingView: View {
                                 Button("查看材料与原文", systemImage: "books.vertical") { openSource(source.id) }
                                     .buttonStyle(.workspaceQuietCompact)
                             }
-                            readingContent
+                            readingContent(history: history)
                         }
                         .scrollTargetLayout()
                         .frame(maxWidth: WorkspaceMetrics.pageWidth, alignment: .leading)
                         .padding(WorkspaceMetrics.pagePadding)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .scrollPosition(restoreScroll ?? $articlePosition)
+                    .scrollPosition($articlePosition)
                     .transformAnchorPreference(key: HistoryConnectorAnchors.self, value: .bounds) { value, anchor in
-                        value[.articleViewport] = anchor
+                        if !history.isEmpty { value[.articleViewport] = anchor }
                     }
                     if let sidebar, sidebar.wrappedValue != nil {
                         Divider()
@@ -154,7 +189,7 @@ struct MaterialNoteReadingView: View {
                             .padding(WorkspaceMetrics.containerPadding)
                             Divider()
                             if historyPresented {
-                                historyInspector
+                                historyInspector(history)
                             } else {
                                 discussionPanel
                             }
@@ -164,10 +199,10 @@ struct MaterialNoteReadingView: View {
                     }
                 }
                 .overlayPreferenceValue(HistoryConnectorAnchors.self) { endpoints in
-                    if historyPresented { historyConnectors(endpoints) }
+                    if !history.isEmpty { historyConnectors(endpoints, history: history) }
                 }
             } else {
-                readingContent
+                readingContent(history: [])
             }
         }
         .onChange(of: historyPresented) { _, presented in
@@ -175,7 +210,7 @@ struct MaterialNoteReadingView: View {
         }
     }
 
-    private var readingContent: some View {
+    private func readingContent(history: [NoteHistoryAnnotation]) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             if let boardNotice {
                 Text(boardNotice)
@@ -193,7 +228,7 @@ struct MaterialNoteReadingView: View {
                 }
             }
             if let display {
-                article(display)
+                article(display, history: history)
             }
         }
         .task(id: readKey) { await load() }
@@ -215,14 +250,14 @@ struct MaterialNoteReadingView: View {
             }
         } message: { _ in Text("生成成功后，新笔记将成为阅读页显示的版本。") }
         .task(id: positionRestoreKey) { await restoreReadingPositionIfNeeded() }
+        .onDisappear {
+            probeBox.pendingSave?.cancel()
+            probeBox.pendingSave = nil
+            recordReadingPosition()
+        }
     }
 
     // MARK: - 阅读位置
-
-    /// 视口顶部（含少量布局抖动）即当前阅读段。恢复时目标段顶对齐到 0，
-/// 这里必须用同一基准判定，否则恢复完会立刻把下一段记成当前位置、每次
-/// 重开都向下漂一段。
-    private static let readingTopTolerance: CGFloat = 8
 
     private struct PositionRestoreKey: Hashable {
         let expressionKey: String
@@ -235,47 +270,65 @@ struct MaterialNoteReadingView: View {
         PositionRestoreKey(expressionKey: positionKey, ready: display != nil)
     }
 
-    /// 探针值不参与观察，避免滚动时每帧触发整页重算。
+    // Geometry only reports crossings of the reading line. Coalesce crossings
+    // from the same scroll into a single position lookup and persistence write.
     @MainActor
     private final class NoteReadingProbeBox {
-        var tops: [String: CGFloat] = [:]
+        var reached: Set<String> = []
         var lastAnchor: String?
+        var pendingSave: Task<Void, Never>?
     }
 
-    private func probe(_ minY: CGFloat, anchor: String) {
-        probeBox.tops[anchor] = minY
-        guard hasRestored else { return }
-        recordReadingPosition()
+    private func readingPositionProbe(_ anchor: String, noteID: String) -> NoteReadingPositionProbe {
+        NoteReadingPositionProbe(noteID: noteID) { position in
+            guard position.noteID == display?.note.id else { return }
+            if position.hasReachedTop { probeBox.reached.insert(anchor) }
+            else { probeBox.reached.remove(anchor) }
+            scheduleReadingPosition()
+        }
+    }
+
+    private func scheduleReadingPosition() {
+        guard hasRestored, probeBox.pendingSave == nil else { return }
+        probeBox.pendingSave = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(80)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            probeBox.pendingSave = nil
+            recordReadingPosition()
+        }
     }
 
     private func recordReadingPosition() {
-        guard let display else { return }
-        // 视口顶部处开始的块就是当前阅读位置；都比线低说明还在笔记上方。
-        guard let pick = probeBox.tops.filter({ $0.value <= Self.readingTopTolerance })
-            .max(by: { $0.value < $1.value })?.key,
-            pick != probeBox.lastAnchor else { return }
+        guard hasRestored, let display,
+              let pick = display.readingAnchors.last(where: { probeBox.reached.contains($0) }),
+              pick != probeBox.lastAnchor else { return }
         probeBox.lastAnchor = pick
         MaterialNoteReadingPosition.record(pick, for: positionKey, noteID: display.note.id)
     }
 
     private func restoreReadingPositionIfNeeded() async {
         guard !hasRestored, let display else { return }
-        guard let scroll = restoreScroll,
+        guard backToNotes != nil,
               let anchor = MaterialNoteReadingPosition.anchor(for: positionKey, noteID: display.note.id) else {
             hasRestored = true
+            scheduleReadingPosition()
             return
         }
         // 等首次布局完成再跳；恢复完成前探针不记录，避免把页面顶部写回。
         try? await Task.sleep(for: .milliseconds(120))
         guard !Task.isCancelled else { return }
-        scroll.wrappedValue.scrollTo(id: anchor, anchor: .top)
+        articlePosition.scrollTo(id: anchor, anchor: .top)
+        probeBox.lastAnchor = anchor
         hasRestored = true
     }
 
     // MARK: - Article
 
-    private func article(_ display: MaterialNoteDisplay) -> some View {
-        HStack(alignment: .top, spacing: 18) {
+    private func article(_ display: MaterialNoteDisplay, history: [NoteHistoryAnnotation]) -> some View {
+        let markers = Dictionary(history.enumerated().map { ($0.element.paragraphID, $0.offset + 1) },
+                                 uniquingKeysWith: { first, _ in first })
+        return HStack(alignment: .top, spacing: 18) {
             if !materialReader {
                 Rectangle().fill(palette.border)
                     .frame(width: 1)
@@ -297,11 +350,7 @@ struct MaterialNoteReadingView: View {
                             .fill(palette.warning.opacity(0.35))
                             .frame(width: 88, height: 3)
                             .accessibilityHidden(true)
-                            .onGeometryChange(for: CGFloat.self) { proxy in
-                                proxy.frame(in: .scrollView(axis: .vertical)).minY
-                            } action: { minY in
-                                probe(minY, anchor: "note.title")
-                            }
+                            .modifier(readingPositionProbe("note.title", noteID: display.note.id))
                         metaLine
                     }
                 }
@@ -312,8 +361,8 @@ struct MaterialNoteReadingView: View {
                         .lineSpacing(WorkspaceText.body.size * textScale * 0.45)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(NoteBoardAdapting.blocks(for: display.note.note)) { block in
-                    blockView(block)
+                ForEach(display.blocks) { block in
+                    blockView(block, noteID: display.note.id, markers: markers)
                 }
                 KeyResultSuggestionsSection(model: model, sourceID: source.id, openSource: openSource)
                 if !materialReader { relatedSection }
@@ -334,9 +383,8 @@ struct MaterialNoteReadingView: View {
 
     /// 成品视图：段落只有正文与「整理时补充的关联」标记。逐段原话与回听
     /// 属于原材料侧的信息，只在「查看材料与原文」里出现，不挂在成品上。
-    private func paragraphView(_ paragraph: MaterialNote.Paragraph, anchor: String) -> some View {
-        let number = orderedHistory.firstIndex { $0.paragraphID == anchor }.map { $0 + 1 }
-        let selected = historyPresented && historySelection == anchor
+    private func paragraphView(_ paragraph: MaterialNote.Paragraph, anchor: String, markers: [String: Int]) -> some View {
+        let selected = !markers.isEmpty && historySelection == anchor
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Text(attributedParagraph(paragraph))
@@ -359,9 +407,9 @@ struct MaterialNoteReadingView: View {
                                 .padding(-5)
                         }
                     }
-                if historyPresented && !orderedHistory.isEmpty {
+                if !markers.isEmpty {
                     Group {
-                        if let number {
+                        if let number = markers[anchor] {
                             Button {
                                 historySelection = anchor
                             } label: {
@@ -468,7 +516,7 @@ struct MaterialNoteReadingView: View {
     /// 一块板的组件渲染。引用块（todo/claim/quote）解析到实时记录；目标
     /// 不存在的引用降级显示模型写下的文字；未知 kind 以降级卡片呈现。
     @ViewBuilder
-    private func blockView(_ block: NoteBlock) -> some View {
+    private func blockView(_ block: NoteBlock, noteID: String, markers: [String: Int]) -> some View {
         switch block.kind {
         case "todo":
             todoBlockView(block)
@@ -482,7 +530,7 @@ struct MaterialNoteReadingView: View {
             calloutBlockView(block)
         default:
             if let paragraphs = block.paragraphs, !paragraphs.isEmpty || block.heading != nil {
-                textBlockView(block)
+                textBlockView(block, noteID: noteID, markers: markers)
             } else {
                 unknownBlockView(block)
             }
@@ -490,7 +538,7 @@ struct MaterialNoteReadingView: View {
     }
 
     @ViewBuilder
-    private func textBlockView(_ block: NoteBlock) -> some View {
+    private func textBlockView(_ block: NoteBlock, noteID: String, markers: [String: Int]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let heading = normalized(block.heading) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -507,21 +555,13 @@ struct MaterialNoteReadingView: View {
             }
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(Array((block.paragraphs ?? []).enumerated()), id: \.offset) { index, paragraph in
-                    let anchor = blockParagraphAnchor(block, index)
-                    paragraphView(paragraph, anchor: anchor)
+                    let anchor = MaterialNoteDisplay.paragraphAnchor(block, index)
+                    paragraphView(paragraph, anchor: anchor, markers: markers)
                         .id(anchor)
-                        .onGeometryChange(for: CGFloat.self) { proxy in
-                            proxy.frame(in: .scrollView(axis: .vertical)).minY
-                        } action: { minY in
-                            probe(minY, anchor: anchor)
-                        }
+                        .modifier(readingPositionProbe(anchor, noteID: noteID))
                 }
             }
         }
-    }
-
-    private func blockParagraphAnchor(_ block: NoteBlock, _ index: Int) -> String {
-        "note.b.\(block.id).p\(index)"
     }
 
     @ViewBuilder
@@ -936,7 +976,7 @@ struct MaterialNoteReadingView: View {
         return historyResult
     }
 
-    private var historyInspector: some View {
+    private func historyInspector(_ history: [NoteHistoryAnnotation]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 if historyRun { ProgressView().controlSize(.small) }
@@ -955,7 +995,7 @@ struct MaterialNoteReadingView: View {
             if let notice = historyNotice ?? model.noteHistorySyncIssue {
                 noteText(notice).padding(.horizontal, 12)
             }
-            if orderedHistory.isEmpty {
+            if history.isEmpty {
                 if !historyRun && historyNotice == nil {
                     ContentUnavailableView("暂无历史批注", systemImage: "text.bubble")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -965,7 +1005,7 @@ struct MaterialNoteReadingView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
-                            ForEach(Array(orderedHistory.enumerated()), id: \.element.id) { index, annotation in
+                            ForEach(Array(history.enumerated()), id: \.element.id) { index, annotation in
                                 historyCard(annotation, number: index + 1)
                                     .id(annotation.id)
                             }
@@ -989,9 +1029,7 @@ struct MaterialNoteReadingView: View {
     private var orderedHistory: [NoteHistoryAnnotation] {
         guard let annotations = validHistory?.annotations, !annotations.isEmpty, let display else { return [] }
         let byParagraph = Dictionary(annotations.map { ($0.paragraphID, $0) }, uniquingKeysWith: { first, _ in first })
-        return NoteBoardAdapting.blocks(for: display.note.note).flatMap { block in
-            (block.paragraphs ?? []).indices.compactMap { byParagraph[blockParagraphAnchor(block, $0)] }
-        }
+        return display.readingAnchors.compactMap { byParagraph[$0] }
     }
 
     private func historyIndex(_ number: Int, selected: Bool) -> some View {
@@ -1008,8 +1046,7 @@ struct MaterialNoteReadingView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Button {
                 historySelection = annotation.id
-                let position = restoreScroll ?? $articlePosition
-                position.wrappedValue.scrollTo(id: annotation.paragraphID, anchor: .center)
+                articlePosition.scrollTo(id: annotation.paragraphID, anchor: .center)
             } label: {
                 HStack(spacing: 8) {
                     historyIndex(number, selected: selected)
@@ -1066,14 +1103,15 @@ struct MaterialNoteReadingView: View {
         }
     }
 
-    private func historyConnectors(_ endpoints: [HistoryConnectorAnchors.Endpoint: Anchor<CGRect>]) -> some View {
+    private func historyConnectors(_ endpoints: [HistoryConnectorAnchors.Endpoint: Anchor<CGRect>],
+                                   history: [NoteHistoryAnnotation]) -> some View {
         GeometryReader { geometry in
             Canvas { context, size in
                 guard let viewportAnchor = endpoints[.listViewport],
                       let articleAnchor = endpoints[.articleViewport] else { return }
                 let viewport = geometry[viewportAnchor]
                 let article = geometry[articleAnchor]
-                for annotation in orderedHistory {
+                for annotation in history {
                     let id = annotation.id
                     guard let paragraph = endpoints[.paragraph(id)], let card = endpoints[.card(id)] else { continue }
                     let left = geometry[paragraph], right = geometry[card]
@@ -1185,7 +1223,7 @@ struct MaterialNoteReadingView: View {
                 .filter { !["todo", "claim", "quote", "insight", "callout"].contains($0.kind) }
                 .flatMap { block in
                     (block.paragraphs ?? []).enumerated().map { index, paragraph in
-                        NoteHistoryParagraph(id: blockParagraphAnchor(block, index), text: paragraph.text)
+                        NoteHistoryParagraph(id: MaterialNoteDisplay.paragraphAnchor(block, index), text: paragraph.text)
                     }
                 }
             let annotations = try await port.historyAnnotations(paragraphs: paragraphs, evidence: evidence)
@@ -1238,7 +1276,9 @@ struct MaterialNoteReadingView: View {
 
     /// 重生成后段落集合可能变化，旧探针残值不能再参与位置挑选。
     private func resetReadingProbes() {
-        probeBox.tops.removeAll()
+        probeBox.pendingSave?.cancel()
+        probeBox.pendingSave = nil
+        probeBox.reached.removeAll()
         probeBox.lastAnchor = nil
     }
 

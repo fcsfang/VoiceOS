@@ -1,5 +1,13 @@
 # 项目状态
 
+- 2026-11-30 录音逐组保存笔记已通过隔离真实资料验证，待合并。见[任务卡](tasks/20261130-per-expression-note-pipeline/TASK.md)。
+
+- 2026-11-30 笔记正文滚动修复已在隔离资料库验证，待合并。见[任务卡](tasks/20261130-note-scroll-performance/TASK.md)。
+
+- 2026-11-30 录音分段接续前情已通过实际模型与中断续跑验证，待合并。见[任务卡](tasks/20261130-recording-segment-context/TASK.md)。
+
+- 2026-11-30 转写队列重复领取修复通过回归验证，待合并。见[任务卡](tasks/20261130-transcription-queue-collision/TASK.md)。
+
 - 2026-11-30 连续表达请求去重修复已发布，日常库副本 13 组通过校验，原收件箱已续跑。见[任务卡](tasks/20261130-recording-grouping-payload/TASK.md)。
 
 - 2026-11-30 录音收件箱笔记阻塞修复已发布，原收件箱未完成条目已恢复排队，见[任务卡](tasks/20261130-recording-note-unblock/TASK.md)。
