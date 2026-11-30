@@ -130,4 +130,4 @@ OKR 项验收完成。修复链：独立验收三项阻塞（U7：成员授权�
 ## 链接
 
 - 分支：`codex/personal-okr-20261130`（个人 OKR）；`codex/monthly-finance-20261130`（月度财务，父分支为 OKR 分支）。
-- PR：待候选构建就绪后创建。
+- PR：OKR 项 https://github.com/fcsfang/VoiceOS/pull/259 （独立评审入口，合并待用户验收决定）。
