@@ -84,3 +84,10 @@
 - 证据：隔离库 /tmp/okr-accept.0aEFIG/voiceos.sqlite（只读核对）；直连复测响应 /tmp/okr-probe-resp.json（载荷复刻 /tmp/okr-probe.py、/tmp/okr-probe-req.json，内容为合成场景，未含任何密钥）。
 - 下一步：U6 交付后独立验证并入，重建候选，换全新隔离库重跑任务书验收场景；
 - 阻塞：无。
+
+## 2026-11-30T01:02:00Z
+
+- 完成：核对用户侧独立验收报告（runtime/personal-okr-finance/acceptance/ACCEPTANCE.md，验收对象 9b8948f，结论退回修复）的三条阻塞项，逐一在代码中确认：成员许可/版本校验缺位（KeyResultSuggestion.swift:103 仅查运行来源，笔记全文跨成员发送）、采纳不核对建议基线（adoptSuggestion 同事务无 recorded_at 比较，可回退新确认值）、观测日按导入日（keyResultSuggestionObservedDay 仅用 createdAt，忽略 expressedDate/automaticInput.recordedAt）。派发修复单元 U7（分支 codex/okr-review-fixes-20261130，三项各配最小行为测试）。U6（提示词 v2 + 排空唤醒）仍在后台实施。两份验收记录并存：编排会话核查的 U6 两项缺陷 + 独立验收的三项阻塞，全部纳入修复范围。
+- 证据：本检查点前文与 ACCEPTANCE.md；代码位置见行号。
+- 下一步：U6、U7 交付后分别独立验证并入，复跑门禁，重建候选，全新隔离库按修正后的 RUNBOOK 重跑场景。
+- 阻塞：无。
