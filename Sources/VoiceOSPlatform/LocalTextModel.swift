@@ -14,6 +14,7 @@ public enum LocalTextModel {
         public let assistant:ResponsesAssistantPort
         public let initiation:ResponsesTaskInitiationPort
         public let knowledgeReview:ResponsesKnowledgeReviewPort
+        public let keyResultSuggestion:ResponsesKeyResultSuggestionPort
         public let cognition:ResponsesModelPort
         public let relevance:ResponsesRelevancePort
         public let discussion:ResponsesDiscussionPort
@@ -68,6 +69,7 @@ public enum LocalTextModel {
                 assistant: try ResponsesAssistantPort(baseURL: address, apiKey: key, model: model),
                 initiation: try ResponsesTaskInitiationPort(baseURL: address, apiKey: key, model: model),
                 knowledgeReview: try ResponsesKnowledgeReviewPort(baseURL: address, apiKey: key, model: model),
+                keyResultSuggestion: try ResponsesKeyResultSuggestionPort(baseURL: address, apiKey: key, model: model),
                 cognition: try ResponsesModelPort(baseURL: address, apiKey: key, model: model),
                 relevance: try ResponsesRelevancePort(baseURL: address, apiKey: key, model: model),
                 discussion: try ResponsesDiscussionPort(baseURL: address, apiKey: key, model: model),

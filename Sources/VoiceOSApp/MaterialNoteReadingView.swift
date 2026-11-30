@@ -315,6 +315,7 @@ struct MaterialNoteReadingView: View {
                 ForEach(NoteBoardAdapting.blocks(for: display.note.note)) { block in
                     blockView(block)
                 }
+                KeyResultSuggestionsSection(model: model, sourceID: source.id, openSource: openSource)
                 if !materialReader { relatedSection }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

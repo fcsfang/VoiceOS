@@ -164,9 +164,15 @@ final class ControlCenter: ObservableObject {
     /// Advances when a note revision is saved, so the home timeline picks up a
     /// title or preview that changed while it stayed open.
     @Published private(set) var materialNotesRevision = 0
+    /// Advances as suggestion runs start and finish, so an open note picks up
+    /// suggestions produced after the note was saved.
+    @Published private(set) var keyResultSuggestionsRevision = 0
+    /// In-session analysis failure per source; the note shows it and offers a retry.
+    @Published private(set) var keyResultSuggestionFailures: [String: String] = [:]
     func materialNoteDidSave() {
         materialNotesRevision &+= 1
         scheduleNoteHistorySync()
+        queueKeyResultSuggestions()
     }
     @Published var noteHistorySyncIssue: String?
     @Published var noteHistorySyncing = false
@@ -581,6 +587,10 @@ final class ControlCenter: ObservableObject {
     @Published var englishBusy = false
     @Published var englishStatus = "选择一份我的英文原话，再明确发送文本反馈。"
     private var knowledgeReviewWorker: Task<Void, Never>?
+    private var keyResultSuggestionWorker: Task<Void, Never>?
+    /// 全录流水线尾部保存笔记时唤醒会被 busy 挡下；记住这次唤醒，空闲后重试。
+    private var keyResultSuggestionWakePending = false
+    private var keyResultSuggestionWakeRetry: Task<Void, Never>?
     @Published var knowledgeReviews: [KnowledgeReviewRecord] = []
     @Published var knowledgeReviewBusy = false
     @Published var knowledgeReviewStatus = ""
@@ -1357,7 +1367,7 @@ final class ControlCenter: ObservableObject {
             resumeRecordingFollowups()
             resumeFolderWatch()
             queueRecordingTitles()
-            if modelConfigured { resumeKnowledgeReviews() }
+            if modelConfigured { resumeKnowledgeReviews(); resumeKeyResultSuggestions() }
             StartupTrace.mark("start.end")
                 recordingInbox.start(canProcess: { [weak self] in
                     guard let self else { return false }
@@ -5806,6 +5816,77 @@ extension ControlCenter {
                     await refresh(.knowledge)
                 }
             } catch { knowledgeReviewStatus = error.localizedDescription; await refresh(.knowledge) }
+        }
+    }
+
+    /// Rebuilds suggestions for a note's member sources and drains the queue.
+    /// Re-throws the first store error so the note can show it verbatim.
+    func retryKeyResultSuggestions(sourceIDs: [String]) async throws {
+        guard let store else { throw VoiceOSError("资料库尚未打开") }
+        var firstError: Error?
+        for sourceID in sourceIDs {
+            do {
+                _ = try await store.retrySuggestionAnalysis(sourceID: sourceID)
+                keyResultSuggestionFailures[sourceID] = nil
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+        resumeKeyResultSuggestions()
+        if let firstError { throw firstError }
+    }
+
+    /// 笔记保存后的异步入口：入队该材料的建议分析并排空队列；保存路径不等待模型。
+    private func queueKeyResultSuggestions() {
+        guard initialized, let store, textModels?.keyResultSuggestion != nil else { return }
+        Task {
+            try? await store.enqueueKeyResultSuggestionRunsForLatestSavedNote()
+            resumeKeyResultSuggestions()
+        }
+    }
+
+    private func resumeKeyResultSuggestions() {
+        guard initialized, let store, let port = textModels?.keyResultSuggestion else { return }
+        guard keyResultSuggestionWorker == nil else { return }
+        guard !fullRecordingBusy, !dictationActive else {
+            keyResultSuggestionWakePending = true
+            scheduleKeyResultSuggestionWakeRetry()
+            return
+        }
+        keyResultSuggestionWakePending = false
+        keyResultSuggestionWorker = Task {
+            defer { keyResultSuggestionWorker = nil }
+            do {
+                try await store.recoverKeyResultSuggestionRuns()
+                var attempted = Set<String>()
+                while let next = try await store.pendingKeyResultSuggestionRuns().first(where: { !attempted.contains($0.id) }) {
+                    try Task.checkCancellation(); attempted.insert(next.id)
+                    // 开跑即清掉旧失败；每次状态变化都推进代际，打开中的笔记据此刷新。
+                    keyResultSuggestionFailures[next.sourceID] = nil
+                    keyResultSuggestionsRevision &+= 1
+                    if let done = try await store.processQueuedKeyResultSuggestionRun(id: next.id, using: port) {
+                        keyResultSuggestionFailures[done.sourceID] = done.state == "failed"
+                            ? (done.error ?? "建议分析未完成") : nil
+                    }
+                    keyResultSuggestionsRevision &+= 1
+                }
+            } catch {}
+        }
+    }
+
+    /// 唤醒被 busy 挡下后每秒重试；能启动 worker 即停，无常驻轮询。
+    private func scheduleKeyResultSuggestionWakeRetry() {
+        guard keyResultSuggestionWakeRetry == nil else { return }
+        keyResultSuggestionWakeRetry = Task { [weak self] in
+            defer { self?.keyResultSuggestionWakeRetry = nil }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, self.keyResultSuggestionWakePending else { return }
+                if self.fullRecordingBusy || self.dictationActive { continue }
+                self.keyResultSuggestionWakePending = false
+                self.resumeKeyResultSuggestions()
+                return
+            }
         }
     }
 }
