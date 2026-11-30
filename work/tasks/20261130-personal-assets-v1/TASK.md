@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-11-30
 updated: 2026-11-30
 branch: codex/personal-assets-v1-20261130
-pr: -
+pr: 272
 owner: main-session
 ---
 
@@ -41,3 +41,7 @@ owner: main-session
 隔离库真实运行 schema 83 → 84，并保留旧交易。通过应用实际选择模拟支付宝 GB18030、微信 UTF-8 BOM 账单，核对净支出 140 元。微信重导识别 2 条重复，6 条交易总数保持。用预置的现金 5000 元、其他资产 3000 元和负债 2000 元核对资产页面显示净资产 6000 元。现金推演、账户保存和资产迁移包回读由真实 Store 测试验证；锁屏期间未完成通过键盘录入并保存资产的原生界面验收。
 
 本机脱敏证据：`runtime/personal-assets-v1/acceptance/proof.txt`。
+
+## 链接
+
+- [候选 PR #272](https://github.com/fcsfang/VoiceOS/pull/272)。
