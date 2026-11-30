@@ -6,7 +6,11 @@ private struct FakeKeyResultSuggestionPort: KeyResultSuggestionPort {
     let configuration = ModelConfiguration(provider: "fixture", model: "key-result-suggestion",
                                            promptVersion: "v1", schemaVersion: "v1", destination: .local)
     let proposals: [KeyResultSuggestionProposal]
-    func suggest(_ input: KeyResultSuggestionInput) async throws -> [KeyResultSuggestionProposal] { proposals }
+    var onRequest: (@Sendable () async throws -> Void)? = nil
+    func suggest(_ input: KeyResultSuggestionInput) async throws -> [KeyResultSuggestionProposal] {
+        try await onRequest?()
+        return proposals
+    }
 }
 
 private final class CountingKeyResultSuggestionPort: KeyResultSuggestionPort, @unchecked Sendable {
@@ -188,9 +192,6 @@ final class KeyResultSuggestionChecks: XCTestCase {
         _ = try await store.processQueuedKeyResultSuggestionRun(id: run.id, using: port)
         let pending = try await store.pendingSuggestions(sourceID: fixture.sourceID)
         let suggestion = try XCTUnwrap(pending.first)
-        let db = await store.db
-        try db.execute("UPDATE key_result_suggestions SET created_at=? WHERE id=?",
-                       ["2026-01-01T00:00:00Z", suggestion.id])
         _ = try await store.recordProgress(keyResultID: fixture.keyResult.id, observedDay: suggestion.observedDay,
                                            numericValue: "4")
         do {
@@ -207,6 +208,38 @@ final class KeyResultSuggestionChecks: XCTestCase {
         XCTAssertEqual(history.count, 1, "采纳失败不得写入进展")
         let stillPending = try await store.pendingSuggestions(sourceID: fixture.sourceID)
         XCTAssertEqual(stillPending.map(\.id), [suggestion.id], "建议保持 pending，可编辑后重新采纳")
+
+        let retried = try await store.retrySuggestionAnalysis(sourceID: fixture.sourceID)
+        XCTAssertEqual(retried.state, "queued")
+        _ = try await store.processQueuedKeyResultSuggestionRun(id: retried.id, using: port)
+        let confirmed = try await store.currentValue(keyResultID: fixture.keyResult.id)
+        let edited = try await store.adoptSuggestion(id: suggestion.id, editedNumericValue: "4", expectedCurrent: confirmed)
+        XCTAssertEqual(edited.numericValue, "4")
+    }
+
+    func test模型运行中的手动进展优先且可用当前值明确编辑采纳() async throws {
+        let store = try await openStore()
+        let fixture = try await prepare(store, text: "这个月我存了三百元。")
+        let queued = try await store.enqueueKeyResultSuggestionAnalysis(sourceID: fixture.sourceID)
+        let run = try XCTUnwrap(queued)
+        let port = FakeKeyResultSuggestionPort(proposals: [
+            .init(keyResultID: fixture.keyResult.id, numericValue: "300", statusValue: nil,
+                  reason: "记录三百", quote: "我存了三百元")
+        ]) {
+            _ = try await store.recordProgress(keyResultID: fixture.keyResult.id,
+                                               observedDay: run.observedDay, numericValue: "400")
+        }
+        _ = try await store.processQueuedKeyResultSuggestionRun(id: run.id, using: port)
+        let pending = try await store.pendingSuggestions(sourceID: fixture.sourceID)
+        let suggestion = try XCTUnwrap(pending.first)
+        do {
+            _ = try await store.adoptSuggestion(id: suggestion.id)
+            XCTFail("AI 请求期间已有进展，旧建议不得覆盖")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("已有新进展")) }
+        let current = try await store.currentValue(keyResultID: fixture.keyResult.id)
+        XCTAssertEqual(current.numericValue, "400")
+        let edited = try await store.adoptSuggestion(id: suggestion.id, editedNumericValue: "450", expectedCurrent: current)
+        XCTAssertEqual(edited.numericValue, "450")
     }
 
     func test补录按录制日归期而非导入日() async throws {
@@ -214,10 +247,11 @@ final class KeyResultSuggestionChecks: XCTestCase {
         let fixture = try await prepare(store, text: "十月十三日我存了三百元。")
         let db = await store.db
         try db.execute("UPDATE sources SET name=?,created_at=? WHERE id=?",
-                       ["20261013 120000.m4a", "2026-11-30T10:00:00Z", fixture.sourceID])
+                       ["20261130 120000.m4a", "2026-11-30T10:00:00Z", fixture.sourceID])
+        try await store.registerAutomaticRecording(sourceID: fixture.sourceID, inbox: "fixture", recordedAt: "2026-10-13T04:00:00Z")
         let queued = try await store.enqueueKeyResultSuggestionAnalysis(sourceID: fixture.sourceID)
         let run = try XCTUnwrap(queued)
-        XCTAssertEqual(run.observedDay, "2026-10-13", "观测日应取文件名里的录制日期，而不是导入日")
+        XCTAssertEqual(run.observedDay, "2026-10-13", "观测日应优先取收件箱记录的实际录制日期")
         let port = FakeKeyResultSuggestionPort(proposals: [
             .init(keyResultID: fixture.keyResult.id, numericValue: "300", statusValue: nil,
                   reason: "记录三百元", quote: "十月十三日我存了三百元")

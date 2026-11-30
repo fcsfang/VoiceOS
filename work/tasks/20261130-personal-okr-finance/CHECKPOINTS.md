@@ -126,3 +126,8 @@
 - 证据：runtime/personal-okr-finance/acceptance/ACCEPTANCE-RUN.md、shot1/shot2/shot2b/shot3、okr-weekly-ax-evidence.txt；隔离库 /tmp/okr-final.CBa8xxI3（主）、/tmp/okr-side.sGVoMtpe（侧）、/tmp/okr-accept.0aEFIG（调试库，权限与回滚复验）。
 - 下一步：推送分支开 PR（独立评审入口）；等待用户验收决定合并；随后串行开始月度财务。
 - 阻塞：等待用户验收（按交付边界不自行合并）。
+
+## 2026-11-30T06:11:36Z
+
+- 修复独立复验中发现的 OKR 采纳基线、重试和日期优先级。模型请求前保存当时的确认状态，录音优先采用可用的采集元数据。
+- 独立分支基于纯 OKR 提交 9803530。财务在修复分支之后交付。

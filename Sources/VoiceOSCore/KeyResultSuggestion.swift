@@ -103,10 +103,16 @@ extension VoiceOSStore {
             guard let source = try sourceRecord(id: run.sourceID),
                   ["saved", "reference_only"].contains(source.state), !source.localOnly, !source.needsTranscriptionReview,
                   source.transcriptVersionID == run.transcriptVersionID,
-                  let transcript = source.transcript, !transcript.isEmpty else {
+                  let transcript = source.transcript, !transcript.isEmpty,
+                  let observedDay = Self.keyResultSuggestionObservedDay(source) else {
                 throw VoiceOSError("材料校正稿或授权已变化，建议分析未执行")
             }
-            let candidates = try keyResultSuggestionCandidates(observedDay: run.observedDay)
+            if observedDay != run.observedDay {
+                try db.execute("UPDATE key_result_suggestion_runs SET observed_day=? WHERE id=?", [observedDay, id])
+            }
+            let targets = try keyResultSuggestionCandidates(observedDay: observedDay)
+            let candidates = targets.map(\.candidate)
+            let baselines = Dictionary(uniqueKeysWithValues: targets.map { ($0.candidate.id, $0.baseline) })
             guard !candidates.isEmpty else {
                 try completeKeyResultSuggestionRun(id: id, sourceID: run.sourceID, transcriptVersionID: run.transcriptVersionID)
                 return try keyResultSuggestionRun(id: id)
@@ -116,13 +122,15 @@ extension VoiceOSStore {
             }
             try validateKeyResultSuggestionNoteMembers(noteID: run.noteID, runSourceID: run.sourceID)
             let input = KeyResultSuggestionInput(transcript: transcript, note: noteText,
-                                                observedDay: run.observedDay, keyResults: candidates)
+                                                observedDay: observedDay, keyResults: candidates)
             let proposals = try await port.suggest(input)
             guard let current = try sourceRecord(id: run.sourceID), current.transcriptVersionID == run.transcriptVersionID,
                   !current.localOnly, !current.needsTranscriptionReview,
+                  Self.keyResultSuggestionObservedDay(current) == observedDay,
                   let currentText = current.transcript, currentText == transcript else {
                 throw VoiceOSError("材料校正稿在分析期间有变化，结果未保存")
             }
+            try validateKeyResultSuggestionNoteMembers(noteID: run.noteID, runSourceID: run.sourceID)
             let validated = Self.validateKeyResultSuggestionProposals(proposals, candidates: candidates, transcript: currentText)
             try db.transaction {
                 guard try db.query("SELECT state FROM key_result_suggestion_runs WHERE id=?", [id]).first?["state"] == "running",
@@ -130,8 +138,8 @@ extension VoiceOSStore {
                     throw VoiceOSError("建议分析已暂停，不接纳后续结果")
                 }
                 try saveKeyResultSuggestions(validated, sourceID: run.sourceID,
-                                             transcriptVersionID: run.transcriptVersionID, observedDay: run.observedDay,
-                                             transcript: currentText, spans: current.spans)
+                                             transcriptVersionID: run.transcriptVersionID, observedDay: observedDay,
+                                             transcript: currentText, spans: current.spans, baselines: baselines)
                 try db.execute("UPDATE key_result_suggestion_runs SET state='completed',updated_at=? WHERE id=? AND state='running'",
                                [Self.now(), id])
             }
@@ -162,7 +170,8 @@ extension VoiceOSStore {
 
     /// 采纳后进入进展历史；重复采纳由 evidence_key 收敛为同一条进展。
     @discardableResult
-    public func adoptSuggestion(id: String, editedNumericValue: String? = nil, editedStatus: KeyResultStatus? = nil) throws -> KeyResultProgress {
+    public func adoptSuggestion(id: String, editedNumericValue: String? = nil, editedStatus: KeyResultStatus? = nil,
+                                expectedCurrent: KeyResultCurrent? = nil) throws -> KeyResultProgress {
         try db.transaction {
             guard let row = try db.query("SELECT * FROM key_result_suggestions WHERE id=?", [id]).first else {
                 throw VoiceOSError("建议不存在")
@@ -180,21 +189,22 @@ extension VoiceOSStore {
                 throw VoiceOSError(state == "expired" ? "建议已过期，不能采纳" : "建议已忽略")
             }
             let sourceID = row["source_id"]!, version = row["transcript_version_id"]!
-            guard try db.query("SELECT current_version_id FROM transcripts WHERE source_id=?", [sourceID]).first?["current_version_id"] == version else {
-                try db.execute("UPDATE key_result_suggestions SET state='expired',updated_at=? WHERE id=?", [Self.now(), id])
-                throw VoiceOSError("校正稿已更新，旧建议不能采纳")
+            guard let source = try sourceRecord(id: sourceID),
+                  ["saved", "reference_only"].contains(source.state), !source.localOnly, !source.needsTranscriptionReview,
+                  source.transcriptVersionID == version,
+                  Self.keyResultSuggestionObservedDay(source) == row["observed_day"] else {
+                throw VoiceOSError("材料日期、原文或许可已变化，请重新分析")
             }
             guard let kindRow = try db.query("SELECT kind,unit FROM key_results WHERE id=?", [row["key_result_id"]!]).first,
                   let kind = KeyResultKind(rawValue: kindRow["kind"] ?? "") else {
                 throw VoiceOSError("关键结果不存在")
             }
-            if try db.query("""
-            SELECT 1 FROM key_result_progress p
-            WHERE p.key_result_id=? AND p.recorded_at>?
-              AND NOT EXISTS(SELECT 1 FROM key_result_progress q WHERE q.supersedes_id=p.id)
-            LIMIT 1
-            """, [row["key_result_id"]!, row["created_at"]!]).first != nil {
-                let current = try currentValue(keyResultID: row["key_result_id"]!)
+            let current = try currentValue(keyResultID: row["key_result_id"]!)
+            let manuallyConfirmed = (editedNumericValue != nil || editedStatus != nil) && expectedCurrent != nil
+            let isCurrent = manuallyConfirmed
+                ? expectedCurrent == current
+                : row["progress_baseline"] == (try Self.keyResultSuggestionBaseline(current))
+            if !isCurrent {
                 let text: String
                 switch kind {
                 case .numeric:
@@ -251,9 +261,11 @@ extension VoiceOSStore {
         guard let run = try enqueueKeyResultSuggestionAnalysis(sourceID: sourceID, allowStaleNote: true) else {
             throw VoiceOSError("当前材料没有可分析的笔记、校正稿或候选关键结果")
         }
-        guard run.state == "failed" else { return run }
-        try db.execute("UPDATE key_result_suggestion_runs SET state='queued',error=NULL,updated_at=? WHERE id=?",
-                       [Self.now(), run.id])
+        guard ["failed", "completed"].contains(run.state),
+              let source = try sourceRecord(id: sourceID),
+              let observedDay = Self.keyResultSuggestionObservedDay(source) else { return run }
+        try db.execute("UPDATE key_result_suggestion_runs SET observed_day=?,state='queued',error=NULL,updated_at=? WHERE id=?",
+                       [observedDay, Self.now(), run.id])
         return try keyResultSuggestionRun(id: run.id)
     }
 }
@@ -261,16 +273,16 @@ extension VoiceOSStore {
 extension VoiceOSStore {
     static func keyResultSuggestionObservedDay(_ source: SourceRecord) -> String? {
         let zone = TimeZone(identifier: source.timeZone) ?? .current
-        if let date = source.expressedDate { return TimestampFormatting.dayString(date, timeZone: zone) }
         if let recorded = source.presentation?.automaticInput?.recordedAt, let date = TimestampFormatting.parse(recorded) {
             return TimestampFormatting.dayString(date, timeZone: zone)
         }
+        if let date = source.expressedDate { return TimestampFormatting.dayString(date, timeZone: zone) }
         guard let date = TimestampFormatting.parse(source.createdAt) else { return nil }
         return TimestampFormatting.dayString(date, timeZone: zone)
     }
 
     /// 目标必须是未归档的 goal 行动，周期覆盖材料本地日，关键结果未归档。
-    private func keyResultSuggestionCandidates(observedDay: String) throws -> [KeyResultSuggestionCandidate] {
+    private func keyResultSuggestionCandidates(observedDay: String) throws -> [(candidate: KeyResultSuggestionCandidate, baseline: String)] {
         let rows = try db.query("""
         SELECT k.id,k.title,k.kind,k.unit,k.start_value,k.target_value
         FROM key_results k
@@ -281,17 +293,22 @@ extension VoiceOSStore {
           AND gp.start_day<=? AND ?<=gp.end_day
         ORDER BY k.goal_id,k.position,k.created_at,k.id
         """, [observedDay, observedDay])
-        var result: [KeyResultSuggestionCandidate] = []
+        var result: [(candidate: KeyResultSuggestionCandidate, baseline: String)] = []
         for row in rows {
             guard let id = row["id"], let title = row["title"],
                   let kind = KeyResultKind(rawValue: row["kind"] ?? "") else { continue }
             let current = try currentValue(keyResultID: id)
-            result.append(KeyResultSuggestionCandidate(
+            let candidate = KeyResultSuggestionCandidate(
                 id: id, title: title, kind: kind.rawValue, unit: row["unit"],
                 currentValue: kind == .numeric ? current.numericValue : current.statusValue?.rawValue,
-                targetValue: kind == .numeric ? row["target_value"] : nil))
+                targetValue: kind == .numeric ? row["target_value"] : nil)
+            result.append((candidate, try Self.keyResultSuggestionBaseline(current)))
         }
         return result
+    }
+
+    private static func keyResultSuggestionBaseline(_ current: KeyResultCurrent) throws -> String {
+        try relevanceJSON([current.progressID, current.numericValue, current.statusValue?.rawValue])
     }
 
     /// 该材料所在表达的最新笔记；指定 noteID 时校验成员归属。
@@ -391,7 +408,7 @@ extension VoiceOSStore {
     /// 本次未再出现的 pending 建议冻结为 expired，已被采纳或忽略的不动。
     private func saveKeyResultSuggestions(_ validated: [ValidatedKeyResultSuggestion], sourceID: String,
                                           transcriptVersionID: String, observedDay: String,
-                                          transcript: String, spans: [TranscriptSpan]) throws {
+                                          transcript: String, spans: [TranscriptSpan], baselines: [String: String]) throws {
         let now = Self.now()
         func evidenceKey(_ keyResultID: String) -> String {
             "suggestion:\(sourceID):\(keyResultID):\(transcriptVersionID)"
@@ -400,15 +417,16 @@ extension VoiceOSStore {
             let spanID = Self.keyResultSuggestionSpanID(quote: item.quote, transcript: transcript, spans: spans)
             try db.execute("""
             INSERT INTO key_result_suggestions(id,key_result_id,source_id,transcript_version_id,span_id,quote,observed_day,
-              suggested_numeric_value,suggested_status_value,reason,state,evidence_key,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)
+              suggested_numeric_value,suggested_status_value,reason,state,evidence_key,created_at,updated_at,progress_baseline)
+            VALUES(?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?)
             ON CONFLICT(evidence_key) DO UPDATE SET
               span_id=excluded.span_id,quote=excluded.quote,observed_day=excluded.observed_day,
               suggested_numeric_value=excluded.suggested_numeric_value,
               suggested_status_value=excluded.suggested_status_value,reason=excluded.reason,
-              updated_at=excluded.updated_at
+              updated_at=excluded.updated_at,progress_baseline=excluded.progress_baseline,state='pending'
+            WHERE key_result_suggestions.state IN ('pending','expired')
             """, [UUID().uuidString, item.keyResultID, sourceID, transcriptVersionID, spanID, item.quote, observedDay,
-                  item.numericValue, item.statusValue?.rawValue, item.reason, evidenceKey(item.keyResultID), now, now])
+                  item.numericValue, item.statusValue?.rawValue, item.reason, evidenceKey(item.keyResultID), now, now, baselines[item.keyResultID]])
         }
         if validated.isEmpty {
             try expirePendingKeyResultSuggestions(sourceID: sourceID, transcriptVersionID: transcriptVersionID)

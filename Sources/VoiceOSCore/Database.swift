@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 80
+    static let schemaVersion = 81
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1624,6 +1624,11 @@ final class Database {
                 try execute("CREATE INDEX IF NOT EXISTS key_result_suggestions_source ON key_result_suggestions(source_id)")
                 try execute("CREATE INDEX IF NOT EXISTS key_result_suggestions_key_result ON key_result_suggestions(key_result_id)")
                 try execute("PRAGMA user_version=80")
+            }
+        case 80:
+            try transaction {
+                try execute("ALTER TABLE key_result_suggestions ADD COLUMN progress_baseline TEXT")
+                try execute("PRAGMA user_version=81")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")

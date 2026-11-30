@@ -257,6 +257,7 @@ struct KeyResultSuggestionsSection: View {
     @State private var editingID: String?
     @State private var editValue = ""
     @State private var editStatus: KeyResultStatus = .open
+    @State private var editBaseline: KeyResultCurrent?
     @State private var retrying = false
 
     private var memberIDs: [String] { model.materialNoteMemberIDs(sourceID: sourceID) }
@@ -518,6 +519,7 @@ struct KeyResultSuggestionsSection: View {
     }
 
     private func beginEditing(_ suggestion: KeyResultSuggestionRecord) {
+        editBaseline = currents[suggestion.keyResultID]
         editingID = suggestion.id
         editValue = suggestion.suggestedNumericValue ?? ""
         editStatus = suggestion.suggestedStatusValue ?? .open
@@ -526,6 +528,11 @@ struct KeyResultSuggestionsSection: View {
 
     private func adopt(_ suggestion: KeyResultSuggestionRecord, edited: Bool = false) {
         guard busyID == nil, let store = model.store else { return }
+        let expectedCurrent = edited ? editBaseline : nil
+        guard !edited || expectedCurrent != nil else {
+            actionError = "请重新打开编辑，获取当前确认值"
+            return
+        }
         let numeric: String?
         let status: KeyResultStatus?
         switch suggestion.keyResultKind {
@@ -551,10 +558,12 @@ struct KeyResultSuggestionsSection: View {
         Task {
             defer { busyID = nil }
             do {
-                _ = try await store.adoptSuggestion(id: suggestion.id, editedNumericValue: numeric, editedStatus: status)
+                _ = try await store.adoptSuggestion(id: suggestion.id, editedNumericValue: numeric, editedStatus: status,
+                                                    expectedCurrent: expectedCurrent)
                 editingID = nil
                 await load()
             } catch {
+                editingID = nil
                 actionError = error.localizedDescription
                 await load()
             }
