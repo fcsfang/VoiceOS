@@ -1,6 +1,6 @@
 # 项目状态
 
-- 2026-12-01 文本模型凭据改用本机配置文件，已通过隔离启动验证，待合并。见[任务卡](tasks/20261201-local-text-model-credentials/TASK.md)。
+- 2026-12-01 文本模型凭据改用本机配置文件，日常版已发布并核对真实连接。见[任务卡](tasks/20261201-local-text-model-credentials/TASK.md)。
 
 - 2026-11-30 四项录音处理与笔记改动已合并并安装日常版（`a6abc42`）。重复转写占位已退出队列，资料核对通过。
 
@@ -28,7 +28,7 @@
 
 - 已集成的产品基线含笔记目录、统一侧栏及全库历史批注。架构治理 A01–A71 已集成到 `main`。合并时的验证见[项目进展](PROGRESS.md)及[治理任务卡](tasks/20261128-architecture-governance/TASK.md)。
 - SQLite schema 83，资料迁移包格式 54。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
-- 本机日常版为代码集成提交 `a6abc42` 对应的签名构建。唯一日常入口为主工作区 `dist/VoiceOS.app`，2026-11-30 已重启并核对资料库完整性。
+- 本机日常版为代码集成提交 `e7af716` 对应的签名构建。唯一日常入口为主工作区 `dist/VoiceOS.app`，2026-12-01 已重启并核对资料库完整性。
 
 ## 最近发布
 
