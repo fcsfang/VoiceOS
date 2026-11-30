@@ -98,3 +98,10 @@
 - 证据：git -C .claude/worktrees/agent-a306453f8bb57ba7e log。
 - 下一步：U6/U7 报告后逐单独立验证（diff + 真实退出码）并入集成分支，复跑门禁，重建候选，按 RUNBOOK v2 跑最终验收并开 PR。
 - 阻塞：无。
+
+## 2026-11-30T01:58:30Z
+
+- 完成：U6、U7 独立验证通过并并入集成分支（合并 866fa74、e5599d7）。U6 修复建议保守漏报（提示词 v2）与唤醒滞留（pending 标记 + 每秒有界重试）；U7 修复独立验收三项阻塞（成员授权校验、采纳基线校验、补录按录制日归期），新增 3 条行为测试并有红转绿证据（红测真实退出 1、修复后过滤 0、全量 607 项 0 失败）。集成门禁：BUILD_EXIT=0（45.4s）、TEST_EXIT=0（607 项 0 失败）、CHECK_EXIT=0，日志 /tmp/wave4-*.log。候选构建已重建（BUILD_PY_EXIT=0，移动后日常 dist 已还原，候选与 dist codesign verify 均 0）。最终验收已按 RUNBOOK v2 启动：全新隔离库 /tmp/okr-final.CBa8xxI3，单条场景录音已放入注入收件箱，等自动流水线完成。
+- 证据：分支提交 2f3e061、9e971cc、b2b3b63；门禁日志和退出码；候选路径 runtime/personal-okr-finance/acceptance/candidate.app。
+- 下一步：流水线完成后设置目标周期、播种关键结果、触发建议分析，按 RUNBOOK v2 完成全部断言与三张截图，写 ACCEPTANCE-RUN.md，更新任务卡并开 PR。
+- 阻塞：无。
