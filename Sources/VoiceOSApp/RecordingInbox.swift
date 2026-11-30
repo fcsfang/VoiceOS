@@ -92,6 +92,17 @@ final class RecordingInbox: ObservableObject {
         for id in Array(items.keys) where items[id]?.state == .processing {
             finish(id, outcome: .deferred("上次整理被中断；将继续同一份素材"))
         }
+        // Requeue failures written by the old all-or-nothing batch and system-track checks.
+        let obsoleteFailures: Set<String> = [
+            "本批录音尚未全部完成转写，连续表达等待自动重试",
+            "节目完整转写尚未完成，保留本人转写等待续作"
+        ]
+        for (id, item) in items where item.state == .needsAttention && obsoleteFailures.contains(item.explanation) {
+            var retry = item
+            retry.state = .retryScheduled; retry.attempts = 0
+            retry.nextAttempt = now(); retry.explanation = "将复用已保存的音轨和转写继续整理"
+            items[id] = retry; failures.remove(id)
+        }
         for index in folders.indices {
             if let data = folders[index].bookmark {
                 var stale = false
