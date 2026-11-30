@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-11-30
 updated: 2026-11-30
 branch: codex/transcription-queue-collision-20261130
-pr: -
+pr: 271
 owner: main-session
 ---
 
@@ -22,3 +22,5 @@ owner: main-session
 用现有空转写测试复现原件复核后产生新任务的路径。核对真实队列行对应的已用模型任务和待领项，并验证下一份录音仍可完成。
 
 旧版测试从原件复核入口复现 SQLite 唯一约束错误。修复后，原空转写任务沿原 ID 结算，下一份录音正常完成。另用已有完整逐字稿的任务确认重复占位被消费，逐字稿版本继续沿用。
+
+617 项 Swift 测试和架构检查均通过。
