@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-01
 updated: 2026-12-01
 branch: codex/local-text-model-credentials-20261130
-pr: -
+pr: 275
 owner: main-session
 ---
 
@@ -30,3 +30,7 @@ owner: main-session
 验证保存文件权限、外部文件缺失时的重启恢复、服务地址匹配以及 Git 变更范围。模型连通性只发送探针文本。
 
 隔离 Release 用模拟配置完成迁移，保留已选型号和强度。移走模拟导入文件后，重启仍恢复模型，未触发系统授权。凭据文件权限 0600。不同服务地址的导入未写入凭据。617 项 Swift 测试、架构及签名校验通过。
+
+## 链接
+
+- [PR #275](https://github.com/fcsfang/VoiceOS/pull/275)。
