@@ -2048,15 +2048,19 @@ final class ControlCenter: ObservableObject {
         guard try await !store.sourcePolicy(sourceID:externalID).localOnly else { throw VoiceOSError("节目文字已设为仅本机，双轨理解等待恢复许可") }
         var externalSpeech=speech;externalSpeech.progressLog=log;fullRecordingLog=log
         setFullRecordingStatus("正在本机完整转写节目音轨，保留外部来源…")
+        if try await store.sourceRecord(id:externalID)?.jobState == "failed" {
+            try await store.retryTranscription(sourceID:externalID)
+        }
         try await store.processTranscriptions(using:externalSpeech,sourceIDs:[externalID])
-        guard let external=try await store.sourceRecord(id: externalID),external.jobState == "completed" else { throw VoiceOSError("节目完整转写尚未完成，保留本人转写等待续作") }
+        try Task.checkCancellation()
+        guard let external=try await store.sourceRecord(id: externalID) else { throw VoiceOSError("节目音轨尚未保存") }
         fullRecordingLog=nil
-        // A genuinely silent system track is valid input, not a broken personal
-        // recording. Keep its original without inventing programme context.
-        if (external.transcript ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+        // The speech queue records empty output as blocked, without saving a transcript.
+        if external.needsEmptyTranscriptionReview {
             setFullRecordingStatus("节目音轨没有识别到讲话，继续整理本人口述…")
             return
         }
+        guard external.jobState == "completed" else { throw VoiceOSError(external.error ?? "节目完整转写尚未完成，保留本人转写等待续作") }
         setFullRecordingStatus("正在核对双方完整转写，随后关联节目与个人思考…")
         try await ensureTranscriptReviewed(sourceID:externalID)
         try await ensureTranscriptReviewed(sourceID:personalSourceID)
@@ -2084,7 +2088,7 @@ final class ControlCenter: ObservableObject {
             defer { refreshTask.cancel();fullRecordingBusy=false;fullRecordingWorker=nil;fullRecordingLog=nil;fullRecordingSourceID=nil;finished(outcomes);scheduleProcessing();resumeRecordingFollowups();resumeKnowledgeReviews() }
             do {
                 let root=await store.root
-                // Seal and transcribe every stable clip before interpreting any of them.
+                // Collect the ready clips together so the model can still identify continuations.
                 for entry in batch {
                     do {
                         try Task.checkCancellation()
@@ -2113,10 +2117,14 @@ final class ControlCenter: ObservableObject {
                         if policy.localOnly,policy.version == 1 { _ = try await store.setSourceLocalOnly(sourceID:id,expectedVersion:policy.version,localOnly:false) }
                         guard try await !store.sourcePolicy(sourceID:id).localOnly else { throw VoiceOSError("这份录音已改为仅本地，自动合并停止") }
                         setFullRecordingStatus("正在完整转写新录音，随后自动判断连续表达…")
+                        if try await store.sourceRecord(id:id)?.jobState == "failed" {
+                            try await store.retryTranscription(sourceID:id)
+                        }
                         try await store.processTranscriptions(using:speech,sourceIDs:[id])
-                        guard let record=try await store.sourceRecord(id: id),record.jobState == "completed",let version=record.transcriptVersionID else { throw VoiceOSError("完整录音转写尚未完成") }
+                        try Task.checkCancellation()
+                        guard let record=try await store.sourceRecord(id: id) else { throw VoiceOSError("本人音轨尚未保存") }
+                        guard record.jobState == "completed",let version=record.transcriptVersionID else { throw VoiceOSError(record.error ?? "完整录音转写尚未完成") }
                         let date=media.recordedAt ?? record.expressedDate?.ISO8601Format()
-                        try await store.registerAutomaticRecording(sourceID:id,inbox:entry.inbox,recordedAt:date)
                         if record.needsTranscriptionReview {
                             let folder=staging.appendingPathComponent(version).appendingPathComponent(id)
                             _ = try await store.writeOrganizingInput(sourceID:id,to:folder)
@@ -2126,25 +2134,33 @@ final class ControlCenter: ObservableObject {
                             try? await store.clearTranscriptionReviewFailure(sourceID: id)
                         }
                         try await prepareRecordingContext(input:entry.url,media:media,personalSourceID:id,personalTrack:track,staging:staging,speech:speech)
+                        try await store.registerAutomaticRecording(sourceID:id,inbox:entry.inbox,recordedAt:date)
                         imported.append((entry.digest, id))
-                    } catch {
+                    } catch is CancellationError { throw CancellationError() }
+                    catch {
                         outcomes[entry.digest]=RecordingInboxOutcome.failure(error, mode: .automatic)
                     }
                 }
                 await refresh()
-                // Do not publish interpretations of half a delivery batch when another clip has not finished.
-                guard outcomes.isEmpty else { throw VoiceOSError("本批录音尚未全部完成转写，连续表达等待自动重试") }
+                guard !imported.isEmpty else {
+                    setFullRecordingStatus("本次录音尚未整理完成，可在收件箱查看各条原因")
+                    return
+                }
                 fullRecordingLog=nil
                 setFullRecordingStatus("AI 正在阅读全部分段并独立核对连续性…")
                 try await preparePendingCorrectedRecordingContexts()
                 _ = try await store.connectRecordingExpressions(using:grouping)
-                try await understandPendingRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script)
+                let failures = try await understandPendingRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script)
+                for failure in failures {
+                    for entry in imported where failure.expression.sourceIDs.contains(entry.sourceID) {
+                        outcomes[entry.digest] = RecordingInboxOutcome.failure(failure.error, mode: .automatic)
+                    }
+                }
                 requestReminderRefresh();queueRecordingTitles();queueTopicOrganization()
                 await refresh()
                 setFullRecordingStatus("正在将录音整理成笔记…")
                 let expressions = try await store.recordingExpressions().filter { $0.state == "completed" }
                 var savedCount = 0
-                var firstFailure: String?
                 for expression in expressions {
                     let entries = imported.filter { expression.sourceIDs.contains($0.sourceID) }
                     guard let first = entries.first else { continue }
@@ -2162,18 +2178,20 @@ final class ControlCenter: ObservableObject {
                         if fullRecordingCompletedSourceID == nil { fullRecordingCompletedSourceID = first.sourceID }
                     } catch {
                         for entry in entries { outcomes[entry.digest] = RecordingInboxOutcome.failure(error, mode: .automatic) }
-                        if firstFailure == nil { firstFailure = error.localizedDescription }
                     }
                 }
                 for entry in imported where outcomes[entry.digest] == nil {
                     let reason = "录音尚未完成连续表达整理，请重试"
                     outcomes[entry.digest] = .retryableFailure(reason)
-                    if firstFailure == nil { firstFailure = reason }
                 }
                 if let firstID = fullRecordingCompletedSourceID {
                     LocalNotice.post(title: "录音笔记已保存", body: "已整理 \(savedCount) 篇笔记，可在笔记页阅读。", sourceID: firstID)
                 }
-                setFullRecordingStatus(firstFailure.map { "已保存 \(savedCount) 篇笔记，另有录音待处理：" + $0 } ?? "已保存 \(savedCount) 篇录音笔记")
+                let hasPending = outcomes.values.contains {
+                    if case .completed = $0 { return false }
+                    return true
+                }
+                setFullRecordingStatus("已保存 \(savedCount) 篇录音笔记" + (hasPending ? "，另有录音待处理" : ""))
             } catch {
                 let failure=RecordingInboxOutcome.failure(error, mode: .automatic)
                 for entry in batch where outcomes[entry.digest] == nil { outcomes[entry.digest]=failure }
@@ -2209,10 +2227,15 @@ final class ControlCenter: ObservableObject {
                 setFullRecordingStatus("正在为已接收录音补充连续表达判断，复用完整转写…")
                 try await preparePendingCorrectedRecordingContexts()
                 _ = try await store.connectRecordingExpressions(using:grouping)
-                try await understandPendingRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script)
+                let failures = try await understandPendingRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script)
                 try await acknowledgeCompletedRecordingExpressions(store:store)
                 requestReminderRefresh();queueRecordingTitles();queueTopicOrganization()
-                setFullRecordingStatus("已接收录音的连续表达已整理，原始分段保留")
+                if failures.isEmpty {
+                    setFullRecordingStatus("已接收录音的连续表达已整理，原始分段保留")
+                } else {
+                    let error = RecordingInboxOutcome.aggregateUnderstandingFailures(failures.map { ($0.expression.title, $0.error) })
+                    setFullRecordingStatus("部分连续表达尚未整理完成："+error.localizedDescription)
+                }
             } catch { setFullRecordingStatus("连续表达尚未整理完成，重开应用后继续："+error.localizedDescription) }
             await refresh()
         }
@@ -2247,10 +2270,10 @@ final class ControlCenter: ObservableObject {
         }
         try await store.refreshCorrectedRecordingContexts(sourceIDs: pending.sourceIDs)
     }
-    private func understandPendingRecordingExpressions(store:VoiceOSStore,speech:LocalQwenSpeechPort,grouping:ResponsesRecordingExpressionPort,modelEnvironment:[String:String],script:URL) async throws {
+    private func understandPendingRecordingExpressions(store:VoiceOSStore,speech:LocalQwenSpeechPort,grouping:ResponsesRecordingExpressionPort,modelEnvironment:[String:String],script:URL) async throws -> [(expression: RecordingExpression, error: Error)] {
         let root=await store.root
         let groups=try await store.recordingExpressions().filter { $0.state != "completed" }
-        var failures: [(title: String, error: Error)] = []
+        var failures: [(expression: RecordingExpression, error: Error)] = []
         for expression in groups {
             do {
                 try await understandRecordingExpression(expression, root: root, store: store, speech: speech, grouping: grouping, modelEnvironment: modelEnvironment, script: script)
@@ -2258,12 +2281,10 @@ final class ControlCenter: ObservableObject {
             catch {
                 let reason = error.localizedDescription
                 NSLog("VoiceOS recording recovery %@: %@", expression.id, reason)
-                failures.append((expression.title, error))
+                failures.append((expression, error))
             }
         }
-        if !failures.isEmpty {
-            throw RecordingInboxOutcome.aggregateUnderstandingFailures(failures)
-        }
+        return failures
     }
 
     private func understandRecordingExpression(_ expression: RecordingExpression, root: URL, store: VoiceOSStore, speech: LocalQwenSpeechPort, grouping: ResponsesRecordingExpressionPort, modelEnvironment: [String:String], script: URL) async throws {
