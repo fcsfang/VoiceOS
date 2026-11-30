@@ -269,11 +269,14 @@ struct KeyResultSuggestionsSection: View {
     }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if loaded, !suggestions.isEmpty {
                 suggestionCard
             } else if loaded, retrying || shownError != nil || memberFailure != nil {
                 failureCard
+            } else {
+                // 空宿主不会启动 .task；零尺寸占位让首次加载也能触发。
+                Color.clear.frame(height: 0)
             }
         }
         .task(id: reloadKey) { await load() }
