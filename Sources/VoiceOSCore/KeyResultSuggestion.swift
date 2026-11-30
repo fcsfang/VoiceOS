@@ -114,6 +114,7 @@ extension VoiceOSStore {
             guard let noteText = try keyResultSuggestionNoteText(noteID: run.noteID) else {
                 throw VoiceOSError("笔记版本不存在，建议分析未执行")
             }
+            try validateKeyResultSuggestionNoteMembers(noteID: run.noteID, runSourceID: run.sourceID)
             let input = KeyResultSuggestionInput(transcript: transcript, note: noteText,
                                                 observedDay: run.observedDay, keyResults: candidates)
             let proposals = try await port.suggest(input)
@@ -183,9 +184,26 @@ extension VoiceOSStore {
                 try db.execute("UPDATE key_result_suggestions SET state='expired',updated_at=? WHERE id=?", [Self.now(), id])
                 throw VoiceOSError("校正稿已更新，旧建议不能采纳")
             }
-            guard let kindRow = try db.query("SELECT kind FROM key_results WHERE id=?", [row["key_result_id"]!]).first,
+            guard let kindRow = try db.query("SELECT kind,unit FROM key_results WHERE id=?", [row["key_result_id"]!]).first,
                   let kind = KeyResultKind(rawValue: kindRow["kind"] ?? "") else {
                 throw VoiceOSError("关键结果不存在")
+            }
+            if try db.query("""
+            SELECT 1 FROM key_result_progress p
+            WHERE p.key_result_id=? AND p.recorded_at>?
+              AND NOT EXISTS(SELECT 1 FROM key_result_progress q WHERE q.supersedes_id=p.id)
+            LIMIT 1
+            """, [row["key_result_id"]!, row["created_at"]!]).first != nil {
+                let current = try currentValue(keyResultID: row["key_result_id"]!)
+                let text: String
+                switch kind {
+                case .numeric:
+                    let unit = kindRow["unit"] ?? ""
+                    text = (current.numericValue ?? "") + (unit.isEmpty ? "" : " " + unit)
+                case .status:
+                    text = current.statusValue == .done ? "已完成" : "未完成"
+                }
+                throw VoiceOSError("建议生成后关键结果已有新进展，当前确认值为 \(text)；可编辑后采纳或重新分析")
             }
             let numeric: String?
             let status: KeyResultStatus?
@@ -242,8 +260,13 @@ extension VoiceOSStore {
 
 extension VoiceOSStore {
     static func keyResultSuggestionObservedDay(_ source: SourceRecord) -> String? {
+        let zone = TimeZone(identifier: source.timeZone) ?? .current
+        if let date = source.expressedDate { return TimestampFormatting.dayString(date, timeZone: zone) }
+        if let recorded = source.presentation?.automaticInput?.recordedAt, let date = TimestampFormatting.parse(recorded) {
+            return TimestampFormatting.dayString(date, timeZone: zone)
+        }
         guard let date = TimestampFormatting.parse(source.createdAt) else { return nil }
-        return TimestampFormatting.dayString(date, timeZone: TimeZone(identifier: source.timeZone) ?? .current)
+        return TimestampFormatting.dayString(date, timeZone: zone)
     }
 
     /// 目标必须是未归档的 goal 行动，周期覆盖材料本地日，关键结果未归档。
@@ -305,6 +328,31 @@ extension VoiceOSStore {
         guard let json = try db.query("SELECT note_json FROM material_notes WHERE id=?", [noteID]).first?["note_json"],
               let note = try? JSONDecoder().decode(MaterialNote.self, from: Data(json.utf8)) else { return nil }
         return note.searchableText
+    }
+
+    /// 笔记全文交给模型前，每个成员都必须仍可用于云端分析；除本次运行来源外，
+    /// 成员转写还须与笔记保存时的版本一致，否则笔记内容已落后于成员校正稿。
+    private func validateKeyResultSuggestionNoteMembers(noteID: String, runSourceID: String) throws {
+        guard let row = try db.query("SELECT expression_key,transcript_versions_json FROM material_notes WHERE id=?", [noteID]).first,
+              let expressionKey = row["expression_key"],
+              let versionsJSON = row["transcript_versions_json"],
+              let versions = try? JSONDecoder().decode([String: String].self, from: Data(versionsJSON.utf8)) else {
+            throw VoiceOSError("笔记版本不存在，建议分析未执行")
+        }
+        for memberID in expressionKey.components(separatedBy: "|") where !memberID.isEmpty {
+            guard let member = try sourceRecord(id: memberID),
+                  ["saved", "reference_only"].contains(member.state), !member.localOnly else {
+                throw VoiceOSError("合并笔记中来源 \(memberID) 的云端许可已撤回或材料已不可用，建议分析未执行")
+            }
+            guard !member.needsTranscriptionReview else {
+                throw VoiceOSError("合并笔记中来源 \(memberID) 的校正稿已更新或待核对，笔记内容已落后，建议分析未执行")
+            }
+            if memberID != runSourceID {
+                guard let noteVersion = versions[memberID], member.transcriptVersionID == noteVersion else {
+                    throw VoiceOSError("合并笔记中来源 \(memberID) 的校正稿已更新，笔记内容已落后，建议分析未执行")
+                }
+            }
+        }
     }
 
     /// 转写版本更新后，旧版本的 pending 建议冻结为 expired；无当前版本时全部冻结。
