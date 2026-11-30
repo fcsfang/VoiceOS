@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 81
+    static let schemaVersion = 83
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1629,6 +1629,55 @@ final class Database {
             try transaction {
                 try execute("ALTER TABLE key_result_suggestions ADD COLUMN progress_baseline TEXT")
                 try execute("PRAGMA user_version=81")
+            }
+        case 81:
+            try transaction {
+                // 财务回顾：账单只保存解析后的交易，原始 CSV 不入库；转账保留记录但不进收支口径。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_transactions (
+                  id INTEGER PRIMARY KEY,
+                  transaction_id TEXT NOT NULL,
+                  day TEXT NOT NULL,
+                  kind TEXT NOT NULL CHECK(kind IN ('income','expense','transfer')),
+                  amount_cents INTEGER NOT NULL CHECK(amount_cents <> 0),
+                  category TEXT NOT NULL,
+                  imported_at TEXT NOT NULL,
+                  CHECK((kind='income' AND amount_cents>0) OR (kind='expense' AND amount_cents<0) OR (kind='transfer' AND amount_cents<>0))
+                )
+                """)
+                try execute("CREATE UNIQUE INDEX IF NOT EXISTS finance_transactions_transaction_id ON finance_transactions(transaction_id)")
+                try execute("CREATE INDEX IF NOT EXISTS finance_transactions_day ON finance_transactions(day)")
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_month_settings (
+                  month TEXT PRIMARY KEY,
+                  budget_cents INTEGER CHECK(budget_cents IS NULL OR budget_cents>=0),
+                  savings_goal_cents INTEGER CHECK(savings_goal_cents IS NULL OR savings_goal_cents>=0),
+                  updated_at TEXT NOT NULL
+                )
+                """)
+                // 当月净结余作为储蓄关键结果的进展出处；同一月份与关键结果只保留一行建议。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_savings_suggestions (
+                  id TEXT PRIMARY KEY,
+                  month TEXT NOT NULL,
+                  key_result_id TEXT NOT NULL REFERENCES key_results(id),
+                  amount_cents INTEGER NOT NULL,
+                  state TEXT NOT NULL CHECK(state IN ('pending','adopted','dismissed')),
+                  corrects_progress_id TEXT,
+                  created_at TEXT NOT NULL,
+                  updated_at TEXT NOT NULL,
+                  UNIQUE(month, key_result_id)
+                )
+                """)
+                try execute("PRAGMA user_version=82")
+            }
+        case 82:
+            try transaction {
+                // 已创建财务表的候选库可能仍缺少 OKR 建议基线。
+                if try !query("PRAGMA table_info(key_result_suggestions)").contains(where: { $0["name"] == "progress_baseline" }) {
+                    try execute("ALTER TABLE key_result_suggestions ADD COLUMN progress_baseline TEXT")
+                }
+                try execute("PRAGMA user_version=83")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")

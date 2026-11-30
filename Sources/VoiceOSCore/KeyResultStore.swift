@@ -140,7 +140,8 @@ extension VoiceOSStore {
         guard let period = try goalPeriod(goalID: target.goalID), period.startDay <= observedDay, observedDay <= period.endDay else {
             throw VoiceOSError("观测日不在目标周期内")
         }
-        if origin != .manual, source == nil { throw VoiceOSError("非手工记录的进展需要出处") }
+        // 财务回顾以证据键（月份与关键结果）标识出处，不依附原话；引文出处只约束笔记建议。
+        if origin == .noteSuggestion, source == nil { throw VoiceOSError("非手工记录的进展需要出处") }
         let values = try Self.keyResultProgressValues(kind: target.kind, numericValue: numericValue, statusValue: statusValue)
         let now = TimestampFormatting.iso.string(from: Date())
         let id = UUID().uuidString
