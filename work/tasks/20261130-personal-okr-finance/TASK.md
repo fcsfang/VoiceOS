@@ -3,7 +3,7 @@ status: in_progress
 started: 2026-11-30
 updated: 2026-11-30
 branch: codex/personal-okr-20261130
-pr: -
+pr: 259, 260
 owner: main-session
 ---
 
@@ -133,4 +133,4 @@ OKR 项验收完成。修复链：独立验收三项阻塞（U7：成员授权�
 
 - 分支：`codex/personal-okr-20261130`（两项串行交付，同一分支；财务以 OKR 完成点 `9803530` 为父分支评审基线 `codex/personal-okr-frozen`）。
 - PR：OKR 项 https://github.com/fcsfang/VoiceOS/pull/259 （独立评审入口，合并待用户验收决定）。
-- PR：财务项（见本轮提交后创建的 PR，base `codex/personal-okr-frozen`，仅含财务差异；合并待用户验收决定）。
+- PR：财务项 https://github.com/fcsfang/VoiceOS/pull/260 （base `codex/personal-okr-frozen` @ `9803530`，仅含财务差异；合并待用户验收决定）。
