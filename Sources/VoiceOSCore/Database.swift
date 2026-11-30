@@ -1627,7 +1627,7 @@ final class Database {
             }
         case 80:
             try transaction {
-                try execute("ALTER TABLE key_result_suggestions ADD COLUMN progress_baseline TEXT")
+                try ensureKeyResultProgressBaseline()
                 try execute("PRAGMA user_version=81")
             }
         case 81:
@@ -1674,13 +1674,17 @@ final class Database {
         case 82:
             try transaction {
                 // 已创建财务表的候选库可能仍缺少 OKR 建议基线。
-                if try !query("PRAGMA table_info(key_result_suggestions)").contains(where: { $0["name"] == "progress_baseline" }) {
-                    try execute("ALTER TABLE key_result_suggestions ADD COLUMN progress_baseline TEXT")
-                }
+                try ensureKeyResultProgressBaseline()
                 try execute("PRAGMA user_version=83")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
+        }
+    }
+
+    private func ensureKeyResultProgressBaseline() throws {
+        if try !query("PRAGMA table_info(key_result_suggestions)").contains(where: { $0["name"] == "progress_baseline" }) {
+            try execute("ALTER TABLE key_result_suggestions ADD COLUMN progress_baseline TEXT")
         }
     }
 
