@@ -9,6 +9,18 @@ private struct FakeKeyResultSuggestionPort: KeyResultSuggestionPort {
     func suggest(_ input: KeyResultSuggestionInput) async throws -> [KeyResultSuggestionProposal] { proposals }
 }
 
+private final class CountingKeyResultSuggestionPort: KeyResultSuggestionPort, @unchecked Sendable {
+    let configuration = ModelConfiguration(provider: "fixture", model: "key-result-suggestion",
+                                           promptVersion: "v1", schemaVersion: "v1", destination: .local)
+    let proposals: [KeyResultSuggestionProposal]
+    private(set) var callCount = 0
+    init(proposals: [KeyResultSuggestionProposal]) { self.proposals = proposals }
+    func suggest(_ input: KeyResultSuggestionInput) async throws -> [KeyResultSuggestionProposal] {
+        callCount += 1
+        return proposals
+    }
+}
+
 final class KeyResultSuggestionChecks: XCTestCase {
     private var root: URL!
 
@@ -51,17 +63,27 @@ final class KeyResultSuggestionChecks: XCTestCase {
     }
 
     private func prepare(_ store: VoiceOSStore, text: String) async throws -> (sourceID: String, version: String, keyResult: KeyResult) {
+        let fixture = try await prepare(store, texts: [text])
+        return (fixture.sourceIDs[0], fixture.versions[fixture.sourceIDs[0]]!, fixture.keyResult)
+    }
+
+    private func prepare(_ store: VoiceOSStore, texts: [String]) async throws -> (sourceIDs: [String], versions: [String: String], keyResult: KeyResult) {
         let goal = try await addGoal(store, title: "季度储蓄计划")
         try await store.setGoalPeriod(goalID: goal.id, startDay: "2020-01-01", endDay: "2030-12-31")
         let keyResult = try await store.addKeyResult(goalID: goal.id, title: "存下的钱", kind: .numeric, unit: "元",
                                                      startValue: "0", targetValue: "1000")
-        let sourceID = try await store.recordUserExpression(text)
-        _ = try await store.setSourceLocalOnly(sourceID: sourceID, expectedVersion: 1, localOnly: false)
-        let source = try await store.sourceRecord(id: sourceID)
-        let version = try XCTUnwrap(source?.transcriptVersionID)
-        _ = try await store.saveMaterialNote(memberSourceIDs: [sourceID], note: note("存钱进展"),
-                                             transcriptVersions: [sourceID: version], modelIdentity: "fixture")
-        return (sourceID, version, keyResult)
+        var sourceIDs: [String] = [], versions: [String: String] = [:]
+        for text in texts {
+            let sourceID = try await store.recordUserExpression(text)
+            _ = try await store.setSourceLocalOnly(sourceID: sourceID, expectedVersion: 1, localOnly: false)
+            let source = try await store.sourceRecord(id: sourceID)
+            let version = try XCTUnwrap(source?.transcriptVersionID)
+            sourceIDs.append(sourceID)
+            versions[sourceID] = version
+        }
+        _ = try await store.saveMaterialNote(memberSourceIDs: sourceIDs, note: note("存钱进展"),
+                                             transcriptVersions: versions, modelIdentity: "fixture")
+        return (sourceIDs, versions, keyResult)
     }
 
     func test引文校验与采纳幂等() async throws {
@@ -130,5 +152,82 @@ final class KeyResultSuggestionChecks: XCTestCase {
         XCTAssertEqual(rebuilt.count, 1)
         XCTAssertEqual(rebuilt.first?.suggestedNumericValue, "500")
         XCTAssertNotEqual(rebuilt.first?.id, oldSuggestion.id)
+    }
+
+    func test合并笔记任一成员撤回许可时不调用模型且不落建议() async throws {
+        let store = try await openStore()
+        let fixture = try await prepare(store, texts: ["这个月我存了三百元。", "下个月打算先观望。"])
+        let runSourceID = fixture.sourceIDs[0], withdrawnID = fixture.sourceIDs[1]
+        let withdrawnRecord = try await store.sourceRecord(id: withdrawnID)
+        let withdrawn = try XCTUnwrap(withdrawnRecord)
+        _ = try await store.setSourceLocalOnly(sourceID: withdrawnID, expectedVersion: withdrawn.policyVersion,
+                                               localOnly: true)
+        let queued = try await store.enqueueKeyResultSuggestionAnalysis(sourceID: runSourceID)
+        let run = try XCTUnwrap(queued)
+        let port = CountingKeyResultSuggestionPort(proposals: [
+            .init(keyResultID: fixture.keyResult.id, numericValue: "300", statusValue: nil,
+                  reason: "记录三百元", quote: "这个月我存了三百元")
+        ])
+        let processed = try await store.processQueuedKeyResultSuggestionRun(id: run.id, using: port)
+        XCTAssertEqual(port.callCount, 0, "任一成员撤回云端许可后，笔记全文不得交给模型端口")
+        XCTAssertEqual(processed?.state, "failed")
+        XCTAssertTrue(processed?.error?.contains("许可已撤回") == true, "失败原因要点名许可撤回")
+        let pending = try await store.pendingSuggestions(sourceID: runSourceID)
+        XCTAssertTrue(pending.isEmpty, "校验失败时不得落建议")
+    }
+
+    func test建议生成后有新进展时采纳旧建议失败且当前值不变() async throws {
+        let store = try await openStore()
+        let fixture = try await prepare(store, text: "这个月我存了三百元。")
+        let queued = try await store.enqueueKeyResultSuggestionAnalysis(sourceID: fixture.sourceID)
+        let run = try XCTUnwrap(queued)
+        let port = FakeKeyResultSuggestionPort(proposals: [
+            .init(keyResultID: fixture.keyResult.id, numericValue: "3", statusValue: nil,
+                  reason: "记录三", quote: "这个月我存了三百元")
+        ])
+        _ = try await store.processQueuedKeyResultSuggestionRun(id: run.id, using: port)
+        let pending = try await store.pendingSuggestions(sourceID: fixture.sourceID)
+        let suggestion = try XCTUnwrap(pending.first)
+        let db = await store.db
+        try db.execute("UPDATE key_result_suggestions SET created_at=? WHERE id=?",
+                       ["2026-01-01T00:00:00Z", suggestion.id])
+        _ = try await store.recordProgress(keyResultID: fixture.keyResult.id, observedDay: suggestion.observedDay,
+                                           numericValue: "4")
+        do {
+            _ = try await store.adoptSuggestion(id: suggestion.id, editedNumericValue: nil, editedStatus: nil)
+            XCTFail("建议生成后已有新进展，旧建议不得直接采纳")
+        } catch {
+            let message = error.localizedDescription
+            XCTAssertTrue(message.contains("已有新进展"), "错误要点名建议基线过时")
+            XCTAssertTrue(message.contains("4"), "错误要给出当前确认值")
+        }
+        let current = try await store.currentValue(keyResultID: fixture.keyResult.id)
+        XCTAssertEqual(current.numericValue, "4", "手动确认的进展必须保持")
+        let history = try await store.progressHistory(keyResultID: fixture.keyResult.id)
+        XCTAssertEqual(history.count, 1, "采纳失败不得写入进展")
+        let stillPending = try await store.pendingSuggestions(sourceID: fixture.sourceID)
+        XCTAssertEqual(stillPending.map(\.id), [suggestion.id], "建议保持 pending，可编辑后重新采纳")
+    }
+
+    func test补录按录制日归期而非导入日() async throws {
+        let store = try await openStore()
+        let fixture = try await prepare(store, text: "十月十三日我存了三百元。")
+        let db = await store.db
+        try db.execute("UPDATE sources SET name=?,created_at=? WHERE id=?",
+                       ["20261013 120000.m4a", "2026-11-30T10:00:00Z", fixture.sourceID])
+        let queued = try await store.enqueueKeyResultSuggestionAnalysis(sourceID: fixture.sourceID)
+        let run = try XCTUnwrap(queued)
+        XCTAssertEqual(run.observedDay, "2026-10-13", "观测日应取文件名里的录制日期，而不是导入日")
+        let port = FakeKeyResultSuggestionPort(proposals: [
+            .init(keyResultID: fixture.keyResult.id, numericValue: "300", statusValue: nil,
+                  reason: "记录三百元", quote: "十月十三日我存了三百元")
+        ])
+        let processed = try await store.processQueuedKeyResultSuggestionRun(id: run.id, using: port)
+        XCTAssertEqual(processed?.state, "completed")
+        let pending = try await store.pendingSuggestions(sourceID: fixture.sourceID)
+        let suggestion = try XCTUnwrap(pending.first)
+        XCTAssertEqual(suggestion.observedDay, "2026-10-13")
+        let progress = try await store.adoptSuggestion(id: suggestion.id, editedNumericValue: nil, editedStatus: nil)
+        XCTAssertEqual(progress.observedDay, "2026-10-13", "采纳后的进展沿用录制日")
     }
 }
