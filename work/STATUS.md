@@ -1,11 +1,7 @@
 # 项目状态
 
 
-- 2026-11-30 月度财务回顾项验收完成，财务 PR 就绪（父分支基线 `codex/personal-okr-frozen` @ OKR 完成点）：断线预算与储蓄目标、单月 CSV 账本、AI 月回顾（发送前 9 项汇总预览确认，逐笔账单不出本机）、储蓄关键结果采纳与更正链全部并入（迁移 81/82、包 54），616 项测试与边界检查通过。全新隔离库实机跑通任务书样本（11 月 8,000/1,500/6,500/预算余额 500/储蓄 108%，12 月隔离，重启持久，更正后单一有效进展），并完成旧库升级（78→82）与导出→恢复（restored:true）验证。验收材料 `runtime/personal-okr-finance/acceptance/ACCEPTANCE-RUN-FINANCE.md`。合并与日常版替换待用户验收决定。
-
-- 2026-11-30 个人 OKR 项验收完成，PR 就绪（分支 `codex/personal-okr-20261130`）：独立验收三项阻塞（成员授权、采纳基线、补录归期）与验收核查两缺陷（提示词相对增量、入队唤醒滞留、建议分区渲染）全部修复并入，607 项测试与边界检查通过；全新隔离库实机跑通任务书场景（建议 3/4 → 界面采纳 → 幂等重跑 → 周回顾 → 持久），三项阻塞均有实机复验。验收材料 `runtime/personal-okr-finance/acceptance/ACCEPTANCE-RUN.md`。合并与日常版替换待用户验收决定；月度财务项随后串行开始。
-
-- 2026-11-30 个人 OKR 与月度财务回顾程序开工（任务卡 `work/tasks/20261130-personal-okr-finance/`，分支 `codex/personal-okr-20261130`）：按任务书串行交付，先跑通个人 OKR，再做月度财务。主会话编排并验收，实现单元由并行 agent 承担（用户明确启用 pstack 与并行）。交付止于候选构建与验收材料，合并及日常版替换待用户验收决定。
+- 2026-11-30 个人 OKR 与月度财务回顾依次合并并发布。签名版已重启，日常库升级至 schema 83，升级前已备份。见[任务卡](tasks/20261130-personal-okr-finance/TASK.md)。
 
 - 2026-11-29 A70–A71 收敛知识核查入队与提醒观测校验（`f8fb44a`、`a3d4c3b`）：入队复用命中快速路径时按核查 ID 读取单条记录，不再预读该来源全部核查；排期基线与提醒状态恢复共用 `Database.hasFutureActionObservation`，检查器新增第 24 条规则。596 项 Swift、20 项 Python 测试与边界检查通过；签名版重建并按空闲闸门重启（pid 8986）。
 
@@ -24,8 +20,8 @@
 ## 集成与日常版
 
 - 已集成的产品基线含笔记目录、统一侧栏及全库历史批注。架构治理 A01–A71 已集成到 `main`。合并时的验证见[项目进展](PROGRESS.md)及[治理任务卡](tasks/20261128-architecture-governance/TASK.md)。
-- SQLite schema 78，资料迁移包格式 52。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
-- 本机日常版由代码集成提交 `f895332` 签名构建。唯一日常入口为主工作区 `dist/VoiceOS.app`，2026-11-29 20:34 已重启并核对笔记入口。
+- SQLite schema 83，资料迁移包格式 54。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
+- 本机日常版为代码集成提交 `651b2b1` 对应的签名构建。唯一日常入口为主工作区 `dist/VoiceOS.app`，2026-11-30 已重启并核对资料库完整性。
 
 ## 最近发布
 
