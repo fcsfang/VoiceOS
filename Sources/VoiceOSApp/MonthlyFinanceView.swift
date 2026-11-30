@@ -27,6 +27,17 @@ struct MonthlyFinanceView: View {
     @State private var importing = false
     @State private var sampleCopied = false
 
+    @State private var reviewSnapshot: FinanceReviewSnapshot?
+    @State private var reviewPhase: ReviewPhase = .idle
+
+    @State private var savingsOptions: [SavingsKeyResultOption] = []
+    @State private var savingsOptionsLoaded = false
+    @State private var selectedKeyResultID = ""
+    @State private var savingsSuggestion: FinanceSavingsSuggestion?
+    @State private var savingsAction: SavingsAction?
+    @State private var savingsError = ""
+    @State private var savingsNotice = ""
+
     private static let sampleCSV = """
     transaction_id,date,kind,amount,category
     demo-001,2026-11-03,expense,-42.50,餐饮
@@ -57,6 +68,31 @@ struct MonthlyFinanceView: View {
         var id: String { category }
     }
 
+    private enum ReviewPhase: Equatable {
+        case idle
+        case preparing
+        case preview
+        case generating
+        case loaded(FinanceReview)
+        case failed(String)
+    }
+
+    private enum SavingsAction: Equatable {
+        case generating, adopting
+    }
+
+    private struct SavingsKeyResultOption: Identifiable {
+        let id: String
+        let title: String
+        let unit: String?
+        let goalTitle: String
+        var current: KeyResultCurrent?
+
+        var unitText: String { unit.map { " " + $0 } ?? "" }
+        var currentText: String { (current?.numericValue ?? "—") + unitText }
+        var menuLabel: String { title + " · 当前 " + currentText }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
@@ -80,12 +116,15 @@ struct MonthlyFinanceView: View {
                 detailSection
                 settingsSection
                 importSection
+                financeReviewSection
+                savingsKeyResultSection
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(WorkspaceMetrics.contentPadding)
         }
         .frame(minWidth: WorkspaceMetrics.modalMedium, minHeight: 600)
         .task(id: month) { await loadLedger() }
+        .task(id: savingsTaskKey) { await loadSavingsState() }
         .workspaceModalSurface()
     }
 
@@ -561,10 +600,13 @@ struct MonthlyFinanceView: View {
             let loadedTotals = try await store.financeMonthlyTotals(inMonth: requestedMonth)
             let loadedTransactions = try await store.financeTransactions(inMonth: requestedMonth)
             let loadedSettings = try await store.financeMonthSettings(month: requestedMonth)
+            let loadedSnapshot = try await store.financeReviewSnapshot(month: requestedMonth)
             guard requestedMonth == month else { return }
             totals = loadedTotals
             transactions = loadedTransactions
             settings = loadedSettings
+            reviewSnapshot = loadedSnapshot
+            reviewPhase = .idle
             budgetDraft = loadedSettings?.budgetCents.map { editableAmount($0) } ?? ""
             savingsDraft = loadedSettings?.savingsGoalCents.map { editableAmount($0) } ?? ""
             loaded = true
@@ -574,6 +616,490 @@ struct MonthlyFinanceView: View {
             loadError = "账目读取失败：" + error.localizedDescription
             loaded = false
             loading = false
+        }
+    }
+
+    // MARK: - AI 月度回顾
+
+    private var reviewPort: (any FinanceReviewPort)? { model.textModels?.financeReview }
+
+    private var financeReviewSection: some View {
+        WorkspaceSettingsCard(title: "AI 月度回顾",
+                              subtitle: "先查看本月汇总，确认发送后才交给已配置的文本模型。") {
+            if let snapshot = reviewSnapshot {
+                if reviewPhase == .preview {
+                    Text("将发送以下 9 项汇总：")
+                        .vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                        .padding(.horizontal, WorkspaceMetrics.rowInset)
+                        .padding(.top, WorkspaceMetrics.rowGap)
+                }
+                reviewSnapshotRows(snapshot)
+                reviewCategoryDisclosure(snapshot)
+                reviewStateArea
+            } else if loadError.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在读取本月汇总…")
+                        .vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                }
+                .padding(.horizontal, WorkspaceMetrics.rowInset)
+                .padding(.vertical, WorkspaceMetrics.rowPadding)
+            } else {
+                Text("本月汇总读取失败，请先用页面上方的重试恢复账目。")
+                    .vosFont(WorkspaceText.body)
+                    .foregroundStyle(palette.secondaryText)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset)
+                    .padding(.vertical, WorkspaceMetrics.rowPadding)
+            }
+        }
+    }
+
+    private func reviewSnapshotRows(_ snapshot: FinanceReviewSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WorkspaceSettingsValueRow(label: "月份", value: monthLabel, showsDivider: false)
+            WorkspaceSettingsValueRow(label: "收入", value: FinanceLedger.formatAmount(cents: snapshot.incomeCents))
+            WorkspaceSettingsValueRow(label: "支出", value: FinanceLedger.formatAmount(cents: -snapshot.expenseCents))
+            WorkspaceSettingsValueRow(label: "结余", detail: "收入 − 支出",
+                                      value: FinanceLedger.formatAmount(cents: snapshot.balanceCents),
+                                      emphasized: true)
+            WorkspaceSettingsValueRow(label: "月预算",
+                                      value: snapshot.budgetCents.map(FinanceLedger.formatAmount(cents:)) ?? "未设置")
+            WorkspaceSettingsValueRow(label: "预算余额", detail: "月预算 − 支出",
+                                      value: snapshot.budgetRemainderCents.map(FinanceLedger.formatAmount(cents:)) ?? "未设置")
+            WorkspaceSettingsValueRow(label: "储蓄目标",
+                                      value: snapshot.savingsGoalCents.map(FinanceLedger.formatAmount(cents:)) ?? "未设置")
+            WorkspaceSettingsValueRow(label: "储蓄进度", detail: "结余 − 储蓄目标",
+                                      value: FinanceLedger.formatAmount(cents: snapshot.savingsProgressCents))
+        }
+    }
+
+    private func reviewCategoryDisclosure(_ snapshot: FinanceReviewSnapshot) -> some View {
+        DisclosureGroup {
+            if snapshot.categories.isEmpty {
+                Text("本月没有可合计的收支类别。")
+                    .vosFont(WorkspaceText.body)
+                    .foregroundStyle(palette.secondaryText)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset)
+                    .padding(.top, WorkspaceMetrics.rowGap)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(snapshot.categories, id: \.name) { category in
+                        let incomeText = "收 " + FinanceLedger.formatAmount(cents: category.incomeCents)
+                        let expenseText = "支 " + FinanceLedger.formatAmount(cents: category.expenseCents)
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(category.name).vosFont(WorkspaceText.body)
+                            Spacer(minLength: 12)
+                            Text(incomeText + " · " + expenseText)
+                                .vosFont(WorkspaceText.meta, monospacedDigit: true)
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        .padding(.horizontal, WorkspaceMetrics.rowInset)
+                        .padding(.vertical, 6)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.top, WorkspaceMetrics.rowGap)
+            }
+        } label: {
+            Text("按类别合计 · \(snapshot.categories.count) 类").vosFont(WorkspaceText.rowTitle)
+        }
+        .tint(palette.accent)
+        .padding(.horizontal, WorkspaceMetrics.rowInset)
+        .padding(.vertical, WorkspaceMetrics.rowGap)
+    }
+
+    @ViewBuilder private var reviewStateArea: some View {
+        switch reviewPhase {
+        case .idle:
+            VStack(alignment: .leading, spacing: WorkspaceMetrics.rowGap) {
+                if reviewPort == nil {
+                    WorkspaceNoticeText(message: "尚未配置文本模型；请先在设置中连接模型", severity: .warning)
+                }
+                HStack(spacing: 12) {
+                    Text("生成前会先展示并确认将发送的汇总。")
+                        .vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 12)
+                    Button("生成 AI 回顾") { prepareReviewPreview() }
+                        .buttonStyle(.workspacePrimary)
+                        .disabled(reviewPort == nil)
+                }
+            }
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
+            .padding(.vertical, WorkspaceMetrics.rowPadding)
+        case .preparing:
+            reviewingRow("正在准备发送预览…")
+        case .preview:
+            VStack(alignment: .leading, spacing: WorkspaceMetrics.rowGap) {
+                WorkspaceNoticeText(message: "仅发送以上汇总，逐笔账单留在本机。", severity: .info)
+                HStack(spacing: 12) {
+                    Spacer(minLength: 12)
+                    Button("取消") { reviewPhase = .idle }
+                        .buttonStyle(.workspaceQuiet)
+                    Button("确认发送") { startReviewGeneration() }
+                        .buttonStyle(.workspacePrimary)
+                }
+            }
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
+            .padding(.vertical, WorkspaceMetrics.rowGap)
+        case .generating:
+            reviewingRow("正在生成回顾…")
+        case .loaded(let review):
+            reviewResult(review)
+        case .failed(let message):
+            VStack(alignment: .leading, spacing: WorkspaceMetrics.rowGap) {
+                WorkspaceNoticeText(message: message, severity: .danger)
+                HStack(spacing: 12) {
+                    Spacer(minLength: 12)
+                    Button("重试") { prepareReviewPreview() }
+                        .buttonStyle(.workspacePrimary)
+                }
+            }
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
+            .padding(.vertical, WorkspaceMetrics.rowGap)
+        }
+    }
+
+    private func reviewingRow(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(text).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+        }
+        .padding(.horizontal, WorkspaceMetrics.rowInset)
+        .padding(.vertical, WorkspaceMetrics.rowPadding)
+    }
+
+    private func reviewResult(_ review: FinanceReview) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(review.summary)
+                .vosFont(WorkspaceText.body)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            if !review.highlights.isEmpty {
+                reviewItemList(title: "值得关注", items: review.highlights)
+            }
+            if !review.nextSteps.isEmpty {
+                reviewItemList(title: "下一步", items: review.nextSteps)
+            }
+            HStack(spacing: 12) {
+                Text("AI 生成，仅供回顾参考。")
+                    .vosFont(WorkspaceText.caption)
+                    .foregroundStyle(palette.tertiaryText)
+                Spacer(minLength: 12)
+                Button("重新生成") { prepareReviewPreview() }
+                    .buttonStyle(.workspaceQuietCompact)
+            }
+        }
+        .padding(.horizontal, WorkspaceMetrics.rowInset)
+        .padding(.vertical, WorkspaceMetrics.rowGap)
+    }
+
+    private func reviewItemList(title: String, items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .vosFont(WorkspaceText.meta.size, weight: .semibold)
+                .foregroundStyle(palette.secondaryText)
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(index + 1).")
+                        .vosFont(WorkspaceText.meta, monospacedDigit: true)
+                        .foregroundStyle(palette.tertiaryText)
+                    Text(item)
+                        .vosFont(WorkspaceText.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func prepareReviewPreview() {
+        guard let store = model.store else {
+            reviewPhase = .failed("资料库尚未打开，无法生成回顾")
+            return
+        }
+        let requestedMonth = month
+        reviewPhase = .preparing
+        Task {
+            do {
+                let snapshot = try await store.financeReviewSnapshot(month: requestedMonth)
+                guard requestedMonth == month else { return }
+                reviewSnapshot = snapshot
+                reviewPhase = .preview
+            } catch {
+                guard requestedMonth == month else { return }
+                reviewPhase = .failed("读取本月汇总失败：" + error.localizedDescription)
+            }
+        }
+    }
+
+    private func startReviewGeneration() {
+        guard let store = model.store else {
+            reviewPhase = .failed("资料库尚未打开，无法生成回顾")
+            return
+        }
+        guard let port = reviewPort else {
+            reviewPhase = .failed("尚未配置文本模型；请先在设置中连接模型")
+            return
+        }
+        let requestedMonth = month
+        reviewPhase = .generating
+        Task {
+            do {
+                let review = try await store.generateFinanceReview(month: requestedMonth, using: port)
+                guard requestedMonth == month else { return }
+                reviewPhase = .loaded(review)
+            } catch {
+                guard requestedMonth == month else { return }
+                reviewPhase = .failed("生成失败：" + error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: - 储蓄关键结果
+
+    private var savingsTaskKey: String { month + "|" + selectedKeyResultID }
+
+    private var selectedSavingsOption: SavingsKeyResultOption? {
+        savingsOptions.first { $0.id == selectedKeyResultID }
+    }
+
+    private var savingsKeyResultSection: some View {
+        WorkspaceSettingsCard(title: "储蓄关键结果",
+                              subtitle: "按当月结余计算；采纳后写入所选关键结果的进展历史，再次生成可刷新或更正。") {
+            if model.store == nil {
+                WorkspaceNoticeText(message: "资料库尚未打开，无法读取关键结果", severity: .warning)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset)
+                    .padding(.vertical, WorkspaceMetrics.rowGap)
+            } else if !savingsOptionsLoaded {
+                VStack(alignment: .leading, spacing: WorkspaceMetrics.rowGap) {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("正在读取数值关键结果…")
+                            .vosFont(WorkspaceText.meta)
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    savingsFeedback
+                    if !savingsError.isEmpty {
+                        Button("重试读取") { Task { await loadSavingsState() } }
+                            .buttonStyle(.workspaceSecondaryCompact)
+                            .accessibilityLabel("重试读取储蓄建议")
+                    }
+                }
+                .padding(.horizontal, WorkspaceMetrics.rowInset)
+                .padding(.vertical, WorkspaceMetrics.rowPadding)
+            } else if savingsOptions.isEmpty {
+                VStack(alignment: .leading, spacing: WorkspaceMetrics.rowGap) {
+                    Text("还没有可选的数值关键结果。请先在目标详情中创建一个以人民币计量的数值关键结果，再回到这里按当月结余生成储蓄建议。")
+                        .vosFont(WorkspaceText.body)
+                        .foregroundStyle(palette.secondaryText)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    savingsFeedback
+                }
+                .padding(.horizontal, WorkspaceMetrics.rowInset)
+                .padding(.vertical, WorkspaceMetrics.rowPadding)
+            } else {
+                savingsKeyResultPicker
+                savingsSuggestionArea
+            }
+        }
+    }
+
+    private var savingsKeyResultPicker: some View {
+        WorkspaceSettingsRow(title: "关键结果",
+                             subtitle: selectedSavingsOption.map { "目标「\($0.goalTitle)」 · 当前 \($0.currentText)" },
+                             showsDivider: false) {
+            Picker("关键结果", selection: $selectedKeyResultID) {
+                ForEach(savingsOptions) { option in
+                    Text(option.menuLabel).tag(option.id)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .accessibilityLabel("储蓄关键结果")
+        }
+    }
+
+    private var savingsSuggestionArea: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WorkspaceListDivider()
+            VStack(alignment: .leading, spacing: WorkspaceMetrics.rowGap) {
+                if let suggestion = savingsSuggestion {
+                    savingsSuggestionRow(suggestion)
+                } else {
+                    Text("还没有为这个关键结果生成建议。")
+                        .vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                }
+                savingsFeedback
+                HStack(spacing: 12) {
+                    Text("按当月结余计算")
+                        .vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.tertiaryText)
+                    Spacer(minLength: 12)
+                    if let suggestion = savingsSuggestion, suggestion.state == .pending {
+                        Button(savingsAction == .adopting ? "正在采纳…" : "采纳") {
+                            adoptSavingsSuggestion(suggestion)
+                        }
+                        .buttonStyle(.workspacePrimary)
+                        .disabled(savingsAction != nil)
+                        .accessibilityLabel("采纳储蓄建议")
+                    }
+                    Button(savingsAction == .generating ? "正在生成…" : "生成储蓄建议") {
+                        generateSavingsSuggestion()
+                    }
+                    .buttonStyle(.workspaceSecondary)
+                    .disabled(savingsAction != nil || selectedKeyResultID.isEmpty)
+                }
+            }
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
+            .padding(.vertical, WorkspaceMetrics.rowPadding)
+        }
+    }
+
+    private func savingsSuggestionRow(_ suggestion: FinanceSavingsSuggestion) -> some View {
+        let text = savingsStateText(suggestion)
+        return Text(text)
+            .vosFont(WorkspaceText.body, monospacedDigit: true)
+            .foregroundStyle(suggestion.state == .dismissed ? palette.secondaryText : palette.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(text)
+    }
+
+    private func savingsStateText(_ suggestion: FinanceSavingsSuggestion) -> String {
+        let yuan = FinanceSavings.yuanText(cents: suggestion.amountCents)
+        switch suggestion.state {
+        case .pending:
+            return suggestion.correctsProgressID == nil ? "按当月结余计算：\(yuan) 元" : "账本更新，更正为 \(yuan) 元"
+        case .adopted:
+            return "已采纳到关键结果历史（\(yuan) 元）"
+        case .dismissed:
+            return "这次建议已忽略；再次生成不会恢复"
+        }
+    }
+
+    @ViewBuilder private var savingsFeedback: some View {
+        if !savingsError.isEmpty {
+            WorkspaceNoticeText(message: savingsError, severity: .danger)
+        }
+        if !savingsNotice.isEmpty {
+            WorkspaceNoticeText(message: savingsNotice, severity: .success)
+        }
+    }
+
+    private func generateSavingsSuggestion() {
+        guard let store = model.store else {
+            savingsError = "资料库尚未打开，无法生成建议"
+            return
+        }
+        let keyResultID = selectedKeyResultID
+        guard !keyResultID.isEmpty else { return }
+        let requestedMonth = month
+        savingsAction = .generating
+        savingsError = ""
+        savingsNotice = ""
+        Task {
+            do {
+                let suggestion = try await store.suggestFinanceSavings(month: requestedMonth, keyResultID: keyResultID)
+                if requestedMonth == month, keyResultID == selectedKeyResultID {
+                    savingsSuggestion = suggestion
+                }
+            } catch {
+                if requestedMonth == month, keyResultID == selectedKeyResultID {
+                    savingsError = "生成储蓄建议失败：" + error.localizedDescription
+                }
+            }
+            savingsAction = nil
+        }
+    }
+
+    private func adoptSavingsSuggestion(_ suggestion: FinanceSavingsSuggestion) {
+        guard let store = model.store else {
+            savingsError = "资料库尚未打开，无法采纳"
+            return
+        }
+        let requestedMonth = month
+        savingsAction = .adopting
+        savingsError = ""
+        savingsNotice = ""
+        Task {
+            do {
+                try await store.adoptFinanceSavingsSuggestion(id: suggestion.id)
+            } catch {
+                if requestedMonth == month {
+                    savingsError = "采纳失败：" + error.localizedDescription
+                }
+                savingsAction = nil
+                return
+            }
+            do {
+                let refreshed = try await store.financeSavingsSuggestion(month: requestedMonth,
+                                                                         keyResultID: suggestion.keyResultID)
+                let current = try await store.currentValue(keyResultID: suggestion.keyResultID)
+                guard requestedMonth == month else { savingsAction = nil; return }
+                savingsSuggestion = refreshed
+                if let index = savingsOptions.firstIndex(where: { $0.id == suggestion.keyResultID }) {
+                    savingsOptions[index].current = current
+                }
+                let title = savingsOptions.first { $0.id == suggestion.keyResultID }?.title ?? "关键结果"
+                savingsNotice = "已采纳：" + FinanceSavings.yuanText(cents: suggestion.amountCents)
+                    + " 元计入「" + title + "」的进展历史。"
+            } catch {
+                if requestedMonth == month {
+                    savingsError = "建议已采纳，但刷新状态失败：" + error.localizedDescription
+                }
+            }
+            savingsAction = nil
+        }
+    }
+
+    private func loadSavingsState() async {
+        guard let store = model.store else {
+            savingsError = "资料库尚未打开，无法读取关键结果"
+            return
+        }
+        let requestedMonth = month
+        savingsError = ""
+        savingsNotice = ""
+        if !savingsOptionsLoaded {
+            do {
+                var options: [SavingsKeyResultOption] = []
+                for goal in try await store.openGoals() {
+                    for result in try await store.keyResults(goalID: goal.id)
+                    where result.kind == .numeric && result.archivedAt == nil {
+                        options.append(SavingsKeyResultOption(
+                            id: result.id, title: result.title, unit: result.unit, goalTitle: goal.title,
+                            current: try await store.currentValue(keyResultID: result.id)))
+                    }
+                }
+                guard requestedMonth == month else { return }
+                savingsOptions = options
+                savingsOptionsLoaded = true
+                if !options.contains(where: { $0.id == selectedKeyResultID }) {
+                    selectedKeyResultID = options.first?.id ?? ""
+                }
+            } catch {
+                guard requestedMonth == month else { return }
+                savingsError = "读取关键结果失败：" + error.localizedDescription
+                return
+            }
+        }
+        let keyResultID = selectedKeyResultID
+        guard !keyResultID.isEmpty else {
+            savingsSuggestion = nil
+            return
+        }
+        do {
+            let suggestion = try await store.financeSavingsSuggestion(month: requestedMonth, keyResultID: keyResultID)
+            guard requestedMonth == month, keyResultID == selectedKeyResultID else { return }
+            savingsSuggestion = suggestion
+        } catch {
+            guard requestedMonth == month, keyResultID == selectedKeyResultID else { return }
+            savingsError = "读取储蓄建议失败：" + error.localizedDescription
         }
     }
 }
