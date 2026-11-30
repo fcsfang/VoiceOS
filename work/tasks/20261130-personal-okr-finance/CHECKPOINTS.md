@@ -133,3 +133,10 @@
 - 证据：scout-finance-20261130.md；F1 kickoff（基线 9803530）。
 - 下一步：F1 交付独立验证并入，随后波次二并行。
 - 阻塞：无。
+
+## 2026-11-30T03:50:00Z
+
+- 完成：F1（财务数据基座与 CSV 导入）独立验证通过并入（合并 `57b73e7`）：迁移 81（finance_transactions 含符号 CHECK/唯一身份索引、finance_month_settings）、FinanceLedger 纯函数解析（两位小数内校验、千分位/科学计数拒绝、行号级问题、同批与库内冲突整批拒绝、事务提交、幂等重导）、月份键 helper 集中于 TimestampFormatting；610 项测试 0 失败、边界检查 0。波次二并发派发四单元（基线 `57b73e7`，文件互斥）：F2 月度财务页面与导入 UI（独占 MonthlyFinanceView + WeeklyReviewView 入口 + WorkspaceDateLabels 一处）、F3 AI 月回顾最小载荷端口与服务（无 UI，输入仅汇总+类别合计）、F4 储蓄 KR 联动服务（迁移 82 finance_savings_suggestions，更正链保持一笔有效进展）、F1b 便携包 54（身份键 transaction_id/month、整数列往返、版本夹具 53→54）。
+- 证据：F1 提交 496c889；门禁日志 /tmp/wave6-*.log；集成 tip 已推送。
+- 下一步：四单元逐个独立验证并入，复跑门禁；波次三界面集成（AI 回顾与储蓄采纳挂入财务页）；候选重建与样本 CSV 真机验收。
+- 阻塞：无。
