@@ -1,6 +1,6 @@
 # 项目状态
 
-- 2026-11-30 录音收件箱笔记阻塞修复正在复验，见[任务卡](tasks/20261130-recording-note-unblock/TASK.md)。
+- 2026-11-30 录音收件箱笔记阻塞修复已通过真实录音复验，等待发布，见[任务卡](tasks/20261130-recording-note-unblock/TASK.md)。
 
 - 2026-11-30 个人 OKR 与月度财务回顾依次合并并发布。签名版已重启，日常库升级至 schema 83，升级前已备份。见[任务卡](tasks/20261130-personal-okr-finance/TASK.md)。
 
