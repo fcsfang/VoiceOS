@@ -238,7 +238,7 @@ extension VoiceOSStore {
         let existing=Dictionary(uniqueKeysWithValues:input.existing.map { ($0.id,$0) })
         let incoming=Set(input.newSourceIDs)
         var seen=Set<String>(),usedGroups=Set<String>()
-        for proposal in proposals {
+        for (groupIndex, proposal) in proposals.enumerated() {
             let members=Set(proposal.sourceIDs)
             guard !members.isEmpty,members.count == proposal.sourceIDs.count,!members.isDisjoint(with:incoming),
                   seen.isDisjoint(with:members),members.isSubset(of:Set(sources.keys)),!proposal.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
@@ -250,8 +250,8 @@ extension VoiceOSStore {
             }
             guard members == expected else { throw VoiceOSError("连续表达不能遗漏原有分段或混入其他表达") }
             var cited=Set<String>()
-            for evidence in proposal.evidence {
-                guard members.contains(evidence.sourceID),!evidence.quote.isEmpty,sources[evidence.sourceID]?.text.contains(evidence.quote) == true else { throw VoiceOSError("连续表达的合并依据无法定位到原话") }
+            for (quoteIndex, evidence) in proposal.evidence.enumerated() {
+                guard members.contains(evidence.sourceID),!evidence.quote.isEmpty,sources[evidence.sourceID]?.text.contains(evidence.quote) == true else { throw VoiceOSError("连续表达第 \(groupIndex + 1) 组第 \(quoteIndex + 1) 条引文无法定位到原话，来源 \(evidence.sourceID)") }
                 cited.insert(evidence.sourceID)
             }
             guard cited == members else { throw VoiceOSError("连续表达需要逐段保留合并依据") }

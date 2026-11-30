@@ -1107,13 +1107,21 @@ final class CoreFlowTests: XCTestCase {
         let unsavedGroups=try await grouped.recordingExpressions()
         XCTAssertTrue(unsavedGroups.isEmpty)
         let acceptedGroupingDraft=try groupingReply("accepted-groups-draft",["groups":nativeGroups])
+        let firstGroup = try XCTUnwrap(nativeGroupingDraft.first)
+        let firstQuote = try XCTUnwrap(firstGroup.evidence.first)
+        var invalidDraft = nativeGroupingDraft
+        invalidDraft[0] = .init(existingID: firstGroup.existingID, sourceIDs: firstGroup.sourceIDs,
+                                title: firstGroup.title, summary: firstGroup.summary, reason: firstGroup.reason,
+                                evidence: [.init(sourceID: firstQuote.sourceID, quote: "原文中不存在的引文")] + firstGroup.evidence.dropFirst())
+        let invalidGroups=try JSONSerialization.jsonObject(with:JSONEncoder().encode(invalidDraft))
+        let invalidGroupingReview=try groupingReply("invalid-groups-review",["groups":invalidGroups])
         let acceptedGroupingReview=try groupingReply("accepted-groups-review",["groups":nativeGroups])
-        let recoveringGroupingTransport=FlowFollowupTransport([wrongGroups,acceptedGroupingDraft,wrongGroups,acceptedGroupingReview])
+        let recoveringGroupingTransport=FlowFollowupTransport([wrongGroups,acceptedGroupingDraft,wrongGroups,invalidGroupingReview,acceptedGroupingReview])
         let nativeGrouped=try await grouped.connectRecordingExpressions(using:nativeGroupingPort(recoveringGroupingTransport))
         XCTAssertEqual(nativeGrouped.count,2)
         XCTAssertTrue(nativeGrouped.allSatisfy { $0.responseIDs == ["accepted-groups-draft","accepted-groups-review"] })
         let groupingRequests=await recoveringGroupingTransport.requests
-        XCTAssertEqual(groupingRequests.count,4)
+        XCTAssertEqual(groupingRequests.count,5)
         for (index,data) in groupingRequests.enumerated() {
             let body=try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
             let messages=try XCTUnwrap(body["input"] as? [[String:Any]])
@@ -1123,6 +1131,7 @@ final class CoreFlowTests: XCTestCase {
             let sentContext=try XCTUnwrap(sentInput["context"] as? [String:Any])
             let sentSources=try XCTUnwrap(sentContext["sources"] as? [[String:Any]])
             XCTAssertEqual(sentSources.compactMap { $0["text"] as? String },nativeGroupingInput.context.sources.map(\.text))
+            XCTAssertTrue(sentSources.allSatisfy { $0["transcriptionReview"] == nil })
             if index == 1 || index == 3 {
                 XCTAssertEqual(payload["rejectedOutput"] as? String,String(decoding:try JSONSerialization.data(withJSONObject:["recordings":nativeGroups],options:[.sortedKeys]),as:UTF8.self))
                 XCTAssertTrue((payload["validationError"] as? String)?.contains("groups") == true)
@@ -1131,9 +1140,13 @@ final class CoreFlowTests: XCTestCase {
             }
             if index >= 2 {
                 let sentDraft=try XCTUnwrap(payload["draft"] as? [[String:Any]])
-                XCTAssertEqual(try JSONSerialization.data(withJSONObject:sentDraft,options:[.sortedKeys]),try JSONSerialization.data(withJSONObject:nativeGroups,options:[.sortedKeys]))
+                let expected = index == 4 ? invalidGroups : nativeGroups
+                XCTAssertEqual(try JSONSerialization.data(withJSONObject:sentDraft,options:[.sortedKeys]),try JSONSerialization.data(withJSONObject:expected,options:[.sortedKeys]))
             } else {
                 XCTAssertNil(payload["draft"])
+            }
+            if index == 4 {
+                XCTAssertTrue((payload["validationError"] as? String)?.contains(firstQuote.sourceID) == true)
             }
         }
         let grouping:any RecordingExpressionPort = fixture

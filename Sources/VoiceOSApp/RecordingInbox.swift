@@ -469,7 +469,8 @@ final class RecordingInbox: ObservableObject {
                         catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
                     }.value
                     guard currentStamp == stamp else { unstable = true; continue }
-                    guard canProcess(), folders.contains(where: { $0.id == folder.id && $0.enabled && $0.path == folder.path }) else { continue }
+                    guard folders.contains(where: { $0.id == folder.id && $0.enabled && $0.path == folder.path }) else { continue }
+                    guard canProcess() else { blocked = true; waitingForCondition += 1; continue }
                     if receipts.contains(digest) {
                         // 这个文件版本已经处理完：退役同路径上仍挂着的旧摘要条目，避免它们停在列表里。
                         for key in items.filter({ $0.value.folderID == folder.id && $0.value.path == path && $0.value.state != .processing && $0.key != digest }).map(\.key) {
@@ -557,6 +558,13 @@ final class RecordingInbox: ObservableObject {
         await receive(selected) { [weak self] outcomes in
             guard let self else { return }
             for entry in selected { self.finish(entry.digest,outcome:outcomes[entry.digest] ?? .needsAttention("本段整理没有完成回执，原件保留")) }
+            let enabledFolders = Set(self.folders.filter(\.enabled).map(\.id))
+            if self.items.values.contains(where: {
+                $0.state == .retryScheduled && enabledFolders.contains($0.folderID) &&
+                ($0.nextAttempt ?? .distantPast) <= self.now()
+            }) {
+                self.requestScan(after: 0.5)
+            }
         }
         scheduleFollowUp(unstable: unstable, blocked: blocked)
     }
