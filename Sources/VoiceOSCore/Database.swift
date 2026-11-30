@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 81
+    static let schemaVersion = 82
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1652,6 +1652,25 @@ final class Database {
                 )
                 """)
                 try execute("PRAGMA user_version=81")
+            }
+
+        case 81:
+            try transaction {
+                // 当月净结余作为储蓄关键结果的进展出处；同一月份与关键结果只保留一行建议。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_savings_suggestions (
+                  id TEXT PRIMARY KEY,
+                  month TEXT NOT NULL,
+                  key_result_id TEXT NOT NULL REFERENCES key_results(id),
+                  amount_cents INTEGER NOT NULL,
+                  state TEXT NOT NULL CHECK(state IN ('pending','adopted','dismissed')),
+                  corrects_progress_id TEXT,
+                  created_at TEXT NOT NULL,
+                  updated_at TEXT NOT NULL,
+                  UNIQUE(month, key_result_id)
+                )
+                """)
+                try execute("PRAGMA user_version=82")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
