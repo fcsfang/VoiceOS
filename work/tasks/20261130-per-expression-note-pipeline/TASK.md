@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-11-30
 updated: 2026-11-30
 branch: codex/per-expression-note-pipeline-20261130

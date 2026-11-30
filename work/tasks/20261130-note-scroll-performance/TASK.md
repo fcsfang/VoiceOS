@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-11-30
 updated: 2026-11-30
 branch: codex/note-scroll-performance-20261130
