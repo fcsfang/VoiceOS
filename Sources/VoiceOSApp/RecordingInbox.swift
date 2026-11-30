@@ -331,8 +331,10 @@ final class RecordingInbox: ObservableObject {
         pendingItems = items.values.sorted { $0.updatedAt > $1.updatedAt }
     }
     func acknowledgeCompleted(_ id:String) {
-        guard let item=items[id],item.state != .processing else { return }
-        finish(id,outcome:.completed)
+        guard let item = items[id] else { return }
+        recordProcessed(item)
+        status = "已完成：\(URL(fileURLWithPath: item.path).lastPathComponent)"
+        save()
     }
     func ignore(_ id: String) {
         guard let item = items[id], item.state != .processing else { return }
@@ -343,7 +345,7 @@ final class RecordingInbox: ObservableObject {
     private func recordProcessed(_ item: RecordingInboxItem) {
         receipts.insert(item.id); failures.remove(item.id); items[item.id] = nil
         // 同一文件先失败、重试后成功时，旧条目会留在入口里继续显示失败；一并清掉。
-        // 正在处理的条目不能清：它的 finish 找不到条目时扫描闸门就再也放不开了。
+        // 同路径的其他在途条目仍由本批处理结果结算。
         for key in items.filter({ $0.value.folderID == item.folderID && $0.value.path == item.path && $0.value.state != .processing }).map(\.key) {
             items[key] = nil; failures.remove(key)
         }
