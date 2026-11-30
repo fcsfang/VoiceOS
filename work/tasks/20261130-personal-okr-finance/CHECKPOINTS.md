@@ -161,3 +161,13 @@
 - 证据：合并提交 aa12daf；门禁日志 /tmp/wave7-*.log；fixtures 四份 CSV。
 - 下一步：解锁后财务真机验收（导入→统计→发送预览→AI 回顾→储蓄采纳与更正→12 月隔离→重启持久），写财务验收材料，开财务 PR，然后按停止条款给验收清单并删除唤醒任务。
 - 阻塞：屏幕锁定（等待用户解锁）。
+
+## 2026-11-30T05:18:00Z
+
+- 注：上文 05:40/06:30/07:05 三条标题误用了本地时间（当时未以 UTC 校准），本条起恢复真实 UTC。
+- 完成：财务项真机验收全部通过（隔离库 /tmp/fin-acc.GHYjg5nV，pid 84038 → 94152）。11 月样本数字与任务书逐项一致（收入 8,000 / 支出 1,500 / 结余 6,500 / 预算余额 500 / 储蓄 6,500/6,000 = 108%，截图 shot-f1-monthly.png）；12 月隔离（仅 t005，-200，shot-f3-december.jpg）；AI 回顾发送前预览 9 项汇总（AX 核验）→ 生成摘要 + 3 值得关注 + 2 下一步，全部可回溯本地汇总（evidence: finance-ai-review-ax-evidence.txt）；储蓄建议 6500 → 采纳 → key_result_progress 一笔有效进展（finance_review、observed_day 2026-11-30、evidence_key finance:2026-11:<kr>）；补记 t006 -100 → 重生成更正 6400 → 采纳后 supersedes 链且生效进展唯一；重生成幂等；重启后数据与界面一致；周回顾停滞分区联动列出该目标。
+- 追加验证：旧库升级（日常库只读 .backup 快照，schema 78 → 82，integrity true，原库未写）；导出→恢复（OKR 真实链库副本 80→82 + 财务行打包，voiceos-check export/restore，restored:true，财务 5 笔金额 580000 分、设置、建议、进展与真实认知链全部存活，FK 干净）。
+- 环境事件（已解，记录备查）：种子夹具曾有孤儿 model_attempts 行（缺 contexts 父）导致启动外键审计 fail-closed（「相关性历史引用缺失」）；包校验又依次拒收假上下文（快照不可解码、sources 为空）；均属夹具构造与既有审计策略，非产品缺陷，未改产品代码。真实链副本打包通过。
+- 证据：ACCEPTANCE-RUN-FINANCE.md、shot-f1-monthly.png、shot-f3-december.jpg、finance-ai-review-ax-evidence.txt；CLI 构建 BUILD_EXIT=0（共享锁）；日志 /tmp/fin-rt-export.json、/tmp/fin-migrate-read.json。
+- 下一步：验收材料收尾，提交推送，开财务 PR（base codex/personal-okr-frozen @ 9803530），给验收清单并删除本任务唤醒（任务书第 8 条）。
+- 阻塞：无。
