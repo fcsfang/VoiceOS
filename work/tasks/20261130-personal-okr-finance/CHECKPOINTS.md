@@ -119,3 +119,10 @@
 - 证据：/tmp/okr-probe-view.png（探针渲染截图，含完整建议卡）；/tmp/okr-dd.log（无打印）；候选与 dist codesign verify 均 0。
 - 下一步：U8 交付验证并入 → 重建候选 → 界面采纳 → 三张截图 → 侧库两项验证 → ACCEPTANCE-RUN.md → PR。
 - 阻塞：无（屏幕已解锁）。
+
+## 2026-11-30T03:05:00Z
+
+- 完成：OKR 项验收全部通过，材料就绪。主库完整链路：干净单条录音 → v2 提示词产出建议 3/4（引文逐字、计划排除）→ 界面采纳入历史（origin=note_suggestion）→ 目标详情 3/4 与「来源 笔记建议」→ 同材料重跑幂等（upsert 收敛、adopted 保持）→ 计划以行动存在而非进展 → 周回顾分区渲染（行值受卷区自动化限制，附 AX 证据）→ 重启后数据完好。缺陷实机复验：成员许可拦截（failed，错误点名来源与许可）、采纳回滚拦截（界面显示当前确认值 4 与非覆盖语义、库内无写入）、补录按录制日（2026-10-13）、busy 期入队 5 秒排空无重启、中性内容无误报、U8 渲染修复前后对比（探针）。已知限制与复验条件写入 ACCEPTANCE-RUN.md。
+- 证据：runtime/personal-okr-finance/acceptance/ACCEPTANCE-RUN.md、shot1/shot2/shot2b/shot3、okr-weekly-ax-evidence.txt；隔离库 /tmp/okr-final.CBa8xxI3（主）、/tmp/okr-side.sGVoMtpe（侧）、/tmp/okr-accept.0aEFIG（调试库，权限与回滚复验）。
+- 下一步：推送分支开 PR（独立评审入口）；等待用户验收决定合并；随后串行开始月度财务。
+- 阻塞：等待用户验收（按交付边界不自行合并）。
