@@ -461,8 +461,23 @@ def save_checkpoint(path, value):
     temporary.replace(path)
 
 
-def organize(folder):
+EARLIER_CONTEXT_INSTRUCTIONS = (
+    "earlier_understanding 是前面校正稿整理出的阶段性理解，带有原话和出处。"
+    "结合这些前情阅读当前段，判断这里是否接续、补充、改变或撤回之前的内容。"
+    "如果前情帮助解释这段话，就在 notes 中写清关系；以这次提供的校正稿为依据。"
+)
+
+
+def earlier_understanding(items):
+    fields = ("candidate_id", "recording", "title", "intent_type", "notes", "quote",
+              "start_ms", "end_ms", "spoken_deadline", "uncertain")
+    return [{key: item[key] for key in fields if key in item} for item in items]
+
+
+def organize(folder, earlier_items=()):
     transcript = reviewed_transcript(folder)
+    prior = earlier_understanding(earlier_items)
+    prior_digest = hashlib.sha256(json.dumps([EARLIER_CONTEXT_INSTRUCTIONS, prior], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     transcript_digest = hashlib.sha256(json.dumps([transcript, PROMPT, EXPRESSION_CONTEXT, model_identity()], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     source = json.loads((folder / "source.json").read_text())
     text, spans = transcript["text"], transcript["spans"]
@@ -474,7 +489,11 @@ def organize(folder):
     saved_file = folder / "意图候选.json"
     if saved_file.exists():
         saved = json.loads(saved_file.read_text())
-        if saved.get("coverage_version") == COVERAGE_VERSION and saved.get("transcript_digest") == transcript_digest and saved["windows"] and abs(saved["windows"][-1]["end_seconds"] - duration) < 0.1 and all(w["status"] in ["extracted_and_checked", "no_transcribed_speech"] for w in saved["windows"]):
+        if (saved.get("coverage_version") == COVERAGE_VERSION
+                and saved.get("transcript_digest") == transcript_digest
+                and saved.get("prior_digest", prior_digest) == prior_digest
+                and saved["windows"] and abs(saved["windows"][-1]["end_seconds"] - duration) < 0.1
+                and all(w["status"] in ["extracted_and_checked", "no_transcribed_speech"] for w in saved["windows"])):
             return saved["items"]
     items, windows = [], []
     untimed = any(s.get("startMS") is None or s.get("endMS") is None for s in spans)
@@ -492,6 +511,10 @@ def organize(folder):
         phase = "extract"
         instructions = PROMPT
         payload = {"continuous_expression": EXPRESSION_CONTEXT, "recording": folder.name, "window": "完整人工更正稿 · 未精确定位录音时间" if untimed else f"{stamp(start * 1000)}–{stamp(end * 1000)}", "text": excerpt, "transcription_review": transcript.get("transcription_review")}
+        earlier = prior + earlier_understanding(items)
+        if earlier:
+            payload["earlier_understanding"] = earlier
+            instructions += "\n" + EARLIER_CONTEXT_INSTRUCTIONS
         print(f"{folder.name} {phase} window {index} {payload['window']}", flush=True)
         result = ask(payload, instructions, folder / "model-results-v3" / transcript_digest[:16] / f"{index:02}-{phase}.json",
                      max_output_tokens=32768)
@@ -509,12 +532,17 @@ def organize(folder):
                                 citation_status="unlocated", notes=item["notes"] + "；引用需核对原话，未作为精确出处")
             items.append(grounded)
         windows.append({"start_seconds": start, "end_seconds": end, "status": "extracted"})
-        save_checkpoint(saved_file, {"items": items, "windows": windows})
+        save_checkpoint(saved_file, {"items": items, "windows": windows, "transcript_digest": transcript_digest,
+                                     "prior_digest": prior_digest})
     print(f"{folder.name} independent omission check against the complete transcript", flush=True)
-    audit = ask({"continuous_expression": EXPRESSION_CONTEXT, "recording": folder.name, "text": text,
-                 "previous_items": [{k: item[k] for k in ["title", "quote", "intent_type", "notes"]} for item in items]},
-                PROMPT + "\n这是整份逐字稿的跨段漏项复查。逐句通读完整原话，寻找初步清单遗漏的重要意图，检查跨段上下文、多个独立交付物、委托记录、以后要做的事。只返回新增遗漏，不删除初步清单。",
-                folder / "model-results-v3" / transcript_digest[:16] / "full-check-omissions-v3.json", max_output_tokens=32768)
+    audit_payload = {"continuous_expression": EXPRESSION_CONTEXT, "recording": folder.name, "text": text,
+                     "previous_items": [{k: item[k] for k in ["title", "quote", "intent_type", "notes"]} for item in items]}
+    audit_prompt = PROMPT + "\n这是整份逐字稿的跨段漏项复查。逐句通读完整原话，寻找初步清单遗漏的重要意图，检查跨段上下文、多个独立交付物、委托记录、以后要做的事。只返回新增遗漏，不删除初步清单。"
+    if prior:
+        audit_payload["earlier_understanding"] = prior
+        audit_prompt += "\n" + EARLIER_CONTEXT_INSTRUCTIONS
+    audit = ask(audit_payload, audit_prompt, folder / "model-results-v3" / transcript_digest[:16] / "full-check-omissions-v3.json",
+                max_output_tokens=32768)
     for n, item in enumerate(audit["items"], 1):
         found = locate(item["quote"], text, 0)
         grounded = dict(item, candidate_id=f"{folder.name}-full-check-{n}", recording=folder.name)
@@ -531,7 +559,8 @@ def organize(folder):
     for window in windows:
         if window["status"] == "extracted": window["status"] = "extracted_and_checked"
     save_checkpoint(saved_file, {"items": items, "windows": windows, "transcript_digest": transcript_digest,
-                                 "coverage_version": COVERAGE_VERSION, "full_transcript_coverage_checked": True})
+                                 "prior_digest": prior_digest, "coverage_version": COVERAGE_VERSION,
+                                 "full_transcript_coverage_checked": True})
     return items
 
 
@@ -750,7 +779,7 @@ def main():
             if not all(w["status"] in ["extracted_and_checked", "no_transcribed_speech"] for w in saved["windows"]):
                 raise ValueError("Complete extraction and omission checks are required")
             items.extend(saved["items"])
-        else: items.extend(organize(folder.resolve()))
+        else: items.extend(organize(folder.resolve(), items))
     if not args.extract_only and not args.review_transcript_only:
         merge([p.resolve() for p in args.folders], items, args.folders[0].resolve().parent,
               render_only=args.render_only)
