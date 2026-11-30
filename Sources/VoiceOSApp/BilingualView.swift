@@ -138,26 +138,12 @@ struct BilingualClient {
     private let endpoint: ResponsesEndpoint
     private let transport: any ModelHTTPTransport
 
-    init(transport: any ModelHTTPTransport = DirectModelHTTPTransport()) throws {
-        endpoint = try Self.configuredEndpoint()
+    init(endpoint: ResponsesEndpoint, transport: any ModelHTTPTransport = DirectModelHTTPTransport()) {
+        self.endpoint = endpoint
         self.transport = transport
     }
 
-    static var configuredModelName: String? { (try? configuredEndpoint())?.model }
-
-    private static func configuredEndpoint() throws -> ResponsesEndpoint {
-        guard let config = TextModelConfiguration.load(),
-              let address = URL(string: config.baseURL) else {
-            throw VoiceOSError("先在设置中选择文本模型")
-        }
-        guard TextModelHostPolicy.isAllowed(address) else {
-            throw VoiceOSError("文本服务地址未通过授权校验；请在设置中重新保存")
-        }
-        guard let key = TextModelKeychain.apiKey(), !key.isEmpty else {
-            throw VoiceOSError("钥匙串中的模型密钥不可用；请在设置中重新保存模型配置")
-        }
-        return try ResponsesEndpoint(baseURL: address, apiKey: key, model: config.model)
-    }
+    static var configuredModelName: String? { TextModelConfiguration.load()?.model }
 
     func translate(_ paragraphs: [BilingualParagraph]) async throws -> [String?] {
         let prompt = Bilingual.requestPrompt(paragraphs: paragraphs, target: Bilingual.target)
