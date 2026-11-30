@@ -10,7 +10,7 @@ final class PackageRoundTripChecks: XCTestCase {
     private static let addedIn51Tables = ["panorama_attempts", "panorama_steps", "panorama_theme_replies", "panorama_themes", "panorama_theme_batches", "panorama_theme_appearances"]
     private static let addedIn52Tables = ["material_notes"]
     private static let addedIn53Tables = ["goal_periods", "key_results", "key_result_progress"]
-    private static let addedIn54Tables = ["finance_transactions", "finance_month_settings"]
+    private static let addedIn54Tables = ["finance_transactions", "finance_month_settings", "finance_savings_suggestions"]
     private var base: URL!
     private var root: URL!
     private var input: URL!
@@ -435,6 +435,10 @@ final class PackageRoundTripChecks: XCTestCase {
                                                    numericValue: "3.50", evidenceKey: " package-evidence-1 ")
         let corrected = try await store.correctProgress(progressID: first.id, newNumericValue: "4")
         try await importFinanceFixture(store)
+        let suggestion = try await store.suggestFinanceSavings(month: "2026-11", keyResultID: keyResult.id)
+        XCTAssertEqual(suggestion.amountCents, 650_000)
+        XCTAssertEqual(suggestion.state, .pending)
+        XCTAssertNil(suggestion.correctsProgressID)
         let package = base.appendingPathComponent("package54-finance")
         try await store.exportPackage(to: package, includeMedia: true)
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: package.appendingPathComponent("manifest.json"))) as? [String: Any]
@@ -443,21 +447,22 @@ final class PackageRoundTripChecks: XCTestCase {
         let counts = try XCTUnwrap(manifest?["counts"] as? [String: Any])
         XCTAssertEqual(counts["finance_transactions"] as? Int, 5)
         XCTAssertEqual(counts["finance_month_settings"] as? Int, 2)
+        XCTAssertEqual(counts["finance_savings_suggestions"] as? Int, 1)
 
         let restoredRoot = base.appendingPathComponent("restored54-finance")
         try await VoiceOSStore.restorePackage(from: package, to: restoredRoot, inspector: NativeMediaInspector())
         let restored = try await openStore(restoredRoot)
-        try await assertFinanceRecords(restored)
+        try await assertFinanceRecords(restored, suggestion: suggestion, keyResultID: keyResult.id)
         try await assertGoalRecords(restored, goal: goal, keyResult: keyResult, first: first, corrected: corrected)
 
         let againRoot = base.appendingPathComponent("restored54-finance-again")
         try await VoiceOSStore.restorePackage(from: package, to: againRoot, inspector: NativeMediaInspector())
         let restoredAgain = try await openStore(againRoot)
-        try await assertFinanceRecords(restoredAgain)
+        try await assertFinanceRecords(restoredAgain, suggestion: suggestion, keyResultID: keyResult.id)
         try await assertGoalRecords(restoredAgain, goal: goal, keyResult: keyResult, first: first, corrected: corrected)
     }
 
-    private func assertFinanceRecords(_ restored: VoiceOSStore) async throws {
+    private func assertFinanceRecords(_ restored: VoiceOSStore, suggestion: FinanceSavingsSuggestion, keyResultID: String) async throws {
         let november = try await restored.financeTransactions(inMonth: "2026-11")
         XCTAssertEqual(november, [
             FinanceTransaction(transactionID: "t001", day: "2026-11-02", kind: .income, amountCents: 800_000, category: "工资"),
@@ -496,5 +501,29 @@ final class PackageRoundTripChecks: XCTestCase {
         XCTAssertEqual(settings[0]["savings_goal_cents"], "1000000")
         XCTAssertNil(settings[1]["savings_goal_cents"])
         XCTAssertEqual(settings.map { $0["savings_type"] ?? "" }, ["integer", "null"])
+
+        let storedSuggestionValue = try await restored.financeSavingsSuggestion(month: "2026-11", keyResultID: keyResultID)
+        let storedSuggestion = try XCTUnwrap(storedSuggestionValue)
+        XCTAssertEqual(storedSuggestion.id, suggestion.id)
+        XCTAssertEqual(storedSuggestion.month, "2026-11")
+        XCTAssertEqual(storedSuggestion.keyResultID, keyResultID)
+        XCTAssertEqual(storedSuggestion.amountCents, 650_000)
+        XCTAssertEqual(storedSuggestion.state, .pending)
+        XCTAssertNil(storedSuggestion.correctsProgressID)
+
+        let savingsRows = try db.query("SELECT id,month,key_result_id,amount_cents,state,corrects_progress_id,typeof(id) AS id_type,typeof(amount_cents) AS amount_type FROM finance_savings_suggestions")
+        XCTAssertEqual(savingsRows.count, 1)
+        let savingsRow = try XCTUnwrap(savingsRows.first)
+        XCTAssertNotNil(UUID(uuidString: savingsRow["id"] ?? ""))
+        XCTAssertEqual(savingsRow["id_type"], "text")
+        XCTAssertEqual(savingsRow["month"], "2026-11")
+        XCTAssertEqual(savingsRow["key_result_id"], keyResultID)
+        XCTAssertEqual(savingsRow["amount_cents"], "650000")
+        XCTAssertEqual(savingsRow["amount_type"], "integer")
+        XCTAssertEqual(savingsRow["state"], "pending")
+        XCTAssertNil(savingsRow["corrects_progress_id"])
+        XCTAssertEqual(try db.query("SELECT count(*) AS n FROM (SELECT month,key_result_id FROM finance_savings_suggestions GROUP BY month,key_result_id HAVING count(*)>1)").first?["n"], "0")
+        XCTAssertEqual(try db.query("SELECT count(*) AS n FROM finance_savings_suggestions s LEFT JOIN key_results k ON k.id=s.key_result_id WHERE k.id IS NULL").first?["n"], "0")
+        XCTAssertTrue(try db.query("PRAGMA foreign_key_check").isEmpty)
     }
 }

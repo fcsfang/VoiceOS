@@ -63,7 +63,7 @@ private enum PackageLayout {
     static let version52Tables = version51Tables + addedIn52Tables
     static let addedIn53Tables = ["goal_periods", "key_results", "key_result_progress"]
     static let version53Tables = version52Tables + addedIn53Tables
-    static let addedIn54Tables = ["finance_transactions", "finance_month_settings"]
+    static let addedIn54Tables = ["finance_transactions", "finance_month_settings", "finance_savings_suggestions"]
     static let version54Tables = version53Tables + addedIn54Tables
     static let currentVersion = 54
     static let optionalTables: Set<String> = ["action_recurrence", "source_entities"]
