@@ -1,8 +1,8 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-11-30
 updated: 2026-11-30
-branch: codex/personal-okr-20261130
+branch: codex/finance-after-okr-20261130
 pr: 259, 260
 owner: main-session
 ---
@@ -117,13 +117,11 @@ t005,2026-12-01,expense,-200.00,餐饮
 
 ## 当前状态
 
-两项均验收完成，交付就绪。月度财务：F1–F5 全部并入（迁移 81/82、包 54），集成门禁 `swift build` 0 / 全量 616 项测试 0 失败 / 边界检查 0，候选重建（`036fe2c`，日常 dist 未动）。真机验收在隔离库 `/tmp/fin-acc.GHYjg5nV`（空库 78→82）完成：11 月样本数字逐项一致（收入 8,000 / 支出 1,500 / 结余 6,500 / 预算余额 500 / 储蓄 108%）、12 月隔离、AI 回顾发送前预览 9 项汇总 → 生成结果全部可回溯本地摘要、储蓄建议采纳（finance_review、月末观测日、evidence_key 幂等键）→ 账本变化更正 6400 → 采纳后单一有效进展 → 重生成幂等、重启持久、周回顾停滞分区联动。另完成：旧库升级（日常库只读快照 78→82，integrity true）、导出恢复（真实认知链库副本 + 财务行，restore `{"restored":true}`，数据全存活）。环境限制（CSV 面板与卷区不可自动化、夹具说明）见 `runtime/personal-okr-finance/acceptance/ACCEPTANCE-RUN-FINANCE.md`。
-
-OKR 项验收完成。修复链：独立验收三项阻塞（U7：成员授权、采纳基线、补录归期）与验收核查两缺陷（U6：提示词 v2 相对增量、唤醒滞留；U8：建议分区渲染）全部并入，集成门禁构建 0 / 全量 607 项测试 0 失败 / 边界检查 0。最终验收在全新隔离库完成：任务书场景全部通过——自动入口转写逐字、目标周期（真实界面）、干净单条录音产出建议 3/4（引文逐字、计划排除）、界面采纳入历史（来源 笔记建议）、同材料重跑幂等仍 3/4、周回顾分区渲染、重启持久。三项阻塞与 U6 排空亦有实机复验（成员许可拦截、采纳回滚拦截、补录按录制日、busy 期入队 5 秒排空无重启）。已知环境限制与复验条件见 `runtime/personal-okr-finance/acceptance/ACCEPTANCE-RUN.md`。候选构建就绪（日常 dist 未动）。PR 已开，等用户验收决定合并。
+财务导入和本地月结已在隔离界面复验。个人 OKR 的复验修复已接入，覆盖模型运行期间的新进展、明确编辑后采纳、重新分析和录制日期优先级。两项的评审范围已拆分，原有验收记录与后续复验记录均保存在 `runtime/personal-okr-finance/acceptance/`。
 
 ## 下一步
 
-两项交付完成（分支、候选构建、验收材料、独立评审入口就绪）。等待用户验收决定合并与日常版替换；按任务书（8）本轮收尾并删除定时唤醒，等待期间不启动新工作。可选复验：交互会话中手选 `runtime/personal-okr-finance/acceptance/fixtures/nov-*.csv` 走一遍导入预检与导入。
+等待评审与用户的合并授权。先集成个人 OKR，再核对财务 PR 的差异和目标分支。
 
 ## 验证
 
@@ -131,6 +129,5 @@ OKR 项验收完成。修复链：独立验收三项阻塞（U7：成员授权�
 
 ## 链接
 
-- 分支：`codex/personal-okr-20261130`（两项串行交付，同一分支；财务以 OKR 完成点 `9803530` 为父分支评审基线 `codex/personal-okr-frozen`）。
-- PR：OKR 项 https://github.com/fcsfang/VoiceOS/pull/259 （独立评审入口，合并待用户验收决定）。
-- PR：财务项 https://github.com/fcsfang/VoiceOS/pull/260 （base `codex/personal-okr-frozen` @ `9803530`，仅含财务差异；合并待用户验收决定）。
+- [个人 OKR PR #261](https://github.com/fcsfang/VoiceOS/pull/261)，目标为 `main`。
+- [月度财务 PR #262](https://github.com/fcsfang/VoiceOS/pull/262)，父分支为 `codex/okr-acceptance-fixes-20261130`。
