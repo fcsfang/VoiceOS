@@ -1,5 +1,7 @@
 # 项目状态
 
+- 2026-11-30 连续表达请求去重修复已用日常库副本复验，13 组通过校验。见[任务卡](tasks/20261130-recording-grouping-payload/TASK.md)。
+
 - 2026-11-30 录音收件箱笔记阻塞修复已发布，原收件箱未完成条目已恢复排队，见[任务卡](tasks/20261130-recording-note-unblock/TASK.md)。
 
 - 2026-11-30 个人 OKR 与月度财务回顾依次合并并发布。签名版已重启，日常库升级至 schema 83，升级前已备份。见[任务卡](tasks/20261130-personal-okr-finance/TASK.md)。
