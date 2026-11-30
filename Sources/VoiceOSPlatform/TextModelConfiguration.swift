@@ -1,8 +1,7 @@
 import Foundation
 import VoiceOSCore
 
-/// 应用内部维护的文本模型配置：地址、模型型号与思考强度。密钥不在这里，
-/// 只进系统钥匙串；设置页直接编辑这些值，不再依赖外部 .env 文件。
+/// 由设置页维护的文本模型地址、型号和思考强度。密钥由本地凭据文件保存。
 public struct TextModelConfiguration: Codable, Equatable, Sendable {
     public var baseURL: String
     public var model: String
@@ -57,24 +56,45 @@ public struct TextModelConfiguration: Codable, Equatable, Sendable {
     }
 }
 
-/// 密钥只存系统钥匙串，不写入 UserDefaults、不打印。
-public enum TextModelKeychain {
-    private static let item = KeychainCredential(service: "local.voiceos.textmodel", account: "apiKey")
-
-    public static func apiKey() -> String? {
-        guard let key = item.load(), !key.isEmpty else { return nil }
-        return key
+/// 本地模型凭据与服务地址绑定，独立于 SQLite、迁移包和 UserDefaults。
+public enum TextModelCredentialFile {
+    private struct Credential: Codable {
+        let serviceAddress: URL
+        let apiKey: String
     }
 
-    public static func save(_ key: String) throws {
-        do {
-            try item.save(key)
-        } catch let error as KeychainCredentialError {
-            throw VoiceOSError(error.operation == .add ? "无法保存模型密钥到钥匙串" : "无法更新钥匙串中的模型密钥")
+    private static func file(in root: URL) -> URL {
+        root.appendingPathComponent("ModelCredentials", isDirectory: true)
+            .appendingPathComponent("text-model.json", isDirectory: false)
+    }
+
+    public static func apiKey(for address: URL, in root: URL) -> String? {
+        guard let data = try? Data(contentsOf: file(in: root)),
+              let entry = try? JSONDecoder().decode(Credential.self, from: data),
+              entry.serviceAddress == address, !entry.apiKey.isEmpty else { return nil }
+        return entry.apiKey
+    }
+
+    public static func save(_ key: String, for address: URL, in root: URL) throws {
+        guard !key.isEmpty, TextModelHostPolicy.isAllowed(address) else {
+            throw VoiceOSError("服务地址或模型密钥无效")
         }
+        let url = file(in: root)
+        let directory = url.deletingLastPathComponent()
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true,
+                                    attributes: [.posixPermissions: 0o700])
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        let data = try JSONEncoder().encode(Credential(serviceAddress: address, apiKey: key))
+        try data.write(to: url, options: .atomic)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
-    public static func delete() {
-        item.delete()
+    public static func clear(in root: URL) throws {
+        do {
+            try FileManager.default.removeItem(at: file(in: root))
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        }
     }
 }

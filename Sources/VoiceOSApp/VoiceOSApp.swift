@@ -1333,10 +1333,9 @@ final class ControlCenter: ObservableObject {
             restoreSpeechSelection()
             let storedModelConfig = UserDefaults.standard.object(forKey: TextModelConfiguration.defaultsKey) != nil
             if let config = TextModelConfiguration.load() {
-                // 应用内部配置是权威：存在但读不到密钥时明确报告，绝不回退去覆盖它。
                 if !restoreInternalTextModelConfiguration(config) {
                     textModels = nil
-                    modelConfigIssue = "模型配置存在，但钥匙串中的密钥或服务地址不可用；请在设置中重新保存"
+                    modelConfigIssue = "未找到此服务地址的本机模型密钥，请在设置中保存密钥或导入配置"
                     modelSummary = "模型配置需要重新保存"
                     status = modelConfigIssue ?? ""
                 }
@@ -1349,8 +1348,8 @@ final class ControlCenter: ObservableObject {
             } else if UserDefaults.standard.bool(forKey: "voiceos.textModelConfigurationCleared.v1") {
                 // The user cleared the configuration in settings; do not fall
                 // back to the bundle's development .env on the next launch.
-            } else if let path = ProcessInfo.processInfo.environment["VOICEOS_MODEL_CONFIG_FILE"] ?? UserDefaults.standard.string(forKey: "voiceos.textModelConfigPath.v1") ?? Bundle.main.object(forInfoDictionaryKey: "VoiceOSModelConfigurationPath") as? String {
-                configureTextModel(URL(fileURLWithPath: path), resume: false)
+            } else if let file = configuredTextModelFile {
+                configureTextModel(file, resume: false)
             }
             await refresh(.full)
             StartupTrace.mark("start.refreshDone")
@@ -1844,17 +1843,9 @@ final class ControlCenter: ObservableObject {
     }
     private func configureTextModel(_ file: URL, resume: Bool = true) {
         do {
-            // 文件只作为导入入口：读取后把地址、密钥、模型与强度迁移进应用内部
-            // 配置（密钥进钥匙串），之后不再依赖这个文件。
             let settings = try LocalTextModel.inspect(file)
             let suite = try LocalTextModel.loadSuite(settings: settings, segmentRequestTimeout: 600, segmentStreaming: true)
-            do {
-                try TextModelKeychain.save(settings.key)
-            } catch {
-                status = "无法把导入配置的密钥写入系统钥匙串：" + error.localizedDescription + "（请在弹窗中点「允许」后重试）"
-                reportWorkspaceError(status, retry: .textModel)
-                return
-            }
+            try TextModelCredentialFile.save(settings.key, for: settings.address, in: configuredLibraryRoot)
             TextModelConfiguration(baseURL: settings.address.absoluteString, model: settings.model,
                                    noteEffort: settings.noteEffort, topicEffort: settings.topicEffort,
                                    reviewEffort: settings.reviewEffort).save()
@@ -1877,14 +1868,8 @@ final class ControlCenter: ObservableObject {
                                                   noteEffort: config.noteEffort, topicEffort: config.topicEffort,
                                                   reviewEffort: config.reviewEffort),
                 segmentRequestTimeout: 600, segmentStreaming: true)
-            // 密钥没变时不重写钥匙串：只改型号或强度不该因为钥匙串锁定而保存失败。
-            if apiKey != (TextModelKeychain.apiKey() ?? "") {
-                do {
-                    try TextModelKeychain.save(apiKey)
-                } catch {
-                    status = "无法把密钥保存到系统钥匙串：" + error.localizedDescription + "（请在弹窗中点「允许」后重试）"
-                    return false
-                }
+            if apiKey != savedTextModelKey(for: config) {
+                try TextModelCredentialFile.save(apiKey, for: url, in: configuredLibraryRoot)
             }
             config.save()
             UserDefaults.standard.removeObject(forKey: "voiceos.textModelConfigPath.v1")
@@ -1904,7 +1889,7 @@ final class ControlCenter: ObservableObject {
             return "服务地址须为 https://api.openai.com/v1 或 https://api.chiyi.cc/v1（不带端口、查询或子路径）"
         }
         let url = ResponsesEndpoint.url(for: base)
-        guard !apiKey.isEmpty else { return "没有可用的密钥：请填写后点「保存并启用」（若已在弹窗中拒绝钥匙串访问，请允许后重试）" }
+        guard !apiKey.isEmpty else { return "没有可用的密钥，请在设置中填写后保存" }
         let payload: [String: Any] = ["model": config.model, "store": false,
             "reasoning": ["effort": "minimal"], "max_output_tokens": 32, "truncation": "disabled",
             "instructions": "你是连通性探针。只回复两个字符：ok",
@@ -1927,10 +1912,32 @@ final class ControlCenter: ObservableObject {
             return "连接失败：" + error.localizedDescription + " · \(url.absoluteString)"
         }
     }
-    /// 启动时优先使用应用内部配置；没有时才回退到开发用的配置文件路径。
+    private var configuredTextModelFile: URL? {
+        let path = ProcessInfo.processInfo.environment["VOICEOS_MODEL_CONFIG_FILE"]
+            ?? UserDefaults.standard.string(forKey: "voiceos.textModelConfigPath.v1")
+            ?? Bundle.main.object(forInfoDictionaryKey: "VoiceOSModelConfigurationPath") as? String
+        return path.map { URL(fileURLWithPath: $0) }
+    }
+
+    func savedTextModelKey(for config: TextModelConfiguration) -> String? {
+        guard let config = config.validated(), let url = URL(string: config.baseURL) else { return nil }
+        return TextModelCredentialFile.apiKey(for: url, in: configuredLibraryRoot)
+    }
+
+    private func migrateTextModelKey(for url: URL) -> String? {
+        guard let file = configuredTextModelFile, let settings = try? LocalTextModel.inspect(file),
+              settings.address == url else { return nil }
+        do {
+            try TextModelCredentialFile.save(settings.key, for: url, in: configuredLibraryRoot)
+            return settings.key
+        } catch {
+            return nil
+        }
+    }
+
     private func restoreInternalTextModelConfiguration(_ config: TextModelConfiguration) -> Bool {
-        guard let key = TextModelKeychain.apiKey(),
-              let url = URL(string: config.baseURL),
+        guard let config = config.validated(), let url = URL(string: config.baseURL),
+              let key = savedTextModelKey(for: config) ?? migrateTextModelKey(for: url),
               let suite = try? LocalTextModel.loadSuite(
                 settings: LocalTextModel.Settings(address: url, key: key, model: config.model,
                                                   noteEffort: config.noteEffort, topicEffort: config.topicEffort,
@@ -1970,6 +1977,13 @@ final class ControlCenter: ObservableObject {
     /// Clears every model port so AI entries read as unconfigured, and remembers
     /// the choice so the bundle's development .env is not reloaded on launch.
     func clearTextModel() {
+        do {
+            try TextModelCredentialFile.clear(in: configuredLibraryRoot)
+        } catch {
+            status = "无法清除本机模型密钥：" + error.localizedDescription
+            reportWorkspaceError(status, retry: .textModel)
+            return
+        }
         relevance.cancel()
         topicAttemptDigest = nil
         textModels = nil
@@ -1978,7 +1992,6 @@ final class ControlCenter: ObservableObject {
         modelSummary = "尚未配置文本模型"
         UserDefaults.standard.removeObject(forKey: "voiceos.textModelConfigPath.v1")
         TextModelConfiguration.clear()
-        TextModelKeychain.delete()
         UserDefaults.standard.set(true, forKey: "voiceos.textModelConfigurationCleared.v1")
         status = "已清除文本模型配置；AI 功能暂停，直到重新选择配置"
     }
