@@ -1,9 +1,9 @@
 ---
-status: in_review
+status: done
 started: 2026-11-30
 updated: 2026-11-30
 branch: codex/finance-after-okr-20261130
-pr: 259, 260
+pr: 261, 262
 owner: main-session
 ---
 
@@ -117,11 +117,11 @@ t005,2026-12-01,expense,-200.00,餐饮
 
 ## 当前状态
 
-财务导入和本地月结已在隔离界面复验。个人 OKR 的复验修复已接入，覆盖模型运行期间的新进展、明确编辑后采纳、重新分析和录制日期优先级。两项的评审范围已拆分，原有验收记录与后续复验记录均保存在 `runtime/personal-okr-finance/acceptance/`。
+财务导入和本地月结已在隔离界面复验。个人 OKR 的复验修复已接入，覆盖模型运行期间的新进展、明确编辑后采纳、重新分析和录制日期优先级。两项已进入 `main`，合并代码通过 617 项 Swift 测试及架构边界检查。原有验收记录与后续复验记录均保存在 `runtime/personal-okr-finance/acceptance/`。
 
 ## 下一步
 
-等待评审与用户的合并授权。先集成个人 OKR，再核对财务 PR 的差异和目标分支。
+两项按用户授权依次合并。已将 `651b2b1` 对应的签名构建安装为日常版并重启。隔离副本和日常库均完成 schema 78 → 83 升级，升级前备份留存。
 
 ## 验证
 
@@ -130,4 +130,4 @@ t005,2026-12-01,expense,-200.00,餐饮
 ## 链接
 
 - [个人 OKR PR #261](https://github.com/fcsfang/VoiceOS/pull/261)，目标为 `main`。
-- [月度财务 PR #262](https://github.com/fcsfang/VoiceOS/pull/262)，父分支为 `codex/okr-acceptance-fixes-20261130`。
+- [月度财务 PR #262](https://github.com/fcsfang/VoiceOS/pull/262)，在个人 OKR 合并后改为以 `main` 为目标并合并。
