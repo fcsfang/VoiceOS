@@ -1,3 +1,4 @@
 # 检查点
 
 - 2026-12-01T17:41:05Z 程序开工。任务卡建立；分支 `codex/finance-center-20261202` 基于 `76ca6ba`（spec 归档）。基线核对：origin/main `8f6d6b5`、schema 83、包格式 54、#272 MERGEABLE、#277 CONFLICTING。波 0（F01 候选整合与数据形状契约）派发 poteto-agent（fable max）。建立会话内 30 分钟定时唤醒（8/38 分，prompt 含「财务中心程序唤醒」）。
+- 2026-12-01T17:53:06Z 波 0（F01）完成。整合 #272 全量（合并 `d564a51`）；摘取 #277 财务入口与路由 `0adad1b`（WorkspaceView、WeeklyReviewView、MonthlyFinanceView），排除目标导航、笔记阅读状态及其迁移与测试；确认 schema 84 与迁移包 55，补 83→84 迁移测试 `5d16b42`；平台账单与通用 CSV 经同一 preflight/import 路径，行级错误、去重摘要与整批确认有回归测试；数据形状契约 `09563b8`（FinanceAccount、FinanceBalanceObservation、FinanceImportCandidate、FinanceReservation、FinanceSnapshot）附 JSON 往返单测。门禁：`swift build` 0，`swift test -j 4` 0（622 项 0 失败），`check_architecture.py` 0。未启动应用、未写日常库。
