@@ -92,7 +92,7 @@ final class FinanceAccountsChecks: XCTestCase {
          ('p-debt','信用账单','debt',480000,'2026-11-28')
         """)
         try db.execute("PRAGMA user_version=84")
-        XCTAssertGreaterThan(Database.schemaVersion, 84)
+        XCTAssertGreaterThanOrEqual(Database.schemaVersion, 85)
 
         let databaseURL = root.appendingPathComponent("voiceos.sqlite")
         let migrated = try Database(databaseURL)
