@@ -4,9 +4,10 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
     private let endpoint: ResponsesEndpoint
     private let model: String
     private let transport: any ModelHTTPTransport
+    private let generationTransport: any ModelHTTPTransport
     private let deadline: TimeInterval
     private let effort: String
-    static let promptVersion = "material-note-v8"
+    static let promptVersion = "material-note-v9"
     static let schemaVersion = "note-v5"
     static let outputTokens = 32768
     static let instructions = """
@@ -31,11 +32,13 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
     只输出指定 JSON。
     """
     public init(baseURL: URL, apiKey: String, model: String,
-                transport: any ModelHTTPTransport = DirectModelHTTPTransport(),
+                transport: (any ModelHTTPTransport)? = nil,
                 deadline: TimeInterval = 600, effort: String = "high") throws {
         endpoint = try ResponsesEndpoint(baseURL: baseURL, apiKey: apiKey, model: model)
         guard deadline.isFinite, deadline > 0 else { throw VoiceOSError("笔记生成时限无效") }
-        self.model = model; self.transport = transport; self.deadline = deadline
+        self.model = model; self.deadline = deadline
+        self.transport = transport ?? DirectModelHTTPTransport()
+        self.generationTransport = transport ?? DirectStreamingModelHTTPTransport()
         self.effort = effort
     }
     public var identity: MaterialNoteAttemptIdentity {
@@ -45,6 +48,13 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
 
     public func writeNote(_ request: MaterialNoteRequest) async throws -> MaterialNote {
         guard !request.members.isEmpty else { throw VoiceOSError("没有可整理的材料") }
+        async let inventory = sourceInventory(request)
+        let draft = try await writeDraft(request)
+        let reviewed = try await reviewSourceCoverage(draft, request: request, sourcePoints: inventory)
+        return MaterialNoteAnchoring.anchored(reviewed, members: request.members)
+    }
+
+    private func writeDraft(_ request: MaterialNoteRequest) async throws -> MaterialNote {
         let string: [String: Any] = ["type": "string"]
         let nullableString: [String: Any] = ["anyOf": [["type": "string"], ["type": "null"]]]
         let quote: [String: Any] = ["type": "object", "properties": ["sourceID": string, "quote": string],
@@ -95,7 +105,7 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
             "max_output_tokens": Self.outputTokens, "truncation": "disabled", "instructions": instructions,
             "input": [["role": "user", "content": try VoiceOSStore.relevanceJSON(input)]],
             "text": ["format": ["type": "json_schema", "name": "voiceos_material_note", "strict": true, "schema": schema]]]
-        let envelope = try await send(payload, operation: "笔记生成")
+        let envelope = try await send(payload, operation: "笔记生成", transport: generationTransport)
         if envelope.status == .incomplete || (envelope.outputTokens ?? 0) >= Self.outputTokens {
             throw VoiceOSError("笔记生成超过长度上限，已停止；原资料保留，可重试")
         }
@@ -170,10 +180,8 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
             sourceIDs: Set(request.members.map(\.sourceID)))
         guard !sanitizedBlocks.isEmpty else { throw VoiceOSError("笔记板没有可用内容，未保存") }
         // 旧形状回退时保留 sections/closing（旧契约与测试仍成立）；新形状为空。
-        let note = MaterialNote(title: body.title, lead: body.lead, sections: legacySections,
-                                closing: legacyClosing, blocks: sanitizedBlocks)
-        let reviewed = try await reviewSourceCoverage(note, request: request)
-        return MaterialNoteAnchoring.anchored(reviewed, members: request.members)
+        return MaterialNote(title: body.title, lead: body.lead, sections: legacySections,
+                            closing: legacyClosing, blocks: sanitizedBlocks)
     }
 
     struct NoteInput: Encodable {
@@ -218,17 +226,18 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
             "max_output_tokens": Self.outputTokens, "truncation": "disabled", "instructions": instructions,
             "input": [["role": "user", "content": try VoiceOSStore.relevanceJSON(input)]],
             "text": ["format": ["type": "json_schema", "name": name, "strict": true, "schema": schema]]]
-        let reply = try await send(payload, operation: operation)
+        let reply = try await send(payload, operation: operation, transport: generationTransport)
         guard reply.status == .completed, let text = reply.text else {
             throw VoiceOSError(operation + "未完整返回，可重试；原资料保留")
         }
         return try JSONDecoder().decode(Output.self, from: Data(text.utf8))
     }
 
-    private func send(_ payload: [String: Any], operation: String) async throws -> ResponsesEnvelope {
+    private func send(_ payload: [String: Any], operation: String,
+                      transport: (any ModelHTTPTransport)? = nil) async throws -> ResponsesEnvelope {
         let data = try JSONSerialization.data(withJSONObject: payload)
         let request = endpoint.request(body: data, timeout: deadline)
-        let transport = self.transport, sendRequest = request
+        let transport = transport ?? self.transport, sendRequest = request
         let response = try await withModelDeadline(seconds: deadline, operation: operation) { try await transport.send(sendRequest) }
         guard response.status == 200 else { throw VoiceOSError(operation + " HTTP \(response.status)，可重试；原资料保留") }
         let envelope = try ResponsesEnvelope.parse(response.body)

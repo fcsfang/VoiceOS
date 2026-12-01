@@ -206,7 +206,7 @@ final class MaterialNotePortChecks: XCTestCase {
         let note = try await port.writeNote(.init(members: [source]))
         let paragraphs = try XCTUnwrap(note.blocks?.first?.paragraphs)
         XCTAssertEqual(paragraphs.map(\.text), ["我想先做好产品。", "下次会先请同事试用。", "方向仍由我决定。"])
-        XCTAssertEqual(paragraphs[1].anchors.first?.spanID, "s3")
+        XCTAssertEqual(paragraphs[1].anchors.last?.spanID, "s3")
         XCTAssertEqual(paragraphs[1].anchors.first?.transcriptVersionID, "v1")
     }
 
@@ -215,7 +215,7 @@ final class MaterialNotePortChecks: XCTestCase {
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v8")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v9")
         XCTAssertEqual(port.identity.schemaVersion, "note-v5")
     }
 }
@@ -228,36 +228,43 @@ private actor SourceReviewTransport: ModelHTTPTransport {
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
         let format = (payload["text"] as? [String: Any])?["format"] as? [String: Any]
         let body: [String: Any]
-        switch (calls, format?["name"] as? String) {
-        case (1, "voiceos_material_note"):
+        switch format?["name"] as? String {
+        case "voiceos_material_note":
             body = ["title": "产品方向", "blocks": [["kind": "text", "paragraphs": [
                 ["text": "我想先做好产品。", "quotes": []],
                 ["text": "方向仍由我决定。", "quotes": []]
             ]]]]
-        case (2, "voiceos_note_source_inventory"):
+        case "voiceos_note_source_inventory":
             let inputs = try XCTUnwrap(payload["input"] as? [[String: String]])
             let content = try XCTUnwrap(inputs.first?["content"])
             let inventory = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
             XCTAssertNil(inventory["draft"])
             body = ["points": [
-                ["point": "先请同事试用。", "quotes": [["sourceID": "a", "quote": "下次先请同事试用。"]]]
+                ["point": "不上班也有收入。", "quotes": [["sourceID": "a", "quote": "愿望是不上班也有收入。"]]],
+                ["point": "先请同事试用。", "quotes": [["sourceID": "a", "quote": "下次先请同事试用。"]]],
+                ["point": "可以公开。", "quotes": [["sourceID": "a", "quote": "完成前可以公开。"]]]
             ]]
-        case (3, "voiceos_note_source_review"):
+        case "voiceos_note_source_review":
+            XCTAssertEqual(calls, 3)
             body = ["supplements": [
-                ["blockID": "b0", "afterParagraph": 0, "text": "不上班就失去收入。",
-                 "quotes": [["sourceID": "a", "quote": "愿望是不上班也有收入。"]]],
-                ["blockID": "b0", "afterParagraph": 0, "text": "下次会先请同事试用。",
-                 "quotes": [["sourceID": "a", "quote": "下次先请同事试用。"]]],
+                ["blockID": "b0", "afterParagraph": 0, "text": "不上班就失去收入。下次会先请同事试用。",
+                 "pointIndices": [0, 1]],
+                ["blockID": "b0", "afterParagraph": 0, "text": "上班是唯一的收入来源。",
+                 "pointIndices": [0]],
                 ["blockID": "b0", "afterParagraph": 0, "text": "完成前可以公开。",
-                 "quotes": [["sourceID": "a", "quote": "完成前可以公开。"]]]
+                 "pointIndices": [2]]
             ]]
-        case (4, "voiceos_note_source_verification"):
+        case "voiceos_note_source_verification":
+            XCTAssertEqual(calls, 4)
             let inputs = try XCTUnwrap(payload["input"] as? [[String: String]])
             let content = try XCTUnwrap(inputs.first?["content"])
             let verification = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
             let candidates = try XCTUnwrap(verification["candidates"] as? [[String: Any]])
             XCTAssertEqual(candidates.compactMap { $0["index"] as? Int }, [0, 1])
-            body = ["accepted": [1]]
+            body = ["accepted": [], "excerpts": [
+                ["index": 0, "text": "下次会先请同事试用。"],
+                ["index": 1, "text": "校验器新写的句子。"]
+            ]]
         default:
             throw VoiceOSError("unexpected note response stage")
         }
