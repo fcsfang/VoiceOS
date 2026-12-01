@@ -8,10 +8,10 @@ import VoiceOSPlatform
 // One navigation state owns the workspace. Discussion is a sibling, so expanding
 // it never replaces the reading view or its disclosure/scroll state.
 enum WorkspacePage: Hashable {
-    case themes, materials, notes, note(String), monitor, actions, initiate, source(String), delivery(String), task(String), settings, capture, search, tool(String)
+    case themes, materials, notes, note(String), monitor, actions, finance, initiate, source(String), delivery(String), task(String), settings, capture, search, tool(String)
     var isTopLevel: Bool {
         switch self {
-        case .themes, .materials, .notes, .monitor, .actions, .initiate, .settings: true
+        case .themes, .materials, .notes, .monitor, .actions, .finance, .initiate, .settings: true
         default: false
         }
     }
@@ -532,6 +532,7 @@ struct WorkspaceView: View {
         case .note: "笔记"
         case .monitor: "消息监测"
         case .source: sourceOpenedFromTheme ? "主题" : "材料"
+        case .finance: "财务"
         case .actions,.task,.delivery: "行动"
         case .settings: "设置"
         case .capture: "记录想法"
@@ -693,7 +694,7 @@ struct WorkspaceView: View {
                     onDone:{ showingOutcome=false })
             }
             .sheet(isPresented:$showingWeeklyReview) {
-                WeeklyReviewView(model:model,openTask:{ id in showingWeeklyReview=false;go(.task(id)) },openActions:{ showingWeeklyReview=false;go(.actions) },openFilter:{ filter in actionFilter=filter; showingWeeklyReview=false; go(.actions) })
+                WeeklyReviewView(model:model,openTask:{ id in showingWeeklyReview=false;go(.task(id)) },openActions:{ showingWeeklyReview=false;go(.actions) },openFinance:{ showingWeeklyReview=false;openSidebarPage(.finance) },openFilter:{ filter in actionFilter=filter; showingWeeklyReview=false; go(.actions) })
             }
             .onChange(of:showingWeeklyReview) { _, shown in if !shown { Task { focusedActionIDs = await model.focusedActionIDs() } } }
             .sheet(isPresented:$showingSaveView) { saveViewSheet }
@@ -887,6 +888,7 @@ struct WorkspaceView: View {
          (.materials, "材料", "books.vertical", "materials", 0),
          (.monitor, "消息监测", "bell.badge", "monitor", model.monitorOpenItemCount),
          (.actions, "行动", "checkmark.circle", "actions", 0),
+         (.finance, "财务", "chart.bar.xaxis", "finance", 0),
          (.initiate, "启动", "arrow.up.forward", "initiate", 0)]
     }
 
@@ -1064,6 +1066,8 @@ struct WorkspaceView: View {
                         }
                     }
             }
+        case .finance:
+            scrolled { MonthlyFinanceView(model: model) }
         case .initiate: TaskInitiationView(model:model,openSource:{ go(.source($0)) })
         case .source(let id):
             HStack(spacing:0) {

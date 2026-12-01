@@ -5,7 +5,6 @@ import VoiceOSCore
 
 struct MonthlyFinanceView: View {
     @Environment(\.workspacePalette) private var palette
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: ControlCenter
 
     @State private var showingAssets = false
@@ -96,49 +95,40 @@ struct MonthlyFinanceView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
-                WorkspacePageHeading(eyebrow: "个人财务", title: showingAssets ? "资产与计划" : "月度收支") {
-                    Button("关闭") { dismiss() }
-                        .buttonStyle(.workspaceQuiet)
-                        .keyboardShortcut(.cancelAction)
-                }
-                Picker("财务视图", selection: $showingAssets) {
-                    Text("月度收支").tag(false)
-                    Text("资产与计划").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("finance.tabs")
-                .labelsHidden()
-                .frame(maxWidth: 270)
-                if showingAssets {
-                    FinanceAssetsView(model: model, plan: $cashPlan)
-                } else {
-                    monthSwitcher
-                    if loading && totals == nil {
-                        ProgressView("正在读取账目…").controlSize(.small)
-                    }
-                    if !loadError.isEmpty {
-                        HStack(alignment: .top, spacing: 10) {
-                            WorkspaceNoticeText(message: loadError, severity: .danger)
-                            Button("重试") { Task { await loadLedger() } }.controlSize(.small)
-                        }
-                    }
-                    statsSection
-                    importSection
-                    detailSection
-                    settingsSection
-                    financeReviewSection
-                    savingsKeyResultSection
-                }
+        VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
+            WorkspacePageHeading(title: "财务") {}
+            Picker("财务视图", selection: $showingAssets) {
+                Text("月度收支").tag(false)
+                Text("资产与计划").tag(true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(WorkspaceMetrics.contentPadding)
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("finance.tabs")
+            .labelsHidden()
+            .frame(maxWidth: 270)
+            if showingAssets {
+                FinanceAssetsView(model: model, plan: $cashPlan)
+            } else {
+                monthSwitcher
+                if loading && totals == nil {
+                    ProgressView("正在读取账目…").controlSize(.small)
+                }
+                if !loadError.isEmpty {
+                    HStack(alignment: .top, spacing: 10) {
+                        WorkspaceNoticeText(message: loadError, severity: .danger)
+                        Button("重试") { Task { await loadLedger() } }.controlSize(.small)
+                    }
+                }
+                statsSection
+                importSection
+                detailSection
+                settingsSection
+                financeReviewSection
+                savingsKeyResultSection
+            }
         }
-        .frame(minWidth: WorkspaceMetrics.modalMedium, minHeight: 600)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: month) { await loadLedger() }
         .task(id: savingsTaskKey) { await loadSavingsState() }
-        .workspaceModalSurface()
     }
 
     private var currentMonth: String {
