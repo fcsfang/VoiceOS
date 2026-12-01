@@ -1,6 +1,6 @@
 import Foundation
 
-public enum FinanceTransactionKind: String, Sendable {
+public enum FinanceTransactionKind: String, Codable, Sendable {
     case income, expense, transfer, refund
 }
 
@@ -46,7 +46,7 @@ public struct FinanceImportResult: Equatable, Sendable {
     public let duplicateCount: Int
 }
 
-public struct FinanceMonthlyTotals: Equatable, Sendable {
+public struct FinanceMonthlyTotals: Equatable, Codable, Sendable {
     public let incomeCents: Int64
     public let expenseCents: Int64
 }
