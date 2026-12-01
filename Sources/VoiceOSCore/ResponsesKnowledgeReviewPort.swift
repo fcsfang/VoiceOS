@@ -7,7 +7,7 @@ public struct ResponsesKnowledgeReviewPort: KnowledgeReviewPort {
     private let endpoint: ResponsesEndpoint
     private let transport: any ModelHTTPTransport
     private let retryDelay: @Sendable (Duration) async throws -> Void
-    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectModelHTTPTransport()) throws {
+    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectStreamingModelHTTPTransport()) throws {
         try self.init(baseURL:baseURL,apiKey:apiKey,model:model,transport:transport,retryDelay:{ try await Task.sleep(for:$0) })
     }
     init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport, retryDelay: @escaping @Sendable (Duration) async throws -> Void) throws {

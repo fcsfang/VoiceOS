@@ -52,7 +52,7 @@ public struct ResponsesKeyResultSuggestionPort: KeyResultSuggestionPort {
     static let promptVersion = "key-result-suggestion-v2"
     static let schemaVersion = "key-result-suggestion-v1"
     static let maxRequestBytes = 131072
-    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectModelHTTPTransport()) throws {
+    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectStreamingModelHTTPTransport()) throws {
         endpoint = try ResponsesEndpoint(baseURL: baseURL, apiKey: apiKey, model: model)
         configuration = ModelConfiguration(provider: endpoint.provider, model: model,
                                            promptVersion: Self.promptVersion, schemaVersion: Self.schemaVersion,

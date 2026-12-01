@@ -48,6 +48,28 @@ extension CoreFlowTests {
         XCTAssertEqual(record.error, SourceRecord.emptyTranscriptJobError)
         XCTAssertNil(record.transcript)
         XCTAssertTrue(record.needsEmptyTranscriptionReview)
+
+        // Rechecking the original can enqueue an unassigned job for a source
+        // whose selected speech backend already produced an empty result.
+        let verified = try await store.reverifySource(id: id)
+        XCTAssertTrue(verified)
+        let other = try await dictation(store)
+        let db = await store.db
+        let originalJobs = try db.query("SELECT id FROM jobs WHERE source_id=? AND state='blocked'", [id])
+        let originalID = try XCTUnwrap(originalJobs.first?["id"])
+        try await store.processTranscriptions(using: SilentSpeech(), sourceIDs: [id])
+        let retried = try await sourceRecord(store, id: id)
+        XCTAssertTrue(retried.needsEmptyTranscriptionReview)
+        let jobs = try db.query("SELECT id,state,attempts FROM jobs WHERE source_id=?", [id])
+        XCTAssertEqual(jobs.count, 1)
+        XCTAssertEqual(jobs.first?["id"], originalID)
+        XCTAssertEqual(jobs.first?["attempts"], "2")
+
+        try await store.processTranscriptions(using: SpeakingSpeech(text: "下一份录音正常完成。"))
+        let next = try await sourceRecord(store, id: other)
+        XCTAssertEqual(next.jobState, "completed")
+        let queued = try await store.queuedTranscriptionSourceIDs()
+        XCTAssertTrue(queued.isEmpty)
     }
 
     func testNonEmptyTranscriptStaysCompleted() async throws {
@@ -60,6 +82,19 @@ extension CoreFlowTests {
         XCTAssertEqual(record.transcript, text)
         XCTAssertNil(record.error)
         XCTAssertFalse(record.needsEmptyTranscriptionReview)
+
+        let db = await store.db
+        try db.execute("""
+            INSERT INTO jobs(id,source_id,input_version_id,stage,config,state)
+            SELECT 'duplicate-placeholder',id,version_id,'transcription','pending-local-speech-v1','queued'
+            FROM sources WHERE id=?
+            """, [id])
+        try await store.processTranscriptions(using: SilentSpeech())
+        let preserved = try await sourceRecord(store, id: id)
+        XCTAssertEqual(preserved.jobState, "completed")
+        XCTAssertEqual(preserved.transcriptVersionID, record.transcriptVersionID)
+        let queued = try await store.queuedTranscriptionSourceIDs()
+        XCTAssertTrue(queued.isEmpty)
     }
 
     func testBlockedEmptyTranscriptRetriesThroughExistingChannel() async throws {

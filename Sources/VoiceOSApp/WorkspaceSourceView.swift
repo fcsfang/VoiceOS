@@ -1553,7 +1553,7 @@ struct WorkspaceSourceView: View {
         bilingualTask?.cancel()
         bilingualTask=Task {
             do {
-                let client=try BilingualClient()
+                let client = try bilingualClient()
                 let lines=try await client.translate(paragraphs)
                 try Task.checkCancellation()
                 bilingualTranslations=lines
@@ -1564,10 +1564,17 @@ struct WorkspaceSourceView: View {
             }
         }
     }
+    private func bilingualClient() throws -> BilingualClient {
+        guard let config = TextModelConfiguration.load(), let address = URL(string: config.baseURL),
+              let key = model.savedTextModelKey(for: config) else {
+            throw VoiceOSError("请先在设置中保存文本模型配置")
+        }
+        return BilingualClient(endpoint: try ResponsesEndpoint(baseURL: address, apiKey: key, model: config.model))
+    }
     private func retryBilingualParagraph(_ paragraph:BilingualParagraph) async -> Bool {
         guard bilingualTranslations.indices.contains(paragraph.id) else { return false }
         do {
-            let lines=try await BilingualClient().translate([paragraph])
+            let lines=try await bilingualClient().translate([paragraph])
             guard let text=lines.first ?? nil else { return false }
             bilingualTranslations[paragraph.id]=text
             return true

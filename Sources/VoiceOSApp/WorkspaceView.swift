@@ -844,7 +844,7 @@ struct WorkspaceView: View {
                 openSource: { id in openSourceOriginal(id) }, openTask: { go(.task($0)) },
                 openDiscussion: { conv in Task { await openSavedDiscussion(conv) } },
                 openHistoryNote: { go(.note($0)) }, backToNotes: { back() },
-                hasNote: $notePageHasNote, restoreScroll: sourceScrollBinding("note-reading:" + id),
+                hasNote: $notePageHasNote,
                 sidebar: $noteSidebar, discussionPanel: AnyView(noteDiscussionPanel),
                 discussParagraph: { paragraph in
                     Task { await toggleDiscussion(force: true, prompt: "关于这段内容：\n“" + paragraph + "”\n\n") }
@@ -2518,7 +2518,7 @@ struct WorkspaceView: View {
             WorkspaceListDivider().padding(.horizontal,20)
             VStack(alignment:.leading, spacing:12) {
                 Text("应用内模型配置").vosFont(WorkspaceText.meta.size, weight:.semibold)
-                Text("地址、密钥、型号与思考强度都由应用自己维护；密钥只保存进系统钥匙串，不写入任何文件。").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
+                Text("模型密钥保存在本机，设置保存后自动使用。").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
                 WorkspaceSettingsRow(title:"服务地址", subtitle:"Responses API 的 base URL") {
                     TextField("https://…/v1", text:$modelBaseURL).textFieldStyle(.roundedBorder).frame(width:280)
                         .accessibilityIdentifier("settings.model.baseURL")
@@ -2527,7 +2527,7 @@ struct WorkspaceView: View {
                     TextField("模型型号", text:$modelName).textFieldStyle(.roundedBorder).frame(width:280)
                         .accessibilityIdentifier("settings.model.name")
                 }
-                WorkspaceSettingsRow(title:"密钥", subtitle: TextModelKeychain.apiKey() == nil ? "尚未保存" : "已保存；输入新值可更换") {
+                WorkspaceSettingsRow(title:"密钥", subtitle: TextModelConfiguration.load().flatMap { model.savedTextModelKey(for: $0) } == nil ? "尚未保存" : "已保存；输入新值可更换") {
                     SecureField("API Key", text:$modelAPIKey).textFieldStyle(.roundedBorder).frame(width:280)
                         .accessibilityIdentifier("settings.model.key")
                 }
@@ -2584,7 +2584,7 @@ struct WorkspaceView: View {
                                             reviewEffort: modelReviewEffort).validated()
         guard let config else { error = "服务地址无效"; return }
         let typedKey = modelAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveKey = typedKey.isEmpty ? (TextModelKeychain.apiKey() ?? "") : typedKey
+        let effectiveKey = typedKey.isEmpty ? (model.savedTextModelKey(for: config) ?? "") : typedKey
         guard !effectiveKey.isEmpty else { error = "请填写模型密钥"; return }
         modelSaving = true
         Task {
@@ -2601,7 +2601,7 @@ struct WorkspaceView: View {
                                             reviewEffort: modelReviewEffort).validated()
         guard let config else { modelTestResult = "服务地址无效"; return }
         let typedKey = modelAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveKey = typedKey.isEmpty ? (TextModelKeychain.apiKey() ?? "") : typedKey
+        let effectiveKey = typedKey.isEmpty ? (model.savedTextModelKey(for: config) ?? "") : typedKey
         guard !effectiveKey.isEmpty else { modelTestResult = "请填写模型密钥"; return }
         modelTestResult = "测试中…"
         Task { modelTestResult = await model.testTextModelConfiguration(config, apiKey: effectiveKey) }
