@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 85
+    static let schemaVersion = 86
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1758,6 +1758,32 @@ final class Database {
                 WHERE NOT EXISTS (SELECT 1 FROM finance_balance_observations o WHERE o.id='obs-'||p.id)
                 """)
                 try execute("PRAGMA user_version=85")
+            }
+        case 85:
+            try transaction {
+                // 旧版本库会回拨 user_version 重放迁移：列已存在时只补缺失部分。
+                let columns = try query("PRAGMA table_info(finance_transactions)")
+                if !columns.contains(where: { $0["name"] == "necessity" }) {
+                    try execute("""
+                    ALTER TABLE finance_transactions ADD COLUMN necessity TEXT NOT NULL DEFAULT 'unclassified'
+                      CHECK(necessity IN ('necessary','optional','unclassified'))
+                    """)
+                }
+                if !columns.contains(where: { $0["name"] == "marks" }) {
+                    try execute("ALTER TABLE finance_transactions ADD COLUMN marks TEXT NOT NULL DEFAULT ''")
+                }
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_reservations (
+                  id TEXT PRIMARY KEY,
+                  kind TEXT NOT NULL CHECK(kind IN ('bill','livingCost','emergencyFund')),
+                  amount_cents INTEGER NOT NULL CHECK(amount_cents>=0),
+                  coverage_start_day TEXT NOT NULL,
+                  coverage_end_day TEXT,
+                  source TEXT NOT NULL CHECK(source IN ('manual','bill','plan')),
+                  bound_bill_id TEXT UNIQUE
+                )
+                """)
+                try execute("PRAGMA user_version=86")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")

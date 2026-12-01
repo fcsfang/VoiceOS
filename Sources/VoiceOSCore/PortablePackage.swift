@@ -15,7 +15,7 @@ private struct PackageManifest: Codable {
     let files: [PackageFile]
     let omittedAssetIDs: [String]
 }
-private enum PackageLayout {
+enum PackageLayout {
     static let legacyTables = ["sources", "assets", "jobs", "transcripts"]
     static let version2Tables = legacyTables + ["transcript_versions", "transcript_revisions"]
     static let version3Tables = version2Tables + ["contexts", "context_inputs", "model_attempts", "claims"]
@@ -68,7 +68,9 @@ private enum PackageLayout {
     static let version55Tables = version54Tables + ["finance_positions"]
     static let addedIn56Tables = ["finance_accounts", "finance_balance_observations"]
     static let version56Tables = version55Tables + addedIn56Tables
-    static let currentVersion = 56
+    static let addedIn57Tables = ["finance_reservations"]
+    static let version57Tables = version56Tables + addedIn57Tables
+    static let currentVersion = 57
     static let optionalTables: Set<String> = ["action_recurrence", "source_entities"]
     /// 资产迁移的账户与观测 ID 由 position ID 派生（acct-/obs- 前缀），不是 UUID。
     static let opaqueIDTables: Set<String> = ["panorama_themes", "finance_accounts", "finance_balance_observations"]
@@ -146,6 +148,7 @@ private enum PackageLayout {
         case 54: return version54Tables
         case 55: return version55Tables
         case 56: return version56Tables
+        case 57: return version57Tables
         default: return tables
         }
     }
@@ -157,7 +160,7 @@ private enum PackageLayout {
             else { out[pair.key] = pair.value }
         }
     }
-    static func digest(_ url: URL, path: String) throws -> PackageFile {
+    fileprivate static func digest(_ url: URL, path: String) throws -> PackageFile {
         let (bytes, hash) = try DurableFiles.hash(url)
         return PackageFile(path: path, bytes: bytes, sha256: hash)
     }
@@ -193,7 +196,7 @@ extension VoiceOSStore {
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw VoiceOSError("导出目录已存在，请选择新目录") }
         guard try db.query("SELECT id FROM sources WHERE input_fingerprint LIKE 'microphone-v1:%' AND state='receiving' AND expected_bytes=0").isEmpty else { throw VoiceOSError("请先停止并封存录制，再导出资料") }
         let existingTables = Set(try db.query("SELECT name FROM sqlite_master WHERE type='table'").compactMap { $0["name"] })
-        let exportTables = PackageLayout.version56Tables.filter { existingTables.contains($0) }
+        let exportTables = PackageLayout.version57Tables.filter { existingTables.contains($0) }
         var rows: [String: [[String: String]]] = [:]
         try db.transaction {
             for table in exportTables { rows[table] = try db.query("SELECT * FROM \(table) ORDER BY \(PackageLayout.keys(table).joined(separator: ","))") }
@@ -293,6 +296,7 @@ extension VoiceOSStore {
         guard manifest.version >= 54 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn54Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带财务记录") }
         guard manifest.version >= 55 || !manifest.files.contains(where: { $0.path == "finance_positions.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带资产记录") }
         guard manifest.version >= 56 || !manifest.files.contains(where: { ["finance_accounts.jsonl","finance_balance_observations.jsonl"].contains($0.path) }) else { throw VoiceOSError("旧迁移格式不能携带账户与余额记录") }
+        guard manifest.version >= 57 || !manifest.files.contains(where: { $0.path == "finance_reservations.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带资金预留记录") }
         var tables = PackageLayout.tables(for: manifest.version)
         // A newer package can be relabeled as an older compatibility fixture. The
         // additive queue table is safe to carry through that validation path.
