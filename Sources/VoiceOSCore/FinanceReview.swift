@@ -32,7 +32,7 @@ extension VoiceOSStore {
         let totals = try financeMonthlyTotals(inMonth: month)
         let settings = try financeMonthSettings(month: month)
         var categoryTotals: [String: (income: Int64, expense: Int64)] = [:]
-        for transaction in try financeTransactions(inMonth: month) {
+        for transaction in try financeCountedTransactions(inMonth: month) {
             switch transaction.kind {
             case .income:
                 categoryTotals[transaction.category, default: (0, 0)].income += transaction.amountCents

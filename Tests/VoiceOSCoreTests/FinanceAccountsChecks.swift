@@ -92,11 +92,11 @@ final class FinanceAccountsChecks: XCTestCase {
          ('p-debt','信用账单','debt',480000,'2026-11-28')
         """)
         try db.execute("PRAGMA user_version=84")
-        XCTAssertEqual(Database.schemaVersion, 85)
+        XCTAssertGreaterThan(Database.schemaVersion, 84)
 
         let databaseURL = root.appendingPathComponent("voiceos.sqlite")
         let migrated = try Database(databaseURL)
-        XCTAssertEqual(try migrated.query("PRAGMA user_version").first?["user_version"], "85")
+        XCTAssertEqual(try migrated.query("PRAGMA user_version").first?["user_version"], String(Database.schemaVersion))
         let accounts = try migrated.query("SELECT id,name,kind,status,currency FROM finance_accounts ORDER BY id")
         XCTAssertEqual(accounts.map { $0["id"] }, ["acct-p-asset", "acct-p-cash", "acct-p-debt"])
         XCTAssertEqual(accounts.map { $0["name"] }, ["指数基金", "现金钱包", "信用账单"])
