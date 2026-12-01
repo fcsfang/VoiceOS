@@ -40,6 +40,7 @@ public enum FinancePaymentStatement {
             return result
         }
 
+        result.channel = platform == .alipay ? .alipay : .wechat
         let header = records[index].fields
         func column(_ names: String...) -> Int? { header.firstIndex { names.contains($0) } }
         guard let time = column("交易时间"), let number = column(platform.number),

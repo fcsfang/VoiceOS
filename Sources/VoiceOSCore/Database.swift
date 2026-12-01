@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 85
+    static let schemaVersion = 86
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1758,6 +1758,42 @@ final class Database {
                 WHERE NOT EXISTS (SELECT 1 FROM finance_balance_observations o WHERE o.id='obs-'||p.id)
                 """)
                 try execute("PRAGMA user_version=85")
+            }
+        case 85:
+            try transaction {
+                // 分类与备注修改逐条留档；配对只保存建议，确认前不改变统计口径。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_transaction_edits (
+                  id TEXT PRIMARY KEY,
+                  transaction_id TEXT NOT NULL REFERENCES finance_transactions(transaction_id),
+                  field TEXT NOT NULL CHECK(field IN ('category','note')),
+                  old_value TEXT,
+                  new_value TEXT,
+                  edited_at TEXT NOT NULL
+                )
+                """)
+                try execute("CREATE INDEX IF NOT EXISTS finance_transaction_edits_transaction ON finance_transaction_edits(transaction_id)")
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_transaction_pairs (
+                  id TEXT PRIMARY KEY,
+                  first_transaction_id TEXT NOT NULL REFERENCES finance_transactions(transaction_id),
+                  second_transaction_id TEXT NOT NULL REFERENCES finance_transactions(transaction_id),
+                  kind TEXT NOT NULL CHECK(kind IN ('samePurchase','ownTransfer')),
+                  status TEXT NOT NULL CHECK(status IN ('suggested','confirmed','rejected')),
+                  evidence TEXT NOT NULL,
+                  created_at TEXT NOT NULL,
+                  decided_at TEXT,
+                  UNIQUE(first_transaction_id,second_transaction_id),
+                  CHECK(first_transaction_id<>second_transaction_id)
+                )
+                """)
+                try execute("CREATE INDEX IF NOT EXISTS finance_transaction_pairs_first ON finance_transaction_pairs(first_transaction_id)")
+                try execute("CREATE INDEX IF NOT EXISTS finance_transaction_pairs_second ON finance_transaction_pairs(second_transaction_id)")
+                let transactionColumns = try query("PRAGMA table_info(finance_transactions)")
+                if !transactionColumns.contains(where: { $0["name"] == "channel" }) {
+                    try execute("ALTER TABLE finance_transactions ADD COLUMN channel TEXT NOT NULL DEFAULT ''")
+                }
+                try execute("PRAGMA user_version=86")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
