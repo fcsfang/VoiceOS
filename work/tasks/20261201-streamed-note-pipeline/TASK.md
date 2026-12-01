@@ -1,7 +1,7 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-02
 branch: codex/note-source-review-20261201
 pr: -
 owner: codex
