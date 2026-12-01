@@ -509,7 +509,7 @@ final class PackageRoundTripChecks: XCTestCase {
         XCTAssertEqual(restoredCardHistory.first?.amountCents, 480_000)
 
         // 旧版本包不携带新表；恢复后账户与观测为空，库仍迁移到当前版本。
-        try rewriteManifest(package, version: 55, dropping: Self.addedIn56Tables + Self.addedIn57Tables, removing: [])
+        try rewriteManifest(package, version: 55, dropping: Self.addedIn56Tables + Self.addedIn57Tables + Self.addedIn58Tables, removing: [])
         let olderRoot = base.appendingPathComponent("restored55-finance")
         try await VoiceOSStore.restorePackage(from: package, to: olderRoot, inspector: NativeMediaInspector())
         let older = try await openStore(olderRoot)
