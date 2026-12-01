@@ -25,7 +25,7 @@ public struct ResponsesEnglishPracticePort: EnglishPracticeModelPort {
     public let configuration: ModelConfiguration
     private let endpoint: ResponsesEndpoint
     private let transport: any ModelHTTPTransport
-    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectModelHTTPTransport()) throws {
+    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectStreamingModelHTTPTransport()) throws {
         endpoint = try ResponsesEndpoint(baseURL: baseURL, apiKey: apiKey, model: model)
         configuration = ModelConfiguration(provider: endpoint.provider, model: model, promptVersion: "english-practice-v1", schemaVersion: "english-feedback-v1", destination: .cloud)
         self.transport = transport
