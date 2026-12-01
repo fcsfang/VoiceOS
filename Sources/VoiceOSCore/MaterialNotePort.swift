@@ -190,7 +190,7 @@ public enum MaterialNoteAnchoring {
         grams.intersection(context).count
     }
 
-    private static func normalized(_ text: String) -> String {
+    static func normalized(_ text: String) -> String {
         text.filter { !$0.isWhitespace }
     }
 }

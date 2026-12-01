@@ -5,8 +5,12 @@ private struct NoteResponseTransport: ModelHTTPTransport {
     let body: [String: Any]
     var checkRequest: (@Sendable (URLRequest) throws -> Void)? = nil
     func send(_ request: URLRequest) async throws -> ModelHTTPReply {
-        try checkRequest?(request)
-        let text = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        let name = (payload["text"] as? [String: Any])?["format"] as? [String: Any]
+        let isReview = name?["name"] as? String == "voiceos_note_source_inventory"
+        if !isReview { try checkRequest?(request) }
+        let result = isReview ? ["points": []] : body
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self)
         let envelope: [String: Any] = ["status": "completed", "id": "note-response-1",
             "output": [["type": "message", "role": "assistant", "status": "completed",
                         "content": [["type": "output_text", "text": text]]]]]
@@ -192,12 +196,75 @@ final class MaterialNotePortChecks: XCTestCase {
         XCTAssertEqual(note.title, "先试五个人")
     }
 
+    func testNoteSavesOnlyVerifiedSourceSupplementsAtTheirDraftLocation() async throws {
+        let source = member("a", "录音", version: "v1",
+                            transcript: "愿望是不上班也有收入。完成前不能公开。下次先请同事试用。",
+                            spans: [("s1", "愿望是不上班也有收入。"), ("s2", "完成前不能公开。"), ("s3", "下次先请同事试用。")])
+        let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
+                                                apiKey: "fixture", model: "fixture",
+                                                transport: SourceReviewTransport())
+        let note = try await port.writeNote(.init(members: [source]))
+        let paragraphs = try XCTUnwrap(note.blocks?.first?.paragraphs)
+        XCTAssertEqual(paragraphs.map(\.text), ["我想先做好产品。", "下次会先请同事试用。", "方向仍由我决定。"])
+        XCTAssertEqual(paragraphs[1].anchors.first?.spanID, "s3")
+        XCTAssertEqual(paragraphs[1].anchors.first?.transcriptVersionID, "v1")
+    }
+
     func test身份包含provider模型与固定版本() throws {
         let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v7")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v8")
         XCTAssertEqual(port.identity.schemaVersion, "note-v5")
+    }
+}
+
+private actor SourceReviewTransport: ModelHTTPTransport {
+    private var calls = 0
+
+    func send(_ request: URLRequest) async throws -> ModelHTTPReply {
+        calls += 1
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        let format = (payload["text"] as? [String: Any])?["format"] as? [String: Any]
+        let body: [String: Any]
+        switch (calls, format?["name"] as? String) {
+        case (1, "voiceos_material_note"):
+            body = ["title": "产品方向", "blocks": [["kind": "text", "paragraphs": [
+                ["text": "我想先做好产品。", "quotes": []],
+                ["text": "方向仍由我决定。", "quotes": []]
+            ]]]]
+        case (2, "voiceos_note_source_inventory"):
+            let inputs = try XCTUnwrap(payload["input"] as? [[String: String]])
+            let content = try XCTUnwrap(inputs.first?["content"])
+            let inventory = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+            XCTAssertNil(inventory["draft"])
+            body = ["points": [
+                ["point": "先请同事试用。", "quotes": [["sourceID": "a", "quote": "下次先请同事试用。"]]]
+            ]]
+        case (3, "voiceos_note_source_review"):
+            body = ["supplements": [
+                ["blockID": "b0", "afterParagraph": 0, "text": "不上班就失去收入。",
+                 "quotes": [["sourceID": "a", "quote": "愿望是不上班也有收入。"]]],
+                ["blockID": "b0", "afterParagraph": 0, "text": "下次会先请同事试用。",
+                 "quotes": [["sourceID": "a", "quote": "下次先请同事试用。"]]],
+                ["blockID": "b0", "afterParagraph": 0, "text": "完成前可以公开。",
+                 "quotes": [["sourceID": "a", "quote": "完成前可以公开。"]]]
+            ]]
+        case (4, "voiceos_note_source_verification"):
+            let inputs = try XCTUnwrap(payload["input"] as? [[String: String]])
+            let content = try XCTUnwrap(inputs.first?["content"])
+            let verification = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+            let candidates = try XCTUnwrap(verification["candidates"] as? [[String: Any]])
+            XCTAssertEqual(candidates.compactMap { $0["index"] as? Int }, [0, 1])
+            body = ["accepted": [1]]
+        default:
+            throw VoiceOSError("unexpected note response stage")
+        }
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
+        let envelope: [String: Any] = ["status": "completed", "id": "note-stage-\(calls)",
+            "output": [["type": "message", "role": "assistant", "status": "completed",
+                        "content": [["type": "output_text", "text": text]]]]]
+        return ModelHTTPReply(status: 200, body: try JSONSerialization.data(withJSONObject: envelope))
     }
 }

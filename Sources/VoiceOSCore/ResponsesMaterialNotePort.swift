@@ -6,7 +6,7 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
     private let transport: any ModelHTTPTransport
     private let deadline: TimeInterval
     private let effort: String
-    static let promptVersion = "material-note-v7"
+    static let promptVersion = "material-note-v8"
     static let schemaVersion = "note-v5"
     static let outputTokens = 32768
     static let instructions = """
@@ -172,10 +172,11 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
         // 旧形状回退时保留 sections/closing（旧契约与测试仍成立）；新形状为空。
         let note = MaterialNote(title: body.title, lead: body.lead, sections: legacySections,
                                 closing: legacyClosing, blocks: sanitizedBlocks)
-        return MaterialNoteAnchoring.anchored(note, members: request.members)
+        let reviewed = try await reviewSourceCoverage(note, request: request)
+        return MaterialNoteAnchoring.anchored(reviewed, members: request.members)
     }
 
-    private struct NoteInput: Encodable {
+    struct NoteInput: Encodable {
         struct Member: Encodable {
             let sourceID: String
             let title: String
@@ -207,6 +208,21 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
         let recordingContexts: [RecordingPair]?
         let actions: [ActionRef]
         let claims: [ClaimRef]
+    }
+
+    func sourceReviewResponse<Input: Encodable, Output: Decodable>(
+        _ input: Input, instructions: String, schema: [String: Any], name: String, operation: String
+    ) async throws -> Output {
+        try Task.checkCancellation()
+        let payload: [String: Any] = ["model": model, "store": false, "reasoning": ["effort": effort],
+            "max_output_tokens": Self.outputTokens, "truncation": "disabled", "instructions": instructions,
+            "input": [["role": "user", "content": try VoiceOSStore.relevanceJSON(input)]],
+            "text": ["format": ["type": "json_schema", "name": name, "strict": true, "schema": schema]]]
+        let reply = try await send(payload, operation: operation)
+        guard reply.status == .completed, let text = reply.text else {
+            throw VoiceOSError(operation + "未完整返回，可重试；原资料保留")
+        }
+        return try JSONDecoder().decode(Output.self, from: Data(text.utf8))
     }
 
     private func send(_ payload: [String: Any], operation: String) async throws -> ResponsesEnvelope {
