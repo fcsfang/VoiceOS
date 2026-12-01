@@ -199,4 +199,86 @@ final class FinanceLedgerChecks: XCTestCase {
             XCTFail("非法月份键必须拒绝")
         } catch {}
     }
+
+    func testMigrationFromSchema83RebuildsFinanceTransactionsAndAddsPositions() async throws {
+        let store = try await openStore()
+        _ = try await store.importFinanceCSV(sample)
+        let db = await store.db
+        // 还原 83 版财务表：交易表没有 original_transaction_id/detail，且没有 finance_positions。
+        try db.execute("ALTER TABLE finance_transactions RENAME TO finance_transactions_v84")
+        try db.execute("""
+        CREATE TABLE finance_transactions (
+          id INTEGER PRIMARY KEY,
+          transaction_id TEXT NOT NULL UNIQUE,
+          day TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL,
+          category TEXT NOT NULL,
+          imported_at TEXT NOT NULL,
+          CHECK((kind IN ('income','refund') AND amount_cents>0)
+             OR (kind='expense' AND amount_cents<0)
+             OR (kind='transfer' AND amount_cents<>0))
+        )
+        """)
+        try db.execute("""
+        INSERT INTO finance_transactions(id,transaction_id,day,kind,amount_cents,category,imported_at)
+        SELECT id,transaction_id,day,kind,amount_cents,category,imported_at FROM finance_transactions_v84
+        """)
+        try db.execute("DROP TABLE finance_transactions_v84")
+        try db.execute("DROP TABLE finance_positions")
+        try db.execute("PRAGMA user_version=83")
+
+        let migrated = try Database(root.appendingPathComponent("voiceos.sqlite"))
+        XCTAssertEqual(try migrated.query("PRAGMA user_version").first?["user_version"], String(Database.schemaVersion))
+        let columns = try migrated.query("PRAGMA table_info(finance_transactions)").compactMap { $0["name"] }
+        XCTAssertTrue(columns.contains("original_transaction_id"))
+        XCTAssertTrue(columns.contains("detail"))
+        XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM finance_transactions").first?["n"], "5")
+        XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name='finance_positions'").first?["n"], "1")
+        let totals = try migrated.query("""
+        SELECT COALESCE(SUM(CASE WHEN kind='income' THEN amount_cents END),0) AS income,
+               COALESCE(SUM(CASE WHEN kind IN ('expense','refund') THEN amount_cents END),0) AS expense
+        FROM finance_transactions WHERE day>='2026-11-01' AND day<'2026-12-01'
+        """).first
+        XCTAssertEqual(totals?["income"], "800000")
+        XCTAssertEqual(totals?["expense"], "-150000")
+        try migrated.execute("INSERT INTO finance_positions(id,name,kind,amount_cents,day) VALUES('p1','现金','cash',100000,'2026-11-30')")
+        XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM finance_positions").first?["n"], "1")
+    }
+
+    func testPaymentBillRowsSharePreviewErrorsAndDuplicateSummary() async throws {
+        let store = try await openStore()
+        let alipay = """
+        支付宝交易记录明细
+        交易时间,交易分类,交易对方,商品说明,收/支,金额,交易状态,交易订单号,商家订单号,
+        2026-11-12 15:00:00,餐饮,店铺,午餐,支出,70.00,交易成功,order1,merchant1,
+        2026-11-13 08:00:00,餐饮,店铺,晚餐,支出,abc,交易成功,order2,merchant2,
+        2026-11-14 08:00:00,餐饮,店铺,早餐,支出,10.00,交易成功,order3,merchant3,
+        2026-11-14 08:00:00,餐饮,店铺,早餐,支出,10.00,交易成功,order3,merchant3,
+        """
+        let preview = try await store.preflightFinanceCSV(alipay)
+        XCTAssertFalse(preview.canImport)
+        XCTAssertEqual(preview.issues.map(\.line), [4])
+        XCTAssertEqual(preview.importableCount, 2)
+        XCTAssertEqual(preview.duplicateCount, 1)
+        do {
+            _ = try await store.importFinanceCSV(alipay)
+            XCTFail("含行级错误的平台账单必须整批拒绝")
+        } catch {}
+        let stored = try await store.financeTransactions(inMonth: "2026-11")
+        XCTAssertTrue(stored.isEmpty)
+
+        let fixed = """
+        支付宝交易记录明细
+        交易时间,交易分类,交易对方,商品说明,收/支,金额,交易状态,交易订单号,商家订单号,
+        2026-11-12 15:00:00,餐饮,店铺,午餐,支出,70.00,交易成功,order1,merchant1,
+        2026-11-14 08:00:00,餐饮,店铺,早餐,支出,10.00,交易成功,order3,merchant3,
+        """
+        let imported = try await store.importFinanceCSV(fixed)
+        XCTAssertEqual(imported.insertedCount, 2)
+        let reimport = try await store.preflightFinanceCSV(fixed)
+        XCTAssertTrue(reimport.canImport)
+        XCTAssertEqual(reimport.importableCount, 0)
+        XCTAssertEqual(reimport.duplicateCount, 2)
+    }
 }
