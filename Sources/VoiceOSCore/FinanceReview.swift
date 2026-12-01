@@ -1,6 +1,6 @@
 import Foundation
 
-/// 本地月度财务快照：与模型端口输入同构，金额为整数分、支出为负、转账已排除。
+/// 本地月度财务快照：与模型端口输入同构，金额为整数分，支出为负、退款为正、转账已排除。
 public struct FinanceReviewSnapshot: Sendable, Equatable {
     public let month: String
     public let incomeCents: Int64
@@ -36,7 +36,7 @@ extension VoiceOSStore {
             switch transaction.kind {
             case .income:
                 categoryTotals[transaction.category, default: (0, 0)].income += transaction.amountCents
-            case .expense:
+            case .expense, .refund:
                 categoryTotals[transaction.category, default: (0, 0)].expense += transaction.amountCents
             case .transfer:
                 continue

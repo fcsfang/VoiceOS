@@ -8,6 +8,8 @@ struct MonthlyFinanceView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: ControlCenter
 
+    @State private var showingAssets = false
+    @State private var cashPlan = FinanceCashPlanDraft()
     @State private var month = TimestampFormatting.monthString(Date())
     @State private var totals: FinanceMonthlyTotals?
     @State private var transactions: [FinanceTransaction] = []
@@ -96,28 +98,39 @@ struct MonthlyFinanceView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
-                WorkspacePageHeading(eyebrow: "财务 · 月度回顾", title: "每月的钱，花到了哪里",
-                                     subtitle: "导入账单 CSV，核对当月实绩、预算余额与储蓄进度。") {
+                WorkspacePageHeading(eyebrow: "个人财务", title: showingAssets ? "资产与计划" : "月度收支") {
                     Button("关闭") { dismiss() }
                         .buttonStyle(.workspaceQuiet)
                         .keyboardShortcut(.cancelAction)
                 }
-                monthSwitcher
-                if loading && totals == nil {
-                    ProgressView("正在读取账目…").controlSize(.small)
+                Picker("财务视图", selection: $showingAssets) {
+                    Text("月度收支").tag(false)
+                    Text("资产与计划").tag(true)
                 }
-                if !loadError.isEmpty {
-                    HStack(alignment: .top, spacing: 10) {
-                        WorkspaceNoticeText(message: loadError, severity: .danger)
-                        Button("重试") { Task { await loadLedger() } }.controlSize(.small)
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("finance.tabs")
+                .labelsHidden()
+                .frame(maxWidth: 270)
+                if showingAssets {
+                    FinanceAssetsView(model: model, plan: $cashPlan)
+                } else {
+                    monthSwitcher
+                    if loading && totals == nil {
+                        ProgressView("正在读取账目…").controlSize(.small)
                     }
+                    if !loadError.isEmpty {
+                        HStack(alignment: .top, spacing: 10) {
+                            WorkspaceNoticeText(message: loadError, severity: .danger)
+                            Button("重试") { Task { await loadLedger() } }.controlSize(.small)
+                        }
+                    }
+                    statsSection
+                    importSection
+                    detailSection
+                    settingsSection
+                    financeReviewSection
+                    savingsKeyResultSection
                 }
-                statsSection
-                detailSection
-                settingsSection
-                importSection
-                financeReviewSection
-                savingsKeyResultSection
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(WorkspaceMetrics.contentPadding)
@@ -171,10 +184,10 @@ struct MonthlyFinanceView: View {
     }
 
     private var statsSection: some View {
-        WorkspaceSettingsCard(title: "当月实绩", subtitle: monthLabel + " · 支出以负数记账，转账不计入收支。") {
+        WorkspaceSettingsCard(title: "当月实绩", subtitle: monthLabel) {
             WorkspaceSettingsValueRow(label: "收入", value: amountText(totals?.incomeCents), showsDivider: false)
-            WorkspaceSettingsValueRow(label: "支出", value: amountText(totals.map { -$0.expenseCents }))
-            WorkspaceSettingsValueRow(label: "结余", detail: "收入 − 支出",
+            WorkspaceSettingsValueRow(label: "净支出", value: amountText(totals.map { -$0.expenseCents }))
+            WorkspaceSettingsValueRow(label: "结余", detail: "收入 − 净支出",
                                       value: amountText(totals.map { $0.incomeCents + $0.expenseCents }),
                                       emphasized: true)
             budgetRow
@@ -256,7 +269,15 @@ struct MonthlyFinanceView: View {
                 .vosFont(WorkspaceText.meta)
                 .foregroundStyle(palette.secondaryText)
                 .frame(width: 32, alignment: .leading)
-            Text(transaction.category).vosFont(WorkspaceText.body)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(transaction.category).vosFont(WorkspaceText.body)
+                if let detail = transaction.detail {
+                    Text(detail).vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                        .help(detail)
+                }
+            }
             if transaction.kind == .transfer {
                 Text("不计入收支")
                     .vosFont(WorkspaceText.caption)
@@ -363,20 +384,31 @@ struct MonthlyFinanceView: View {
     }
 
     private var importSection: some View {
-        WorkspaceSettingsCard(title: "CSV 账单导入",
-                              subtitle: "表头固定五列；同 ID 同内容视为重复，内容冲突需人工处理。") {
-            WorkspaceSettingsRow(title: "示例格式", subtitle: "五列表头加一行示例，复制后可粘贴到表格软件。") {
-                Button(sampleCopied ? "已复制" : "复制示例") { copySample() }
-                    .buttonStyle(.workspaceSecondaryCompact)
-                    .help("把表头与示例行复制到剪贴板")
-            }
-            sampleBlock
-            WorkspaceSettingsRow(title: "账单文件",
-                                 subtitle: importFileName.isEmpty ? "读取本机 UTF-8 文本，不移动原文件。" : "已选择 " + importFileName) {
-                Button("选择 CSV 文件…") { chooseCSVFile() }
+        WorkspaceSettingsCard(title: "账单导入", subtitle: nil) {
+            WorkspaceSettingsRow(title: "支付宝、微信或通用 CSV",
+                                 subtitle: importFileName.isEmpty ? nil : importFileName) {
+                Button("选择账单…") { chooseCSVFile() }
+                    .accessibilityIdentifier("finance.import.pick")
                     .buttonStyle(.workspaceSecondary)
+                    .disabled(importing || importPhase == .checking)
             }
             importStatus
+            DisclosureGroup("账单格式") {
+                Text("从平台导出用于个人对账的明细。如果收到压缩包，先解压再选择 CSV。")
+                    .vosFont(WorkspaceText.meta)
+                    .padding(.vertical, 6)
+                Button(sampleCopied ? "已复制" : "复制通用 CSV 示例") { copySample() }
+                    .buttonStyle(.workspaceSecondaryCompact)
+                sampleBlock
+            }
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
+            .padding(.bottom, WorkspaceMetrics.rowGap)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard urls.count == 1, let url = urls.first, url.pathExtension.lowercased() == "csv",
+                  !importing, importPhase != .checking else { return false }
+            loadCSV(at: url)
+            return true
         }
     }
 
@@ -445,6 +477,7 @@ struct MonthlyFinanceView: View {
                     .foregroundStyle(preflight.canImport ? palette.secondaryText : palette.danger)
                 Spacer(minLength: 12)
                 Button(importing ? "正在导入…" : "确认导入") { confirmImport() }
+                    .accessibilityIdentifier("finance.import.confirm")
                     .buttonStyle(.workspacePrimary)
                     .disabled(!preflight.canImport || importing)
             }
@@ -469,6 +502,7 @@ struct MonthlyFinanceView: View {
         switch kind {
         case .income: "收入"
         case .expense: "支出"
+        case .refund: "退款"
         case .transfer: "转账"
         }
     }
@@ -502,10 +536,10 @@ struct MonthlyFinanceView: View {
         importFileName = url.lastPathComponent
         let text: String
         do {
-            text = try String(contentsOf: url, encoding: .utf8)
+            text = try FinancePaymentStatement.decode(Data(contentsOf: url))
         } catch {
             importCSV = ""
-            importPhase = .failed("无法以 UTF-8 读取文件：" + error.localizedDescription)
+            importPhase = .failed("无法读取账单：" + error.localizedDescription)
             return
         }
         importCSV = text
@@ -660,13 +694,13 @@ struct MonthlyFinanceView: View {
         VStack(alignment: .leading, spacing: 0) {
             WorkspaceSettingsValueRow(label: "月份", value: monthLabel, showsDivider: false)
             WorkspaceSettingsValueRow(label: "收入", value: FinanceLedger.formatAmount(cents: snapshot.incomeCents))
-            WorkspaceSettingsValueRow(label: "支出", value: FinanceLedger.formatAmount(cents: -snapshot.expenseCents))
-            WorkspaceSettingsValueRow(label: "结余", detail: "收入 − 支出",
+            WorkspaceSettingsValueRow(label: "净支出", value: FinanceLedger.formatAmount(cents: -snapshot.expenseCents))
+            WorkspaceSettingsValueRow(label: "结余", detail: "收入 − 净支出",
                                       value: FinanceLedger.formatAmount(cents: snapshot.balanceCents),
                                       emphasized: true)
             WorkspaceSettingsValueRow(label: "月预算",
                                       value: snapshot.budgetCents.map(FinanceLedger.formatAmount(cents:)) ?? "未设置")
-            WorkspaceSettingsValueRow(label: "预算余额", detail: "月预算 − 支出",
+            WorkspaceSettingsValueRow(label: "预算余额", detail: "月预算 − 净支出",
                                       value: snapshot.budgetRemainderCents.map(FinanceLedger.formatAmount(cents:)) ?? "未设置")
             WorkspaceSettingsValueRow(label: "储蓄目标",
                                       value: snapshot.savingsGoalCents.map(FinanceLedger.formatAmount(cents:)) ?? "未设置")
@@ -687,7 +721,7 @@ struct MonthlyFinanceView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(snapshot.categories, id: \.name) { category in
                         let incomeText = "收 " + FinanceLedger.formatAmount(cents: category.incomeCents)
-                        let expenseText = "支 " + FinanceLedger.formatAmount(cents: category.expenseCents)
+                        let expenseText = "净支出 " + FinanceLedger.formatAmount(cents: -category.expenseCents)
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text(category.name).vosFont(WorkspaceText.body)
                             Spacer(minLength: 12)
