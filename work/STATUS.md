@@ -1,6 +1,6 @@
 # 项目状态
 
-- 2026-12-01 笔记成稿的原文补漏已在两份真实样本上验证，待集成。见[任务卡](tasks/20261201-note-source-review/TASK.md)。
+- 2026-12-02 笔记原文补漏、流式预览和收件箱流水线已随 PR #278 合并并发布日常版。见[补漏](tasks/20261201-note-source-review/TASK.md)及[流水线](tasks/20261201-streamed-note-pipeline/TASK.md)任务卡。
 
 - 2026-12-01 文本模型凭据改用本机配置文件，日常版已发布并核对真实连接。见[任务卡](tasks/20261201-local-text-model-credentials/TASK.md)。
 
