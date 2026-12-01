@@ -20,3 +20,4 @@
 - 2026-12-01T20:22:30Z 波 3 非界面证据完成：候选构建（debug，codesign 0）、空库首启 schema 87、日常库只读快照 83→87（integrity ok，财务 0|0 前后一致）、export integrity true / restore {restored:true}（恢复库 87、FK 干净、sources 361）。GUI 验收被锁屏阻塞：锁屏探测 locked=1（swift -e CGSession 字典，不亮屏），唤醒轮解锁后自动继续；验收记录 runtime/finance-center-1/acceptance/ACCEPTANCE-RUN-F05.md（待界面项清单在内），种子 seed-normal/seed-negative.sql 就绪。
 - 2026-12-01T20:42:11Z 唤醒轮：锁屏探测 locked=1，未开屏不打扰；程序树同步 432117c，无其它可推进项，等解锁后执行 GUI 验收。
 - 2026-12-01T21:12:50Z 唤醒轮：锁屏探测 locked=1。利用本轮预置 GUI 验收环境：/tmp/fc1-normal（6 账户/9 交易/3 预留，schema 87，integrity ok）与 /tmp/fc1-negative（1 账户/3 预留）均已由候选应用建库并注入种子；预期值锁定：净资产 23,200、可分配 15,500、11 月 counted-only 支出 1,720、储蓄率 78.5%、较上月 +1,550、负缺口 −2,500。解锁后直接启动验收。
+- 2026-12-01T21:42:12Z 唤醒轮：锁屏探测 locked=1，跳过 GUI，无其它可推进项。
