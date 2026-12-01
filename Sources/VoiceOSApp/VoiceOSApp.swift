@@ -997,6 +997,7 @@ final class ControlCenter: ObservableObject {
     private var topicForcePending = false
     private var topicTopUpPending = false
     @Published var materialNoteStates: [String: MaterialNoteState] = [:]
+    @Published var materialNoteDrafts: [String: [String]] = [:]
     /// 会话内同步的「该材料已有可读笔记」缓存，供页头首帧决定版式。
     @Published var materialNotePresence: [String: Bool] = [:]
     /// 首页批量笔记读取的会话级缓存：视图重建时首帧就能用笔记标题与预览，

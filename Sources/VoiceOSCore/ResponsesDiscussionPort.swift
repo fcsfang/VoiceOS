@@ -5,7 +5,7 @@ public struct ResponsesDiscussionPort: DiscussionModelPort {
     public let configuration: ModelConfiguration
     private let endpoint: ResponsesEndpoint
     private let transport: any ModelHTTPTransport
-    public init(baseURL:URL,apiKey:String,model:String,transport:any ModelHTTPTransport = DirectModelHTTPTransport()) throws {
+    public init(baseURL:URL,apiKey:String,model:String,transport:any ModelHTTPTransport = DirectStreamingModelHTTPTransport()) throws {
         endpoint = try ResponsesEndpoint(baseURL: baseURL, apiKey: apiKey, model: model)
         configuration=ModelConfiguration(provider:endpoint.provider,model:model,promptVersion:"discussion-single-v1",schemaVersion:"discussion-parts-v1",destination:.cloud)
         self.transport = transport

@@ -227,7 +227,18 @@ struct MaterialNoteReadingView: View {
                     statusRows
                 }
             }
-            if let display {
+            if let paragraphs = model.materialNoteDrafts[VoiceOSStore.materialNoteExpressionKey(model.materialNoteMemberIDs(sourceID: source.id))], !paragraphs.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("草稿")
+                        .vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                    ForEach(paragraphs.indices, id: \.self) { index in
+                        noteText(paragraphs[index])
+                            .textSelection(.enabled)
+                    }
+                }
+                .accessibilityIdentifier("note.live-draft")
+            } else if let display {
                 article(display, history: history)
             }
         }

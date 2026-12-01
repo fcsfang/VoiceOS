@@ -5,7 +5,7 @@ public struct ResponsesExpressionAssociationPort: ExpressionAssociationPort {
     public let configuration: ModelConfiguration
     private let endpoint: ResponsesEndpoint
     private let transport: any ModelHTTPTransport
-    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectModelHTTPTransport()) throws {
+    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectStreamingModelHTTPTransport()) throws {
         endpoint = try ResponsesEndpoint(baseURL: baseURL, apiKey: apiKey, model: model)
         configuration = .init(provider: endpoint.provider, model: model, promptVersion: "expression-association-v1", schemaVersion: "expression-association-v1", destination: .cloud)
         self.transport = transport
