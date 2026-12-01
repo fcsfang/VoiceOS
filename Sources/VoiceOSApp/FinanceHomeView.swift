@@ -45,7 +45,7 @@ enum FinanceMoney {
 enum FinanceTab: String, CaseIterable, Identifiable {
     case overview = "总览"
     case ledger = "月度收支"
-    case assets = "资产与计划"
+    case assets = "资产"
 
     var id: String { rawValue }
 }
@@ -195,7 +195,7 @@ struct FinanceHomeView: View {
             HStack(spacing: 10) {
                 Button("导入账单") { openImport() }
                     .buttonStyle(.workspaceSecondaryCompact)
-                Button("去「资产与计划」") { tab = .assets }
+                Button("去「资产」") { tab = .assets }
                     .buttonStyle(.workspaceSecondaryCompact)
             }
         }
@@ -646,54 +646,6 @@ private struct FinanceNetWorthChart: View {
         let endDay = TimestampFormatting.dayDate(last.day).map { WorkspaceDateLabels.relativeDay($0) } ?? last.day
         return "从 " + startDay + " 的 " + FinanceMoney.currencyText(cents: first.cents, currency: currency, hidden: false)
             + " 到 " + endDay + " 的 " + FinanceMoney.currencyText(cents: last.cents, currency: currency, hidden: false)
-    }
-}
-
-// MARK: - 资产页遮罩
-
-/// 资产页仍由并行单元维护，金额入口尚未接统一格式化。
-/// 隐藏时整页盖住并禁用交互，保证悬停、辅助功能与截图都不透出数字。
-private struct FinanceAmountsShield: ViewModifier {
-    @Environment(\.workspacePalette) private var palette
-    let active: Bool
-    let reveal: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .accessibilityHidden(active)
-            .disabled(active)
-            .overlay {
-                if active {
-                    VStack(spacing: 10) {
-                        Image(systemName: "eye.slash")
-                            .vosFont(22, weight: .medium)
-                            .foregroundStyle(palette.secondaryText)
-                            .accessibilityHidden(true)
-                        Text("金额已隐藏").vosFont(WorkspaceText.rowTitle)
-                        Text("显示金额后可继续查看本页。")
-                            .vosFont(WorkspaceText.meta)
-                            .foregroundStyle(palette.secondaryText)
-                        Button("显示金额", action: reveal)
-                            .buttonStyle(.workspaceSecondaryCompact)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .frame(minHeight: 200)
-                    .padding(WorkspaceMetrics.contentPadding)
-                    .background(palette.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: WorkspaceMetrics.sectionRadius)
-                            .strokeBorder(palette.border, lineWidth: 1)
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("金额已隐藏")
-                }
-            }
-    }
-}
-
-extension View {
-    func financeAmountsShield(_ active: Bool, reveal: @escaping () -> Void) -> some View {
-        modifier(FinanceAmountsShield(active: active, reveal: reveal))
     }
 }
 
