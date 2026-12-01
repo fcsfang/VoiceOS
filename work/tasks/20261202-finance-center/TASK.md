@@ -34,7 +34,7 @@
 
 ## 下一步
 
-波 3：整树门禁、隔离库真机验收（三状态、两窗口宽度、金额隐藏、重启）、候选构建与 PR。
+波 3 进行中。非界面证据已完成：整树门禁 644 项 0 失败、候选构建（debug、签名校验 0）、空库首启 87、日常库只读快照 83→87 升级完整性 ok、导出→恢复 `{"restored":true}` 且 FK 干净（详见 `runtime/finance-center-1/acceptance/ACCEPTANCE-RUN-F05.md`）。GUI 验收被显示器锁屏阻塞：唤醒轮先跑锁屏探测 `swift -e 'import CoreGraphics; ...CGSessionCopyCurrentDictionary()...'`，locked=1 时不开屏不强推、只记录并等下一轮；解锁后按验收记录「待界面验收」清单在 `/tmp/fc1-*` 种子库上执行（空态/正常/负缺口、三标签、金额隐藏、窄窗、重启、截图），然后补全验收记录、开里程碑 1 的 PR（base main，注明 #272 全量并入与 #277 仅财务子集）。
 
 ## 链接
 
