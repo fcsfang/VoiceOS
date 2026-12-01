@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-01
 updated: 2026-12-01
 branch: codex/workspace-goals-finance-notes-20261201
-pr: -
+pr: 277
 owner: main-session
 ---
 
@@ -23,8 +23,12 @@ owner: main-session
 
 ## 验证
 
-在 schema 83 的资料库副本验证升级，保留 46 条笔记。目标首页通过合成关键结果核对 2/4 与原详情，现实库的未排期目标折叠。财务直接打开月度账本。用真实笔记验证初开转为在读、手动标记、筛选和重启后保持已读。617 项 Swift 测试和架构检查通过。
+在 schema 83 的资料库副本验证升级，保留 46 条笔记。目标首页通过合成关键结果核对 2/4 与原详情，现实库的未排期目标折叠。财务直接打开月度账本。用真实笔记验证初开转为在读、手动标记、筛选和重启后保持已读。导出并恢复资料迁移包后，已读状态保持。617 项 Swift 测试和架构检查通过。
 
 ## 下一步
 
 等待合并与日常版更新。支付宝、微信和资产计划仍在独立的财务候选 PR #272。
+
+## 链接
+
+- [候选 PR #277](https://github.com/fcsfang/VoiceOS/pull/277)
