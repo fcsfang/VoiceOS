@@ -232,6 +232,10 @@ struct MaterialNoteReadingView: View {
             }
         }
         .task(id: readKey) { await load() }
+        .task(id: display?.note.expressionKey) {
+            guard let key = display?.note.expressionKey else { return }
+            await model.setNoteReading(key, state: .reading, whenUnread: true)
+        }
         .task(id: historyReadKey) { await loadHistory() }
         .task(id: historyRun) { if historyRun { await generateHistory() } }
         .task(id: requestKey) { await requestNote() }
@@ -753,6 +757,17 @@ struct MaterialNoteReadingView: View {
 
     private var noteActions: some View {
         Menu {
+            if let key = display?.note.expressionKey {
+                Picker("阅读状态", selection: Binding(
+                    get: { model.noteReadingStates[key] ?? .unread },
+                    set: { state in Task { await model.setNoteReading(key, state: state) } }
+                )) {
+                    ForEach(SourceReadingState.allCases, id: \.self) { state in
+                        Text(state.noteLabel).tag(state)
+                    }
+                }
+                Divider()
+            }
             Button("编辑笔记…") { editing = display?.note }
             Button(annotationsVisible ? "隐藏 AI 批注" : "显示 AI 批注") {
                 annotationsVisible.toggle()
@@ -770,12 +785,15 @@ struct MaterialNoteReadingView: View {
         .buttonStyle(.plain)
         .help("笔记操作")
         .accessibilityLabel("笔记操作")
+        .accessibilityIdentifier("note.actions")
     }
 
     private var metaText: String {
         var parts = [source.recordingSubtitle]
         if memberIDs.count > 1 { parts.append("本次表达 \(memberIDs.count) 段") }
-        parts.append(source.origin == "user" ? "AI 根据你的口述整理" : "AI 根据原文整理")
+        if let key = display?.note.expressionKey {
+            parts.append((model.noteReadingStates[key] ?? .unread).noteLabel)
+        }
         return parts.joined(separator: " · ")
     }
 

@@ -5,7 +5,6 @@ import VoiceOSCore
 
 struct MonthlyFinanceView: View {
     @Environment(\.workspacePalette) private var palette
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: ControlCenter
 
     @State private var month = TimestampFormatting.monthString(Date())
@@ -94,38 +93,28 @@ struct MonthlyFinanceView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
-                WorkspacePageHeading(eyebrow: "财务 · 月度回顾", title: "每月的钱，花到了哪里",
-                                     subtitle: "导入账单 CSV，核对当月实绩、预算余额与储蓄进度。") {
-                    Button("关闭") { dismiss() }
-                        .buttonStyle(.workspaceQuiet)
-                        .keyboardShortcut(.cancelAction)
-                }
-                monthSwitcher
-                if loading && totals == nil {
-                    ProgressView("正在读取账目…").controlSize(.small)
-                }
-                if !loadError.isEmpty {
-                    HStack(alignment: .top, spacing: 10) {
-                        WorkspaceNoticeText(message: loadError, severity: .danger)
-                        Button("重试") { Task { await loadLedger() } }.controlSize(.small)
-                    }
-                }
-                statsSection
-                detailSection
-                settingsSection
-                importSection
-                financeReviewSection
-                savingsKeyResultSection
+        VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
+            WorkspacePageHeading(title: "财务") {}
+            monthSwitcher
+            if loading && totals == nil {
+                ProgressView("正在读取账目…").controlSize(.small)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(WorkspaceMetrics.contentPadding)
+            if !loadError.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    WorkspaceNoticeText(message: loadError, severity: .danger)
+                    Button("重试") { Task { await loadLedger() } }.controlSize(.small)
+                }
+            }
+            statsSection
+            importSection
+            detailSection
+            settingsSection
+            financeReviewSection
+            savingsKeyResultSection
         }
-        .frame(minWidth: WorkspaceMetrics.modalMedium, minHeight: 600)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: month) { await loadLedger() }
         .task(id: savingsTaskKey) { await loadSavingsState() }
-        .workspaceModalSurface()
     }
 
     private var currentMonth: String {

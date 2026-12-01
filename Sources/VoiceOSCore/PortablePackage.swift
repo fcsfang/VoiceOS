@@ -65,7 +65,8 @@ private enum PackageLayout {
     static let version53Tables = version52Tables + addedIn53Tables
     static let addedIn54Tables = ["finance_transactions", "finance_month_settings", "finance_savings_suggestions"]
     static let version54Tables = version53Tables + addedIn54Tables
-    static let currentVersion = 54
+    static let version55Tables = version54Tables + ["note_reading_states"]
+    static let currentVersion = 55
     static let optionalTables: Set<String> = ["action_recurrence", "source_entities"]
     static let opaqueIDTables: Set<String> = ["panorama_themes"]
     static let identityColumns: [String: [String]] = [
@@ -85,7 +86,8 @@ private enum PackageLayout {
         "panorama_theme_appearances": ["attempt_id", "phase", "theme_id"],
         "goal_periods": ["goal_id"],
         "finance_transactions": ["transaction_id"],
-        "finance_month_settings": ["month"]
+        "finance_month_settings": ["month"],
+        "note_reading_states": ["expression_key"]
     ]
     static func keys(_ table: String) -> [String] { identityColumns[table] ?? ["id"] }
     static func identity(_ table: String, _ row: [String: String]) -> String? {
@@ -140,6 +142,7 @@ private enum PackageLayout {
         case 52: return version52Tables
         case 53: return version53Tables
         case 54: return version54Tables
+        case 55: return version55Tables
         default: return tables
         }
     }
@@ -187,7 +190,7 @@ extension VoiceOSStore {
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw VoiceOSError("导出目录已存在，请选择新目录") }
         guard try db.query("SELECT id FROM sources WHERE input_fingerprint LIKE 'microphone-v1:%' AND state='receiving' AND expected_bytes=0").isEmpty else { throw VoiceOSError("请先停止并封存录制，再导出资料") }
         let existingTables = Set(try db.query("SELECT name FROM sqlite_master WHERE type='table'").compactMap { $0["name"] })
-        let exportTables = PackageLayout.version54Tables.filter { existingTables.contains($0) }
+        let exportTables = PackageLayout.version55Tables.filter { existingTables.contains($0) }
         var rows: [String: [[String: String]]] = [:]
         try db.transaction {
             for table in exportTables { rows[table] = try db.query("SELECT * FROM \(table) ORDER BY \(PackageLayout.keys(table).joined(separator: ","))") }
@@ -285,6 +288,7 @@ extension VoiceOSStore {
         guard manifest.version >= 52 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn52Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带笔记记录") }
         guard manifest.version >= 53 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn53Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带目标与关键结果记录") }
         guard manifest.version >= 54 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn54Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带财务记录") }
+        guard manifest.version >= 55 || !manifest.files.contains(where: { $0.path == "note_reading_states.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带笔记阅读状态") }
         var tables = PackageLayout.tables(for: manifest.version)
         // A newer package can be relabeled as an older compatibility fixture. The
         // additive queue table is safe to carry through that validation path.

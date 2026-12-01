@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 83
+    static let schemaVersion = 84
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1676,6 +1676,16 @@ final class Database {
                 // 已创建财务表的候选库可能仍缺少 OKR 建议基线。
                 try ensureKeyResultProgressBaseline()
                 try execute("PRAGMA user_version=83")
+            }
+        case 83:
+            try transaction {
+                try execute("""
+                CREATE TABLE IF NOT EXISTS note_reading_states (
+                  expression_key TEXT PRIMARY KEY,
+                  state TEXT NOT NULL CHECK(state IN ('unread','reading','read'))
+                )
+                """)
+                try execute("PRAGMA user_version=84")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
