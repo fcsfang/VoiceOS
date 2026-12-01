@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 84
+    static let schemaVersion = 85
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1715,6 +1715,49 @@ final class Database {
                 )
                 """)
                 try execute("PRAGMA user_version=84")
+            }
+        case 84:
+            try transaction {
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_accounts (
+                  id TEXT PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  kind TEXT NOT NULL CHECK(kind IN ('cash','investment','otherAsset','liability')),
+                  status TEXT NOT NULL CHECK(status IN ('active','archived')),
+                  currency TEXT NOT NULL,
+                  created_at TEXT NOT NULL,
+                  updated_at TEXT NOT NULL
+                )
+                """)
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_balance_observations (
+                  id TEXT PRIMARY KEY,
+                  account_id TEXT NOT NULL REFERENCES finance_accounts(id),
+                  day TEXT NOT NULL,
+                  amount_cents INTEGER NOT NULL,
+                  source TEXT NOT NULL CHECK(source IN ('manual','imported','migrated')),
+                  recorded_at TEXT NOT NULL,
+                  UNIQUE(account_id,day)
+                )
+                """)
+                // 旧资产登记一次变为账户与首条观测；账户 ID 由 position ID 派生，重启不重新生成。
+                // 旧版本库重放迁移时新表可能已存在，只补缺失的账户与观测。
+                try execute("""
+                INSERT INTO finance_accounts(id,name,kind,status,currency,created_at,updated_at)
+                SELECT 'acct-'||p.id,p.name,
+                       CASE p.kind WHEN 'cash' THEN 'cash' WHEN 'asset' THEN 'otherAsset' ELSE 'liability' END,
+                       'active','CNY',
+                       strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')
+                FROM finance_positions p
+                WHERE NOT EXISTS (SELECT 1 FROM finance_accounts a WHERE a.id='acct-'||p.id)
+                """)
+                try execute("""
+                INSERT INTO finance_balance_observations(id,account_id,day,amount_cents,source,recorded_at)
+                SELECT 'obs-'||p.id,'acct-'||p.id,p.day,p.amount_cents,'migrated',strftime('%Y-%m-%dT%H:%M:%SZ','now')
+                FROM finance_positions p
+                WHERE NOT EXISTS (SELECT 1 FROM finance_balance_observations o WHERE o.id='obs-'||p.id)
+                """)
+                try execute("PRAGMA user_version=85")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
