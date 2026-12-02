@@ -59,7 +59,8 @@ public enum WorkspaceSnapshotScope: Sendable {
 }
 
 extension VoiceOSStore {
-    public func workspaceSnapshot(_ scope: WorkspaceSnapshotScope = .full) throws -> WorkspaceSnapshot {
+    public func workspaceSnapshot(_ scope: WorkspaceSnapshotScope = .full,
+                                  includeBriefing: Bool = true) throws -> WorkspaceSnapshot {
         guard ready else { throw VoiceOSError("资料库尚未完成恢复") }
         let wantsCore = scope == .full || scope == .core || scope == .coreSecondary
         let wantsSecondary = scope == .full || scope == .secondary || scope == .coreSecondary
@@ -134,7 +135,9 @@ extension VoiceOSStore {
             result.schedulePreviews = schedule.previews
             result.scheduleOperations = try StartupTrace.measure("snapshot.scheduleOperations") { try reminderScheduleOperations() }
             result.scheduleGrants = try StartupTrace.measure("snapshot.scheduleGrants") { try reminderScheduleGrants() }
-            result.briefing = try StartupTrace.measure("snapshot.briefing") { try workspaceBriefing() }
+            if includeBriefing {
+                result.briefing = try StartupTrace.measure("snapshot.briefing") { try workspaceBriefing() }
+            }
             result.recordingFollowups = try StartupTrace.measure("snapshot.recordingFollowups") { try recordingFollowups() }
             result.contextValidityChanged = frozenContextCount != freezesBefore
         }
