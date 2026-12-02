@@ -138,7 +138,7 @@ struct BilingualClient {
     private let endpoint: ResponsesEndpoint
     private let transport: any ModelHTTPTransport
 
-    init(endpoint: ResponsesEndpoint, transport: any ModelHTTPTransport = DirectModelHTTPTransport()) {
+    init(endpoint: ResponsesEndpoint, transport: any ModelHTTPTransport = DirectStreamingModelHTTPTransport()) {
         self.endpoint = endpoint
         self.transport = transport
     }

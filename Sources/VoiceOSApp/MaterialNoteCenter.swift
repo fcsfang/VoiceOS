@@ -50,13 +50,14 @@ extension ControlCenter {
         }
         guard !Task.isCancelled else { return }
         let token = UUID()
-        let task = Task { await self.runMaterialNoteRequest(sourceID: sourceID, force: force, replacingEdited: revisionID) }
+        let task = Task { await self.runMaterialNoteRequest(sourceID: sourceID, runKey: runKey, token: token, force: force, replacingEdited: revisionID) }
         Self.materialNoteRuns[runKey] = MaterialNoteRun(token: token, force: force, entrySourceID: sourceID, task: task)
         await task.value
         if Self.materialNoteRuns[runKey]?.token == token { Self.materialNoteRuns[runKey] = nil }
     }
 
-    private func runMaterialNoteRequest(sourceID: String, force: Bool, replacingEdited revisionID: String?) async {
+    private func runMaterialNoteRequest(sourceID: String, runKey: String, token: UUID,
+                                        force: Bool, replacingEdited revisionID: String?) async {
         guard let store else { materialNoteStates[sourceID] = .unavailable("资料库尚未打开"); return }
         let memberIDs = materialNoteMemberIDs(sourceID: sourceID)
         do {
@@ -83,6 +84,7 @@ extension ControlCenter {
             // 单飞已由 run 注册表保证；确认确实需要生成后才进入 generating，
             // 打开已有笔记的材料不再先闪一次生成态。
             materialNoteStates[sourceID] = .generating
+            defer { materialNoteDrafts.removeValue(forKey: runKey) }
             let snapshots = members.map(MaterialNoteMemberSnapshot.init)
             let noteMembers = members.map { record in
                 MaterialNoteMember(sourceID: record.id, title: record.displayTitle,
@@ -114,13 +116,15 @@ extension ControlCenter {
                 MaterialNoteGating.recordingContext(sourceID: $0, catalog: catalog)
             }.filter { memberSet.contains($0.externalSourceID) }
             let note = try await port.writeNote(MaterialNoteRequest(members: noteMembers,
-                recordingContexts: recordingContexts, actions: actionRefs, claims: claimRefs))
-            let anchored = MaterialNoteAnchoring.anchored(note, members: noteMembers)
+                recordingContexts: recordingContexts, actions: actionRefs, claims: claimRefs)) { [weak self] paragraphs in
+                    await self?.showNoteDraft(paragraphs, runKey: runKey, token: token)
+                }
+            try Task.checkCancellation()
             let identity = port.identity
             // 快照比对与保存同在一个 actor 回合内，校验后到落库之间不会再有
             // 转写或许可变化挤进来。
             let saved = try await store.saveMaterialNote(
-                memberSourceIDs: memberIDs, note: anchored, transcriptVersions: versions,
+                memberSourceIDs: memberIDs, note: note, transcriptVersions: versions,
                 modelIdentity: identity.provider + " / " + identity.model + " / " + identity.promptVersion + " / " + identity.schemaVersion,
                 ifMembersStillMatch: snapshots, replacing: base?.id)
             // 新笔记立刻进入首页缓存，生成后第一次返回首页就能用笔记标题渲染。
@@ -133,6 +137,12 @@ extension ControlCenter {
         } catch {
             materialNoteStates[sourceID] = .failed(Self.materialNoteFailureMessage(error))
         }
+    }
+
+    private func showNoteDraft(_ paragraphs: [String], runKey: String, token: UUID) {
+        guard !Task.isCancelled, Self.materialNoteRuns[runKey]?.token == token,
+              materialNoteDrafts[runKey] != paragraphs else { return }
+        materialNoteDrafts[runKey] = paragraphs
     }
 
     /// 笔记首页的批量整理：每份先补做完整转写核对，再生成笔记；单份失败不阻断其余。

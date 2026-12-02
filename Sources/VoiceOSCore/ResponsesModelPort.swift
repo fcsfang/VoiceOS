@@ -50,15 +50,18 @@ public struct DirectModelHTTPTransport: ModelHTTPTransport {
 }
 
 /// Responses SSE transport. It returns the final `response.completed` object as
-/// the same JSON envelope consumed by the non-streaming ports. This is an
-/// explicit candidate transport; callers must opt in and pin a new model
-/// configuration identity.
+/// the same JSON envelope consumed by the model ports. Optional deltas are
+/// for presentation. Only a terminal response can finish a request.
 public struct DirectStreamingModelHTTPTransport: ModelHTTPTransport {
     private let deadlineCap: TimeInterval
     /// The cap is per instance: the topic skeleton and merge stream may run up
     /// to 1800 seconds, while every other port keeps the 600-second default.
     public init(deadlineCap: TimeInterval = 600) { self.deadlineCap = deadlineCap }
     public func send(_ request: URLRequest) async throws -> ModelHTTPReply {
+        try await send(request, onTextDelta: nil)
+    }
+
+    func send(_ request: URLRequest, onTextDelta: (@Sendable (String) async -> Void)?) async throws -> ModelHTTPReply {
         let deadline = request.timeoutInterval
         guard deadline.isFinite, deadline >= 1, deadline <= deadlineCap else { throw VoiceOSError("模型请求时限无效，未发送") }
         guard var body = request.httpBody,
@@ -84,19 +87,22 @@ public struct DirectStreamingModelHTTPTransport: ModelHTTPTransport {
         for try await byte in bytes {
             if byte == 10 {
                 // Completion is the boundary, not the gateway closing its socket.
-                if let final = try Self.terminalResponse(line) { return .init(status: http.statusCode, body: final) }
+                if let final = try await Self.readEvent(line, onTextDelta: onTextDelta) { return .init(status: http.statusCode, body: final) }
                 line.removeAll(keepingCapacity: true)
             } else { line.append(byte) }
             guard line.count < 16_777_216 else { throw ModelPortFailure.rejected("流式模型事件超过 16 MiB 限制") }
         }
-        if let final = try Self.terminalResponse(line) { return .init(status: http.statusCode, body: final) }
+        if let final = try await Self.readEvent(line, onTextDelta: onTextDelta) { return .init(status: http.statusCode, body: final) }
         throw VoiceOSError("流式模型未收到 response.completed")
     }
-    private static func terminalResponse(_ line: Data) throws -> Data? {
+    private static func readEvent(_ line: Data, onTextDelta: (@Sendable (String) async -> Void)?) async throws -> Data? {
         guard let text = String(data: line, encoding: .utf8), text.hasPrefix("data:"),
               let data = text.dropFirst(5).trimmingCharacters(in: .whitespaces).data(using: .utf8),
               let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = event["type"] as? String else { return nil }
+        if type == "response.output_text.delta", let delta = event["delta"] as? String {
+            await onTextDelta?(delta)
+        }
         if type == "error" { throw ResponsesTerminalFailure.streamError }
         guard ["response.completed", "response.incomplete", "response.failed"].contains(type),
               let response = event["response"] as? [String: Any] else { return nil }
@@ -192,7 +198,7 @@ public struct ResponsesModelPort: ModelPort {
     public let configuration: ModelConfiguration
     private let endpoint: ResponsesEndpoint
     private let transport: any ModelHTTPTransport
-    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectModelHTTPTransport()) throws {
+    public init(baseURL: URL, apiKey: String, model: String, transport: any ModelHTTPTransport = DirectStreamingModelHTTPTransport()) throws {
         endpoint = try ResponsesEndpoint(baseURL: baseURL, apiKey: apiKey, model: model)
         self.transport = transport
         configuration = ModelConfiguration(provider: endpoint.provider, model: model, promptVersion: "expression-comprehensive-v6", schemaVersion: "claims-actions-v3", destination: .cloud)

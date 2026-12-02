@@ -71,6 +71,15 @@ final class FinanceReviewChecks: XCTestCase {
         XCTAssertNil(empty.savingsGoalCents)
         XCTAssertEqual(empty.savingsProgressCents, 0)
         XCTAssertTrue(empty.categories.isEmpty)
+
+        try await store.importFinanceCSV("""
+        transaction_id,date,kind,amount,category
+        refund-1,2026-12-10,refund,250.00,餐饮
+        """)
+        let refundMonth = try await store.financeReviewSnapshot(month: "2026-12")
+        XCTAssertEqual(refundMonth.incomeCents, 0)
+        XCTAssertEqual(refundMonth.expenseCents, 5000)
+        XCTAssertNoThrow(try ResponsesFinanceReviewPort.validate(FinanceReviewInput(snapshot: refundMonth)))
     }
 
     func testGenerateSendsOnlyMonthlyAggregatesWithoutTransactionIdentity() async throws {

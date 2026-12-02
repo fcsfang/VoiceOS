@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 84
+    static let schemaVersion = 85
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1679,13 +1679,52 @@ final class Database {
             }
         case 83:
             try transaction {
+                let columns = try query("PRAGMA table_info(finance_transactions)")
+                if !columns.contains(where: { $0["name"] == "original_transaction_id" }) {
+                    try execute("ALTER TABLE finance_transactions RENAME TO finance_transactions_v83")
+                    try execute("""
+                    CREATE TABLE finance_transactions (
+                      id INTEGER PRIMARY KEY,
+                      transaction_id TEXT NOT NULL UNIQUE,
+                      day TEXT NOT NULL,
+                      kind TEXT NOT NULL,
+                      amount_cents INTEGER NOT NULL,
+                      category TEXT NOT NULL,
+                      imported_at TEXT NOT NULL,
+                      detail TEXT,
+                      original_transaction_id TEXT,
+                      CHECK((kind IN ('income','refund') AND amount_cents>0)
+                         OR (kind='expense' AND amount_cents<0)
+                         OR (kind='transfer' AND amount_cents<>0))
+                    )
+                    """)
+                    try execute("""
+                    INSERT INTO finance_transactions(id,transaction_id,day,kind,amount_cents,category,imported_at)
+                    SELECT id,transaction_id,day,kind,amount_cents,category,imported_at FROM finance_transactions_v83
+                    """)
+                    try execute("DROP TABLE finance_transactions_v83")
+                    try execute("CREATE INDEX finance_transactions_day ON finance_transactions(day)")
+                }
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_positions (
+                  id TEXT PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  kind TEXT NOT NULL CHECK(kind IN ('cash','asset','debt')),
+                  amount_cents INTEGER NOT NULL CHECK(amount_cents>=0),
+                  day TEXT NOT NULL
+                )
+                """)
+                try execute("PRAGMA user_version=84")
+            }
+        case 84:
+            try transaction {
                 try execute("""
                 CREATE TABLE IF NOT EXISTS note_reading_states (
                   expression_key TEXT PRIMARY KEY,
                   state TEXT NOT NULL CHECK(state IN ('unread','reading','read'))
                 )
                 """)
-                try execute("PRAGMA user_version=84")
+                try execute("PRAGMA user_version=85")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")

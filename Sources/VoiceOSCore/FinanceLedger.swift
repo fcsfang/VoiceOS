@@ -1,7 +1,7 @@
 import Foundation
 
 public enum FinanceTransactionKind: String, Sendable {
-    case income, expense, transfer
+    case income, expense, transfer, refund
 }
 
 public struct FinanceTransaction: Equatable, Sendable {
@@ -10,6 +10,19 @@ public struct FinanceTransaction: Equatable, Sendable {
     public let kind: FinanceTransactionKind
     public let amountCents: Int64
     public let category: String
+    public let originalTransactionID: String?
+    public let detail: String?
+
+    init(transactionID: String, day: String, kind: FinanceTransactionKind, amountCents: Int64,
+         category: String, originalTransactionID: String? = nil, detail: String? = nil) {
+        self.transactionID = transactionID
+        self.day = day
+        self.kind = kind
+        self.amountCents = amountCents
+        self.category = category
+        self.originalTransactionID = originalTransactionID
+        self.detail = detail
+    }
 }
 
 public struct FinanceImportIssue: Equatable, Sendable {
@@ -71,8 +84,7 @@ public enum FinanceLedger {
         }
         let lines = text.components(separatedBy: "\n")
         guard lines[0].trimmingCharacters(in: .whitespaces) == header else {
-            result.blockingError = "表头必须为 \(header)"
-            return result
+            return FinancePaymentStatement.parse(text)
         }
         var firstById: [String: FinanceTransaction] = [:]
         for (index, line) in lines.enumerated() where index > 0 {
@@ -94,7 +106,7 @@ public enum FinanceLedger {
                 continue
             }
             guard let kind = FinanceTransactionKind(rawValue: fields[2]) else {
-                result.issues.append(FinanceImportIssue(line: lineNumber, reason: "类型不合法（应为 income/expense/transfer）"))
+                result.issues.append(FinanceImportIssue(line: lineNumber, reason: "类型不合法（应为 income/expense/transfer/refund）"))
                 continue
             }
             guard !fields[3].isEmpty else {
@@ -107,7 +119,7 @@ public enum FinanceLedger {
             }
             let signOK: Bool
             switch kind {
-            case .income: signOK = cents > 0
+            case .income, .refund: signOK = cents > 0
             case .expense: signOK = cents < 0
             case .transfer: signOK = cents != 0
             }
@@ -201,9 +213,9 @@ extension VoiceOSStore {
         try db.transaction {
             for row in plan.newRows {
                 try db.execute("""
-                INSERT INTO finance_transactions(transaction_id,day,kind,amount_cents,category,imported_at)
-                VALUES(?,?,?,?,?,?)
-                """, [row.transactionID, row.day, row.kind.rawValue, String(row.amountCents), row.category, now])
+                INSERT INTO finance_transactions(transaction_id,day,kind,amount_cents,category,imported_at,original_transaction_id,detail)
+                VALUES(?,?,?,?,?,?,?,?)
+                """, [row.transactionID, row.day, row.kind.rawValue, String(row.amountCents), row.category, now, row.originalTransactionID, row.detail])
             }
         }
         return FinanceImportResult(insertedCount: plan.newRows.count, duplicateCount: plan.preflight.duplicateCount)
@@ -212,17 +224,21 @@ extension VoiceOSStore {
     public func financeTransactions(inMonth month: String) throws -> [FinanceTransaction] {
         let bounds = try financeMonthBounds(month)
         return try db.query("""
-        SELECT transaction_id,day,kind,amount_cents,category FROM finance_transactions
-        WHERE day>=? AND day<? ORDER BY day,transaction_id
+        SELECT entry.transaction_id,entry.day,entry.kind,entry.amount_cents,
+               COALESCE(original.category,entry.category) AS category,entry.detail,
+               original.transaction_id AS original_transaction_id
+        FROM finance_transactions entry
+        LEFT JOIN finance_transactions original ON original.transaction_id=entry.original_transaction_id AND original.kind='expense'
+        WHERE entry.day>=? AND entry.day<? ORDER BY entry.day,entry.transaction_id
         """, [bounds.start, bounds.end]).map { try Self.financeTransaction($0) }
     }
 
-    /// 收入与支出合计（支出为负）；转账保留记录，但不计入收支/预算/储蓄口径。
+    /// 收入及支出净额（支出为负，退款为正）；转账保留记录，但不计入收支/预算/储蓄口径。
     public func financeMonthlyTotals(inMonth month: String) throws -> FinanceMonthlyTotals {
         let bounds = try financeMonthBounds(month)
         let row = try db.query("""
         SELECT COALESCE(SUM(CASE WHEN kind='income' THEN amount_cents END),0) AS income,
-               COALESCE(SUM(CASE WHEN kind='expense' THEN amount_cents END),0) AS expense
+               COALESCE(SUM(CASE WHEN kind IN ('expense','refund') THEN amount_cents END),0) AS expense
         FROM finance_transactions WHERE day>=? AND day<?
         """, [bounds.start, bounds.end]).first
         return FinanceMonthlyTotals(incomeCents: Int64(row?["income"] ?? "0") ?? 0,
@@ -294,7 +310,7 @@ extension VoiceOSStore {
         for start in stride(from: 0, to: ids.count, by: 400) {
             let chunk = Array(ids[start..<min(start + 400, ids.count)])
             let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
-            for row in try db.query("SELECT transaction_id,day,kind,amount_cents,category FROM finance_transactions WHERE transaction_id IN (\(placeholders))", chunk) {
+            for row in try db.query("SELECT transaction_id,day,kind,amount_cents,category,original_transaction_id,detail FROM finance_transactions WHERE transaction_id IN (\(placeholders))", chunk) {
                 stored[row["transaction_id"]!] = try Self.financeTransaction(row)
             }
         }
@@ -314,6 +330,6 @@ extension VoiceOSStore {
             throw VoiceOSError("财务交易记录损坏")
         }
         return FinanceTransaction(transactionID: row["transaction_id"]!, day: row["day"]!, kind: kind,
-                                  amountCents: cents, category: row["category"]!)
+                                  amountCents: cents, category: row["category"]!, originalTransactionID: row["original_transaction_id"], detail: row["detail"])
     }
 }

@@ -10,6 +10,7 @@ final class PackageRoundTripChecks: XCTestCase {
     private static let addedIn51Tables = ["panorama_attempts", "panorama_steps", "panorama_theme_replies", "panorama_themes", "panorama_theme_batches", "panorama_theme_appearances"]
     private static let addedIn52Tables = ["material_notes"]
     private static let addedIn53Tables = ["goal_periods", "key_results", "key_result_progress"]
+    private static let addedIn55Tables = ["finance_positions"]
     private static let addedIn54Tables = ["finance_transactions", "finance_month_settings", "finance_savings_suggestions"]
     private var base: URL!
     private var root: URL!
@@ -151,8 +152,8 @@ final class PackageRoundTripChecks: XCTestCase {
         let package = base.appendingPathComponent("package51")
         try await store.exportPackage(to: package, includeMedia: true)
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: package.appendingPathComponent("manifest.json"))) as? [String: Any]
-        XCTAssertEqual(manifest?["version"] as? Int, 55)
-        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 55)
+        XCTAssertEqual(manifest?["version"] as? Int, 56)
+        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 56)
         let counts = try XCTUnwrap(manifest?["counts"] as? [String: Any])
         XCTAssertEqual(counts["task_initiations"] as? Int, 1)
 
@@ -243,15 +244,15 @@ final class PackageRoundTripChecks: XCTestCase {
     }
 
     private func rewriteAsVersion48(_ package: URL, attachment: SourceAttachment) throws {
-        try rewriteManifest(package, version: 48, dropping: Self.newTables + Self.optionalTables + Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables + Self.addedIn54Tables + ["note_reading_states"], removing: [attachment.relativePath])
+        try rewriteManifest(package, version: 48, dropping: Self.newTables + Self.optionalTables + Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables + Self.addedIn54Tables + Self.addedIn55Tables + ["note_reading_states"], removing: [attachment.relativePath])
     }
 
     private func rewriteAsVersion49(_ package: URL) throws {
-        try rewriteManifest(package, version: 49, dropping: Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables + Self.addedIn54Tables + ["note_reading_states"], removing: [])
+        try rewriteManifest(package, version: 49, dropping: Self.addedIn50Tables + Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables + Self.addedIn54Tables + Self.addedIn55Tables + ["note_reading_states"], removing: [])
     }
 
     private func rewriteAsVersion50(_ package: URL) throws {
-        try rewriteManifest(package, version: 50, dropping: Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables + Self.addedIn54Tables + ["note_reading_states"], removing: [])
+        try rewriteManifest(package, version: 50, dropping: Self.addedIn51Tables + Self.addedIn52Tables + Self.addedIn53Tables + Self.addedIn54Tables + Self.addedIn55Tables + ["note_reading_states"], removing: [])
     }
 
     private func rewriteManifest(_ package: URL, version: Int, dropping tables: [String], removing paths: [String]) throws {
@@ -300,8 +301,8 @@ final class PackageRoundTripChecks: XCTestCase {
         _ = try await makeFixture(store)
         let package = base.appendingPathComponent("package-newer")
         try await store.exportPackage(to: package, includeMedia: true)
-        try rewriteManifest(package, version: 56, dropping: [], removing: [])
-        let message = "此迁移包由更新版本的 VoiceOS 创建（包版本 56），请升级后再恢复"
+        try rewriteManifest(package, version: 57, dropping: [], removing: [])
+        let message = "此迁移包由更新版本的 VoiceOS 创建（包版本 57），请升级后再恢复"
 
         do {
             _ = try VoiceOSStore.packageSummary(at: package)
@@ -352,8 +353,8 @@ final class PackageRoundTripChecks: XCTestCase {
         let package = base.appendingPathComponent("package54")
         try await store.exportPackage(to: package, includeMedia: true)
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: package.appendingPathComponent("manifest.json"))) as? [String: Any]
-        XCTAssertEqual(manifest?["version"] as? Int, 55)
-        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 55)
+        XCTAssertEqual(manifest?["version"] as? Int, 56)
+        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 56)
         let counts = try XCTUnwrap(manifest?["counts"] as? [String: Any])
         XCTAssertEqual(counts["goal_periods"] as? Int, 1)
         XCTAssertEqual(counts["key_results"] as? Int, 1)
@@ -425,7 +426,7 @@ final class PackageRoundTripChecks: XCTestCase {
         try await store.setFinanceMonthSettings(month: "2026-12", budgetCents: 300_000, savingsGoalCents: nil)
     }
 
-    func testPackageVersion54RoundTripPreservesFinanceAndGoalRecords() async throws {
+    func testPackageRoundTripPreservesFinanceAndGoalRecords() async throws {
         let store = try await openStore()
         let goal = try await addGoal(store, title: "季度储蓄计划")
         try await store.setGoalPeriod(goalID: goal.id, startDay: "2026-01-01", endDay: "2026-12-31")
@@ -439,20 +440,25 @@ final class PackageRoundTripChecks: XCTestCase {
         XCTAssertEqual(suggestion.amountCents, 650_000)
         XCTAssertEqual(suggestion.state, .pending)
         XCTAssertNil(suggestion.correctsProgressID)
+        try await store.saveFinancePosition(name: "储蓄账户", kind: .cash, amountCents: 43_000, day: "2026-11-30")
+        let positions = try await store.financePositions()
         let package = base.appendingPathComponent("package54-finance")
         try await store.exportPackage(to: package, includeMedia: true)
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: package.appendingPathComponent("manifest.json"))) as? [String: Any]
-        XCTAssertEqual(manifest?["version"] as? Int, 55)
-        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 55)
+        XCTAssertEqual(manifest?["version"] as? Int, 56)
+        XCTAssertEqual(manifest?["databaseSchema"] as? Int, 56)
         let counts = try XCTUnwrap(manifest?["counts"] as? [String: Any])
         XCTAssertEqual(counts["finance_transactions"] as? Int, 5)
         XCTAssertEqual(counts["finance_month_settings"] as? Int, 2)
         XCTAssertEqual(counts["finance_savings_suggestions"] as? Int, 1)
+        XCTAssertEqual(counts["finance_positions"] as? Int, 1)
 
         let restoredRoot = base.appendingPathComponent("restored54-finance")
         try await VoiceOSStore.restorePackage(from: package, to: restoredRoot, inspector: NativeMediaInspector())
         let restored = try await openStore(restoredRoot)
         try await assertFinanceRecords(restored, suggestion: suggestion, keyResultID: keyResult.id)
+        let restoredPositions = try await restored.financePositions()
+        XCTAssertEqual(restoredPositions, positions)
         try await assertGoalRecords(restored, goal: goal, keyResult: keyResult, first: first, corrected: corrected)
 
         let againRoot = base.appendingPathComponent("restored54-finance-again")
