@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-02
 updated: 2026-12-02
 branch: codex/startup-and-footprint-20261202
@@ -19,11 +19,11 @@ owner: main-session
 
 ## 当前状态
 
-基线为远端 main 9edc857。启动路径、发布包和本地构建缓存已处理，启动与资料恢复验收使用隔离库。
+性能优化随 [#282](https://github.com/fcsfang/VoiceOS/pull/282) 合入主线 `428834e`。启动与资料恢复验收使用隔离库。
 
 ## 下一步
 
-将性能分支作为候选交付。后续要继续压缩整机等待，优先拆分助理数据校验的耗时。
+日常版发布单独办理。后续启动优化优先拆分助理数据校验耗时。
 
 ## 实现
 
