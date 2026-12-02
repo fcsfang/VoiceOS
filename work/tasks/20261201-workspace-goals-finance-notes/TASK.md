@@ -1,7 +1,7 @@
 ---
-status: in_review
+status: done
 started: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-02
 branch: codex/workspace-goals-finance-notes-20261201
 pr: 277
 owner: main-session
@@ -19,7 +19,7 @@ owner: main-session
 
 ## 当前状态
 
-候选版已实现两处一级导航和笔记阅读状态。已用 schema 83 日常库的隔离副本复验迁移。日常版仍运行原构建。
+目标与财务已成为独立入口，笔记支持三种阅读状态。合并树为 schema 85、迁移包 56。 合并提交 `199710c`。
 
 ## 验证
 
@@ -27,7 +27,7 @@ owner: main-session
 
 ## 下一步
 
-等待合并与日常版更新。支付宝、微信和资产计划仍在独立的财务候选 PR #272。
+后续日常发布沿用主线基线。
 
 ## 链接
 
