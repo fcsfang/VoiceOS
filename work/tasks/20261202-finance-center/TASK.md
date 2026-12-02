@@ -63,9 +63,11 @@ F07、F08 完成并合入（2026-12-02）：两单元各自复核 diff、锁内�
 
 3c 完成并合入（2026-12-02）：单写者接线单元经复核 9 文件 diff（+413/−23）与锁内独立门禁（构建 0、全量 699 项测试 0 失败、架构 0）后 `--no-ff` 合入（`ba105703`）。补录入口（财务页工具栏 sheet 承载 `FinanceEntryCaptureView`）、讨论通道财务工具 function-call 循环（有界 6 轮，无调用或异常时回落既有端口路径，证据按尝试 ID 驻留进程内）、投资绩效区嵌入投资视图、长期情景嵌入规划页、金额隐藏上提为 `ControlCenter.financeAmountsHidden` 供财务页与讨论证据共用。合并树整树门禁运行中，随后进入里程碑 3 收口。
 
+里程碑 3 验收（2026-12-02 进行中）：候选构建入 `runtime/finance-center-3/acceptance/candidate.app`（debug、Apple Development 签名、codesign 验证 0）。无界面五项通过：空库首启 schema 90、13 张财务表、integrity ok；日常库只读快照 83→90、sources 361 条一致；导出 integrity true、恢复 restored=true、恢复库 90、integrity ok、外键干净、sources 361。界面验收（隔离库 `/tmp/fc3-gui`，窗口区域截图与 AX 读数）：投资绩效 XIRR +5.42%（+542 bps、365 天、方程 2 笔）、TWR 累计/年化 +5.42%、子期 1 段、跨期首日现金流缺口逐条披露；长期情景收入 8,000 覆盖后 2026–2036 轨迹（12,650 + 48,000n 与手算一致）、达成判断「目标年内未达成」；补录「今天午饭花了 28 元」→候选（账户缺失高亮、置信徽标）→补选工资卡→与同日同额账单汇合，备注「餐厅；午饭」、纠错记录 1 条、交易数不变；金额隐藏三页遮罩且比例保留。讨论通道首轮发送失败，根因已定位：网关把工具 schema 改写为全字段必填，模型据此传空串日期与「本月」，工具端口按契约拒绝导致整轮 rejected；探针复核网关两轮 function_call 流程本身可用。已派发修复单元 `fc/m3-fix-tools`。取证纪律：截图仅限应用窗口区域（`-R` 窗口边界），全屏截图即删，避免带入无关桌面内容。
+
 ## 下一步
 
-里程碑 3 收口（2026-12-02 进行中）：合并树整树门禁（运行中）→ 隔离库无界面验收（空库首启、日常库只读快照迁移、导出恢复）与界面验收（补录 sheet、讨论通道财务工具往返与证据卡、投资绩效、长期情景、金额隐藏）→ 候选构建入 `runtime/finance-center-3/acceptance/candidate.app` → 里程碑 3 PR（base 为里程碑 2 分支）。验收核对项：真实模型下 function_call 往返（多工具并行调用顺序、流式组装后 JSON 解析）、讨论证据键 `reply.id` 与尝试 ID 的匹配、「工具附加到全部讨论」的上下文边界。里程碑 2 PR #284 与 #281 等待用户验收，头部不再变动（程序文档提交除外）。里程碑 1 验收记录见 `runtime/finance-center-1/acceptance/ACCEPTANCE-RUN-F05.md`。
+修复单元 `fc/m3-fix-tools`（自最新程序分支头部）：`responsesTool` 加 `strict:false` 阻止网关改写必填集合；month/referenceMonth 加格式 pattern 与强描述；端口容忍空串可选参数与常见相对月份（本月/上个月等，程序端确定性解析）；工具参数错误改为 `function_call_output` 错误信封交还模型自纠、不中断整轮；loop 注入当前日期与月份格式提示；补测试。合入后重建候选并重跑讨论通道与情景截图（窗口区域取证），补写 `runtime/finance-center-3/acceptance/ACCEPTANCE-RUN-F09-F11.md`，随后里程碑 3 PR（base 为里程碑 2 分支）。里程碑 2 PR #284 与 #281 等待用户验收，头部不再变动（程序文档提交除外）。里程碑 1 验收记录见 `runtime/finance-center-1/acceptance/ACCEPTANCE-RUN-F05.md`。
 
 ## 链接
 
