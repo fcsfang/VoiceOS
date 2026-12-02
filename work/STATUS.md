@@ -1,8 +1,5 @@
 # 项目状态
 
-- 2026-12-02 财务中心候选正在接入含资产、目标导航和笔记阅读状态的主线基线。见[任务卡](tasks/20261202-finance-center/TASK.md)。
-
-- 2026-12-01 目标与财务一级入口及笔记阅读状态已完成候选验证，待合并。见[任务卡](tasks/20261201-workspace-goals-finance-notes/TASK.md)。
 - 2026-11-30 个人财务首版已实现支付宝、微信 CSV 导入和三个月现金推演，已合入主线。见[任务卡](tasks/20261130-personal-assets-v1/TASK.md)。
 - 2026-12-02 笔记原文补漏、流式预览和收件箱流水线已随 PR #278 合并并发布日常版。见[补漏](tasks/20261201-note-source-review/TASK.md)及[流水线](tasks/20261201-streamed-note-pipeline/TASK.md)任务卡。
 
@@ -28,13 +25,13 @@
 
 - 2026-11-29 PR #255 合并（`f4a5c31`）：A55 材料展示写入归一，A56 工作区日期标签共用，A57 带时区时刻标签归一，A58 排期与提醒关联定向读取，A59 工作区排期预览批次复用；同批含笔记高亮配色与文档校准。合并树 593 项 Swift、20 项 Python 测试与边界检查通过；签名日常版已于 07:45 构建并重启。
 
-核对日期：2026-11-30。
+核对日期：2026-12-02。
 
 ## 集成与日常版
 
 - 已集成的产品基线含笔记目录、统一侧栏及全库历史批注。架构治理 A01–A71 已集成到 `main`。合并时的验证见[项目进展](PROGRESS.md)及[治理任务卡](tasks/20261128-architecture-governance/TASK.md)。
-- SQLite schema 83，资料迁移包格式 54。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
-- 本机日常版为代码集成提交 `e7af716` 对应的签名构建。唯一日常入口为主工作区 `dist/VoiceOS.app`，2026-12-01 已重启并核对资料库完整性。
+- 主线财务基线包含账单导入、资产、现金计划、目标与财务入口和笔记阅读状态。SQLite schema 85，资料迁移包格式 56。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
+- 本机日常版为 `9479662` 对应的签名构建（schema 83、迁移包 54）。唯一日常入口为主工作区 `dist/VoiceOS.app`。
 
 ## 最近发布
 
