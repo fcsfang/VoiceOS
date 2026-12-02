@@ -80,7 +80,7 @@ final class FinanceAccountsChecks: XCTestCase {
         } catch {}
     }
 
-    func testSchema84PositionsMigrateToStableAccountsAndFirstObservations() async throws {
+    func testSchema85PositionsMigrateToStableAccountsAndFirstObservations() async throws {
         let store = try await openStore()
         let db = await store.db
         try db.execute("DROP TABLE finance_balance_observations")
@@ -91,7 +91,7 @@ final class FinanceAccountsChecks: XCTestCase {
          ('p-asset','指数基金','asset',1200000,'2026-11-20'),
          ('p-debt','信用账单','debt',480000,'2026-11-28')
         """)
-        try db.execute("PRAGMA user_version=84")
+        try db.execute("PRAGMA user_version=85")
         XCTAssertGreaterThanOrEqual(Database.schemaVersion, 85)
 
         let databaseURL = root.appendingPathComponent("voiceos.sqlite")

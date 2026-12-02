@@ -23,6 +23,16 @@ struct MaterialNoteRun {
 /// attempt per entry material, and a stale-result guard keyed on the member
 /// transcript versions and policy versions captured before the model call.
 extension ControlCenter {
+    func setNoteReading(_ key: String, state: SourceReadingState, whenUnread: Bool = false) async {
+        guard let store else { return }
+        do {
+            let actual = try await store.setNoteReadingState(expressionKey: key, state: state, whenUnread: whenUnread)
+            if noteReadingStates[key] != actual { noteReadingStates[key] = actual }
+        } catch {
+            status = "无法更新阅读状态：" + error.localizedDescription
+        }
+    }
+
     /// Concurrent callers join the run in flight instead of starting a second
     /// model call. A forced request that joined a non-forced run starts its
     /// own run once that run finishes.

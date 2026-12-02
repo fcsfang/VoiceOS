@@ -66,13 +66,14 @@ enum PackageLayout {
     static let addedIn54Tables = ["finance_transactions", "finance_month_settings", "finance_savings_suggestions"]
     static let version54Tables = version53Tables + addedIn54Tables
     static let version55Tables = version54Tables + ["finance_positions"]
-    static let addedIn56Tables = ["finance_accounts", "finance_balance_observations"]
-    static let version56Tables = version55Tables + addedIn56Tables
-    static let addedIn57Tables = ["finance_transaction_edits", "finance_transaction_pairs"]
+    static let version56Tables = version55Tables + ["note_reading_states"]
+    static let addedIn57Tables = ["finance_accounts", "finance_balance_observations"]
     static let version57Tables = version56Tables + addedIn57Tables
-    static let addedIn58Tables = ["finance_reservations"]
+    static let addedIn58Tables = ["finance_transaction_edits", "finance_transaction_pairs"]
     static let version58Tables = version57Tables + addedIn58Tables
-    static let currentVersion = 58
+    static let addedIn59Tables = ["finance_reservations"]
+    static let version59Tables = version58Tables + addedIn59Tables
+    static let currentVersion = 59
     static let optionalTables: Set<String> = ["action_recurrence", "source_entities"]
     /// 资产迁移的账户与观测 ID 由 position ID 派生（acct-/obs- 前缀），不是 UUID。
     static let opaqueIDTables: Set<String> = ["panorama_themes", "finance_accounts", "finance_balance_observations"]
@@ -80,6 +81,7 @@ enum PackageLayout {
         "action_clarifications": ["action_id"],
         "action_focus": ["action_id"],
         "source_reading_states": ["source_id"],
+        "note_reading_states": ["expression_key"],
         "claim_notes": ["claim_id"],
         "topic_claim_confirmations": ["topic_id", "claim_id"],
         "source_capture_metadata": ["source_id"],
@@ -152,6 +154,7 @@ enum PackageLayout {
         case 56: return version56Tables
         case 57: return version57Tables
         case 58: return version58Tables
+        case 59: return version59Tables
         default: return tables
         }
     }
@@ -199,7 +202,7 @@ extension VoiceOSStore {
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw VoiceOSError("导出目录已存在，请选择新目录") }
         guard try db.query("SELECT id FROM sources WHERE input_fingerprint LIKE 'microphone-v1:%' AND state='receiving' AND expected_bytes=0").isEmpty else { throw VoiceOSError("请先停止并封存录制，再导出资料") }
         let existingTables = Set(try db.query("SELECT name FROM sqlite_master WHERE type='table'").compactMap { $0["name"] })
-        let exportTables = PackageLayout.version58Tables.filter { existingTables.contains($0) }
+        let exportTables = PackageLayout.version59Tables.filter { existingTables.contains($0) }
         var rows: [String: [[String: String]]] = [:]
         try db.transaction {
             for table in exportTables { rows[table] = try db.query("SELECT * FROM \(table) ORDER BY \(PackageLayout.keys(table).joined(separator: ","))") }
@@ -298,9 +301,10 @@ extension VoiceOSStore {
         guard manifest.version >= 53 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn53Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带目标与关键结果记录") }
         guard manifest.version >= 54 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn54Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带财务记录") }
         guard manifest.version >= 55 || !manifest.files.contains(where: { $0.path == "finance_positions.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带资产记录") }
-        guard manifest.version >= 56 || !manifest.files.contains(where: { ["finance_accounts.jsonl","finance_balance_observations.jsonl"].contains($0.path) }) else { throw VoiceOSError("旧迁移格式不能携带账户与余额记录") }
-        guard manifest.version >= 57 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn57Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带纠错与配对记录") }
-        guard manifest.version >= 58 || !manifest.files.contains(where: { $0.path == "finance_reservations.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带资金预留记录") }
+        guard manifest.version >= 56 || !manifest.files.contains(where: { $0.path == "note_reading_states.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带笔记阅读状态") }
+        guard manifest.version >= 57 || !manifest.files.contains(where: { ["finance_accounts.jsonl","finance_balance_observations.jsonl"].contains($0.path) }) else { throw VoiceOSError("旧迁移格式不能携带账户与余额记录") }
+        guard manifest.version >= 58 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn58Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带纠错与配对记录") }
+        guard manifest.version >= 59 || !manifest.files.contains(where: { $0.path == "finance_reservations.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带资金预留记录") }
         var tables = PackageLayout.tables(for: manifest.version)
         // A newer package can be relabeled as an older compatibility fixture. The
         // additive queue table is safe to carry through that validation path.
