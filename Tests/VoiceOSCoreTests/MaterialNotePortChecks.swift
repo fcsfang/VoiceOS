@@ -215,7 +215,7 @@ final class MaterialNotePortChecks: XCTestCase {
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v9")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v11")
         XCTAssertEqual(port.identity.schemaVersion, "note-v5")
     }
 }
