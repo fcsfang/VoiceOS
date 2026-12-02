@@ -46,3 +46,4 @@
 - 2026-12-02T09:49Z 里程碑 2 PR 已开：#284（base codex/finance-center-20261202，头部 b27e330；不自行合并）。里程碑 2（阶段二 F06–F08）收口完成；#281 与 #284 均等待用户验收。程序按计划转入里程碑 3（F09–F11）准备：新分支 codex/finance-center-3 stacked 于 codex/finance-center-2。
 - 2026-12-02T09:51Z 里程碑 3 开工：分支 codex/finance-center-3 自 a7763911 stacked 并推送；阶段三评估无需迁移与包版本；3a 三核心单元并行派发（fc/m3-f09 补录候选与确认写入、fc/m3-f10 助手只读查询与计算服务、fc/m3-f11 XIRR 与长期情景引擎）。
 - 2026-12-02T10:18Z 唤醒轮：3a 三核心单元均在后台运行，不重复派发。F11 已落盘四文件（FinancePerformance.swift、FinanceScenario.swift 及两套测试），架构检查已过（退出 0），正等自身后台构建（b3i3xyy5b）完成后继续定向与全量测试；F09、F10 仍在规格研读/设计阶段，工作树暂无落盘，输出文件 17:53 本地仍在刷新，按存活处理。程序分支干净于 acfde454 并与远端同步；构建锁由 F11 的构建持有（18:41 本地建立）。等完成通知后逐个复核 diff 并锁内独立重跑门禁再合入。
+- 2026-12-02T11:33Z 唤醒轮：3a 三单元均进入落盘与门禁阶段。F09 落盘 FinanceEntryCandidates.swift 与测试；F10 落盘查询服务与 tool-port（FinanceAssistantQueries/FinanceAssistantTools）及测试；F11 四文件如前。三单元分支尚无提交，构建锁被某单元的构建持有（19:32 本地建立纵），程序分支干净同步于 c009e8db。继续等完成通知，不轮询、不重复派发。
