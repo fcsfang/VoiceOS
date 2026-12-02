@@ -117,6 +117,19 @@ final class FinanceAccountsChecks: XCTestCase {
                        ["acct-p-asset", "acct-p-cash", "acct-p-debt"])
     }
 
+    func testPreMergeBranchSchemaWithoutReadingStatesRepairsOnOpen() async throws {
+        let store = try await openStore()
+        let db = await store.db
+        try db.execute("DROP TABLE note_reading_states")
+        try db.execute("PRAGMA user_version=87")
+
+        let databaseURL = root.appendingPathComponent("voiceos.sqlite")
+        let migrated = try Database(databaseURL)
+        XCTAssertEqual(try migrated.query("PRAGMA user_version").first?["user_version"], String(Database.schemaVersion))
+        XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name='note_reading_states'").first?["n"], "1",
+                       "旧财务分支的 87 库必须补建阅读状态表")
+    }
+
     func testArchivedAccountKeepsHistoryAndLeavesCurrentNetWorth() async throws {
         let store = try await openStore()
         let cash = try await store.createFinanceAccount(name: "活期", kind: .cash)
