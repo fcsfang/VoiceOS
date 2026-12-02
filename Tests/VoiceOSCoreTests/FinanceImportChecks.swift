@@ -281,7 +281,7 @@ final class FinanceImportChecks: XCTestCase {
         } catch {}
     }
 
-    func testSchema85MigrationAddsCorrectionTablesAndChannel() async throws {
+    func testSchema86MigrationAddsCorrectionTablesAndChannel() async throws {
         let store = try await openStore()
         let csv = """
         transaction_id,date,kind,amount,category
@@ -315,7 +315,7 @@ final class FinanceImportChecks: XCTestCase {
         """)
         try db.execute("DROP TABLE finance_transactions_pre_f03")
         try db.execute("CREATE INDEX finance_transactions_day ON finance_transactions(day)")
-        try db.execute("PRAGMA user_version=85")
+        try db.execute("PRAGMA user_version=86")
 
         let databaseURL = root.appendingPathComponent("voiceos.sqlite")
         let migrated = try Database(databaseURL)
@@ -325,7 +325,7 @@ final class FinanceImportChecks: XCTestCase {
         XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM finance_transactions WHERE channel=''").first?["n"], "1")
         XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('finance_transaction_edits','finance_transaction_pairs')").first?["n"], "2")
 
-        try migrated.execute("PRAGMA user_version=85")
+        try migrated.execute("PRAGMA user_version=86")
         let replayed = try Database(databaseURL)
         XCTAssertEqual(try replayed.query("PRAGMA user_version").first?["user_version"], String(Database.schemaVersion))
         let replayedColumns = try replayed.query("PRAGMA table_info(finance_transactions)").compactMap { $0["name"] }

@@ -1,13 +1,13 @@
 import SwiftUI
 import VoiceOSCore
 
-/// 图 4 的资产详情。自包含视图：账户、余额观测与净资产口径全部来自 F02 的
-/// VoiceOSStore / FinanceNetWorth 接口，不修改既有财务页。
 struct FinanceAssetsDetailView: View {
     @Environment(\.workspacePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var model: ControlCenter
     private let amountHidden: Bool
+    @Binding private var cashPlan: FinanceCashPlanDraft
+    @State private var cashPlanExpanded = false
 
     @State private var accounts: [FinanceAccount] = []
     @State private var latest: [String: FinanceBalanceObservation] = [:]
@@ -73,9 +73,10 @@ struct FinanceAssetsDetailView: View {
         var totalCents: Int64 { segments.reduce(0) { $0 + $1.cents } }
     }
 
-    init(model: ControlCenter, amountHidden: Bool) {
+    init(model: ControlCenter, amountHidden: Bool, cashPlan: Binding<FinanceCashPlanDraft>) {
         _model = ObservedObject(wrappedValue: model)
         self.amountHidden = amountHidden
+        self._cashPlan = cashPlan
     }
 
     var body: some View {
@@ -130,12 +131,24 @@ struct FinanceAssetsDetailView: View {
             distributionCard
             if !activeLiabilities.isEmpty { liabilityCard }
             accountsCard
+            if !amountHidden, !cashBalances.isEmpty {
+                DisclosureGroup("现金计划", isExpanded: $cashPlanExpanded) {
+                    FinanceCashPlanView(balances: cashBalances, plan: $cashPlan)
+                }
+            }
             if showingCreate { createCard }
         }
     }
 
     private var activeAccounts: [FinanceAccount] {
         accounts.filter { $0.status == .active }
+    }
+
+    private var cashBalances: [FinanceBalanceObservation] {
+        activeAccounts.compactMap { account in
+            guard account.kind == .cash, account.currency == "CNY" else { return nil }
+            return latest[account.id]
+        }
     }
 
     private var archivedAccounts: [FinanceAccount] {

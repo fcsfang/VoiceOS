@@ -8,6 +8,7 @@ struct NotesLibraryView: View {
     @Environment(\.workspacePalette) private var palette
     @Environment(\.vosTextScale) private var textScale
     @ObservedObject var model: ControlCenter
+    @Binding var readingFilter: SourceReadingState?
     /// 打开纯笔记阅读页（文章本体），不是完整的材料页。
     let openNote: (String) -> Void
     /// 去材料页看全部来源。
@@ -43,23 +44,37 @@ struct NotesLibraryView: View {
 
     private var filtered: [NoteLibraryRow] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return notes }
-        return notes.filter { $0.searchableText.localizedStandardContains(q) }
+        return notes.filter { note in
+            (readingFilter == nil || readingFilter == state(of: note))
+                && (q.isEmpty || note.searchableText.localizedStandardContains(q))
+        }
     }
 
     var body: some View {
-        let pendingMaterials = self.pendingMaterials
+        let pendingMaterials = term.isEmpty && readingFilter == nil ? self.pendingMaterials : []
         let filtered = self.filtered
         return LazyVStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 9) {
                 Text("笔记").vosFont(WorkspaceText.pageTitle).accessibilityAddTraits(.isHeader)
                 if !notes.isEmpty {
-                    Text("\(notes.count) 篇").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+                    Text("\(filtered.count) 篇").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
                 }
                 Spacer(minLength: 8)
                 WorkspaceSearchField(text: $query, placeholder: "搜索笔记")
                     .frame(maxWidth: 200)
                     .accessibilityIdentifier("notes.search")
+            }
+            if !notes.isEmpty {
+                Picker("按阅读状态筛选", selection: $readingFilter) {
+                    Text("全部").tag(nil as SourceReadingState?)
+                    ForEach(SourceReadingState.allCases, id: \.self) { state in
+                        Text(state.noteLabel).tag(Optional(state))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 300)
+                .accessibilityIdentifier("notes.reading.filter")
             }
             if loadedNotes == nil && model.startupNoteRows == nil {
                 ProgressView().controlSize(.small)
@@ -104,7 +119,7 @@ struct NotesLibraryView: View {
                     }
                 }
             }
-            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !pendingMaterials.isEmpty {
+            if !pendingMaterials.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
                         WorkspaceSectionHeading("待整理成笔记", count: "\(pendingMaterials.count)")
@@ -195,9 +210,16 @@ struct NotesLibraryView: View {
         let summary = stored.preview.flatMap { $0 == stored.title ? nil : $0 }
         return Button { open(stored) } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(highlight(stored.title)).vosFont(WorkspaceText.rowTitle.size, weight: .medium)
-                    .foregroundStyle(palette.text)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(highlight(stored.title)).vosFont(WorkspaceText.rowTitle.size, weight: .medium)
+                        .foregroundStyle(palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Text(state(of: stored).noteLabel)
+                        .vosFont(WorkspaceText.caption)
+                        .foregroundStyle(state(of: stored) == .reading ? palette.accent : palette.secondaryText)
+                        .fixedSize()
+                }
                 if let excerpt = searchExcerpt(for: stored) {
                     Text(highlight(excerpt)).vosFont(WorkspaceText.meta)
                         .foregroundStyle(palette.secondaryText).lineLimit(2)
@@ -216,11 +238,14 @@ struct NotesLibraryView: View {
         .buttonStyle(.plain)
         .help(summary ?? stored.title)
         .contextMenu {
+            stateActions(stored)
             if summary != nil {
+                Divider()
                 Button("预览摘要") { previewedNoteID = stored.id }
             }
         }
         .accessibilityActions {
+            stateActions(stored)
             if summary != nil {
                 Button("预览摘要") { previewedNoteID = stored.id }
             }
@@ -256,6 +281,18 @@ struct NotesLibraryView: View {
         let right = row.searchableText[match.upperBound...].prefix(64)
         let prefix = left.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? ""
         return String(prefix) + String(row.searchableText[match]) + String(right.prefix { !$0.isNewline })
+    }
+
+    private func state(of note: NoteLibraryRow) -> SourceReadingState {
+        model.noteReadingStates[note.expressionKey] ?? .unread
+    }
+
+    @ViewBuilder private func stateActions(_ note: NoteLibraryRow) -> some View {
+        ForEach(SourceReadingState.allCases.filter { $0 != state(of: note) }, id: \.self) { state in
+            Button("标为" + state.noteLabel) {
+                Task { await model.setNoteReading(note.expressionKey, state: state) }
+            }
+        }
     }
 
     private func highlight(_ value: String) -> AttributedString {
@@ -381,5 +418,16 @@ enum MaterialNoteHomeText {
         }
         guard text.count > excerptLength else { return text }
         return String(text.prefix(excerptLength)) + "…"
+    }
+}
+
+
+extension SourceReadingState {
+    var noteLabel: String {
+        switch self {
+        case .unread: "未读"
+        case .reading: "在读"
+        case .read: "已读"
+        }
     }
 }

@@ -9,6 +9,7 @@ struct MonthlyFinanceView: View {
 
     @State private var tab: FinanceTab = .overview
     @State private var amountsHidden = false
+    @State private var cashPlan = FinanceCashPlanDraft()
     @State private var showingImport = false
     @State private var financeRefresh = UUID()
     @State private var month = TimestampFormatting.monthString(Date())
@@ -127,7 +128,7 @@ struct MonthlyFinanceView: View {
             case .ledger:
                 ledgerContent
             case .assets:
-                FinanceAssetsDetailView(model: model, amountHidden: amountsHidden)
+                FinanceAssetsDetailView(model: model, amountHidden: amountsHidden, cashPlan: $cashPlan)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

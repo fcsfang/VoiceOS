@@ -837,6 +837,7 @@ final class ControlCenter: ObservableObject {
     @Published var initialized = false
     @Published var workspaceLoaded = false
     @Published var startupNoteRows: [NoteLibraryRow]?
+    @Published var noteReadingStates: [String: SourceReadingState] = [:]
     private var lastFullReloadGeneration: Int64?
     private var lastBackgroundResumeGeneration: Int64?
     @Published var textSize: AppTextSize = AppTextSize(rawValue: UserDefaults.standard.string(forKey: "voiceos.textSize.v1") ?? "") ?? .standard
@@ -1324,6 +1325,7 @@ final class ControlCenter: ObservableObject {
             startupNoteRows = try? await StartupTrace.measureAsync("start.noteRows") {
                 try await store.noteLibraryRows()
             }
+            noteReadingStates = (try? await store.noteReadingStates()) ?? [:]
             try await store.recover()
             StartupTrace.mark("start.recoverDone")
             markdownMirror = MarkdownMirror(directory: root.appendingPathComponent("Mirror", isDirectory: true))

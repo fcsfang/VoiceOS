@@ -231,7 +231,7 @@ final class FinanceClassificationChecks: XCTestCase {
         XCTAssertEqual(snapshot.netWorthCents, 1_000_000)
     }
 
-    func testMigrationFromSchema85AddsColumnsAndReservationsTable() async throws {
+    func testMigrationFromSchema87AddsColumnsAndReservationsTable() async throws {
         let store = try await openStore()
         let db = await store.db
         try db.execute("DROP TABLE finance_reservations")

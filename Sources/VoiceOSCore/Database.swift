@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 87
+    static let schemaVersion = 88
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1719,6 +1719,16 @@ final class Database {
         case 84:
             try transaction {
                 try execute("""
+                CREATE TABLE IF NOT EXISTS note_reading_states (
+                  expression_key TEXT PRIMARY KEY,
+                  state TEXT NOT NULL CHECK(state IN ('unread','reading','read'))
+                )
+                """)
+                try execute("PRAGMA user_version=85")
+            }
+        case 85:
+            try transaction {
+                try execute("""
                 CREATE TABLE IF NOT EXISTS finance_accounts (
                   id TEXT PRIMARY KEY,
                   name TEXT NOT NULL,
@@ -1757,9 +1767,9 @@ final class Database {
                 FROM finance_positions p
                 WHERE NOT EXISTS (SELECT 1 FROM finance_balance_observations o WHERE o.id='obs-'||p.id)
                 """)
-                try execute("PRAGMA user_version=85")
+                try execute("PRAGMA user_version=86")
             }
-        case 85:
+        case 86:
             try transaction {
                 // 分类与备注修改逐条留档；配对只保存建议，确认前不改变统计口径。
                 try execute("""
@@ -1793,9 +1803,9 @@ final class Database {
                 if !transactionColumns.contains(where: { $0["name"] == "channel" }) {
                     try execute("ALTER TABLE finance_transactions ADD COLUMN channel TEXT NOT NULL DEFAULT ''")
                 }
-                try execute("PRAGMA user_version=86")
+                try execute("PRAGMA user_version=87")
             }
-        case 86:
+        case 87:
             try transaction {
                 // 旧版本库会回拨 user_version 重放迁移：列已存在时只补缺失部分。
                 let columns = try query("PRAGMA table_info(finance_transactions)")
@@ -1819,7 +1829,7 @@ final class Database {
                   bound_bill_id TEXT UNIQUE
                 )
                 """)
-                try execute("PRAGMA user_version=87")
+                try execute("PRAGMA user_version=88")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
