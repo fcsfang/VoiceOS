@@ -89,10 +89,20 @@ final class MaterialNoteChecks: XCTestCase {
         let store = try await openStore()
         let first = try await store.saveMaterialNote(memberSourceIDs: ["b", "a"], note: note("甲"),
                                                      transcriptVersions: ["a": "ta-v1", "b": "tb-v1"], modelIdentity: nil)
+        let unread = try await store.noteReadingStates()
+        XCTAssertNil(unread[first.expressionKey])
+        let reading = try await store.setNoteReadingState(expressionKey: first.expressionKey, state: .reading, whenUnread: true)
+        XCTAssertEqual(reading, .reading)
+        try await store.setNoteReadingState(expressionKey: first.expressionKey, state: .read)
         let second = try await store.saveMaterialNote(memberSourceIDs: ["a", "b"], note: note("乙"),
                                                       transcriptVersions: ["a": "ta-v1", "b": "tb-v1"], modelIdentity: nil)
         XCTAssertEqual(first.expressionKey, "a|b")
         XCTAssertEqual(second.expressionKey, first.expressionKey)
+        let reopened = try await store.setNoteReadingState(expressionKey: second.expressionKey, state: .reading, whenUnread: true)
+        XCTAssertEqual(reopened, .read)
+        try await store.setNoteReadingState(expressionKey: second.expressionKey, state: .unread)
+        let states = try await store.noteReadingStates()
+        XCTAssertEqual(states[first.expressionKey], .unread)
         let loaded = try await store.latestMaterialNote(memberSourceIDs: ["b", "a"])
         XCTAssertEqual(try XCTUnwrap(loaded), second)
         let db = await store.db
