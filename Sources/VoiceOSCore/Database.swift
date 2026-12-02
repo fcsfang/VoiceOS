@@ -1807,6 +1807,14 @@ final class Database {
             }
         case 87:
             try transaction {
+                // 旧财务分支曾把本链用作 85–90 版 schema 且没有阅读状态表；重编号后
+                // 停在 85–90 的旧库会跳过 case 84，这里在阶段一最后一例兜底补建。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS note_reading_states (
+                  expression_key TEXT PRIMARY KEY,
+                  state TEXT NOT NULL CHECK(state IN ('unread','reading','read'))
+                )
+                """)
                 // 旧版本库会回拨 user_version 重放迁移：列已存在时只补缺失部分。
                 let columns = try query("PRAGMA table_info(finance_transactions)")
                 if !columns.contains(where: { $0["name"] == "necessity" }) {
