@@ -249,6 +249,36 @@ final class FinanceCashFlowChecks: XCTestCase {
         XCTAssertEqual(forecast.lowestPoint?.balanceCents, 570_000)
     }
 
+    func testBoundBillActualIsNotStolenByAnotherEventFallback() async throws {
+        let store = try await openStore()
+        let account = try await store.createFinanceAccount(name: "工资卡", kind: .cash)
+        try await store.recordFinanceBalanceObservation(
+            accountID: account.id, day: "2026-12-02", amountCents: 1_000_000,
+            recordedAt: timestamp("2026-12-02T09:00:00Z"))
+        _ = try await store.createFinanceRecurringEvent(FinanceRecurringEventDraft(
+            name: "物业费", kind: .other, direction: .expense, amountCents: 50_000,
+            dayOfMonth: 20, startDay: "2026-01-01"))
+        let rent = try await store.createFinanceRecurringEvent(FinanceRecurringEventDraft(
+            name: "房租", kind: .rent, direction: .expense, amountCents: 320_000,
+            dayOfMonth: 22, startDay: "2026-01-01", boundBillID: "bill-x"))
+        try await store.importFinanceCSV("""
+        transaction_id,date,kind,amount,category
+        bill-x,2026-12-21,expense,-3300.00,房租
+        """)
+        let zone = try shanghai()
+        let input = try await store.financeCashFlowInput(
+            currency: "CNY", horizon: .month, asOf: timestamp("2026-12-02T12:00:00Z"), timeZone: zone)
+        let forecast = FinanceCashFlow.forecast(input)
+        let december = forecast.days.filter { $0.day < "2027-01-01" }.flatMap(\.entries)
+        XCTAssertEqual(december.filter { $0.name == "物业费" }.map(\.status), [.planned],
+                       "无绑定事件的回落不能抢占绑定账单的实际交易")
+        XCTAssertEqual(december.filter { $0.name == "房租" }.map(\.amountCents), [330_000])
+        XCTAssertEqual(december.filter { $0.name == "房租" }.map(\.status), [.realized])
+        XCTAssertEqual(december.filter { $0.name == "房租" }.map(\.eventID), [rent.id])
+        XCTAssertFalse(december.contains { $0.id == "event:\(rent.id):2026-12-22" })
+        XCTAssertEqual(forecast.days.first { $0.day == "2026-12-22" }?.closingBalanceCents, 620_000)
+    }
+
     func testMissingFieldsAreDisclosedNotZeroed() async throws {
         let zone = try shanghai()
         let asOf = try timestamp("2026-12-02T12:00:00Z")
