@@ -118,7 +118,7 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
             instructions += """
 
 
-            这是整篇笔记的一章。members 中的校正稿是本章正文的依据。chapterContext 的相邻原话和相关录音轨用来理解指代及归属；跨边界的想法在本章说清新增的理由与关系。points 是本章已核对的要点及其逐字原话。把值得记住的完整意思自然写进正文，并用 quotes 附上能直接支持各段的原话，方便读者回到出处。直接写内容，整篇导语和 AI 批注会在各章合起来后统一生成。
+            这是整篇笔记的一章。members 中的校正稿是本章正文的依据。chapterContext 的相邻原话和相关录音轨用来理解指代及归属。relatedTrack 是同次录制的另一轨，excerpt 是供理解问答关系的背景，余下内容会在其他章节整理。跨边界的想法在本章说清新增的理由与关系。正文写实际说过的话和想法；类似「这份文字没有收录回答」的章内取材说明不要写进成稿。points 是本章已核对的要点及其逐字原话。把值得记住的完整意思自然写进正文，并用 quotes 附上能直接支持各段的原话，方便读者回到出处。直接写内容，整篇导语和 AI 批注会在各章合起来后统一生成。
             """
         }
         let payload: [String: Any] = ["model": model, "store": false, "reasoning": ["effort": effort],

@@ -256,6 +256,21 @@ final class MaterialNotePortChecks: XCTestCase {
         XCTAssertEqual(blocks.map { $0.paragraphs?.first?.anchors.compactMap(\.spanID) }, [["first", "first"], ["last", "last"]])
     }
 
+    func testLongPairedTrackStillIdentifiesTheOtherSpeakerInChapterContext() throws {
+        let host = member("host", "主持人提问", version: "host-v1",
+                          transcript: String(repeating: "主持人提问。", count: 250), spans: [])
+        let guest = MaterialNoteMember(sourceID: "guest", title: "嘉宾回答", transcriptVersionID: "guest-v1",
+            transcript: String(repeating: "嘉宾逐一回答。", count: 720), spans: [], origin: "external", speaker: "unknown")
+        let pair = RecordingContext(personalSourceID: host.sourceID, externalSourceID: guest.sourceID,
+            sessionID: "interview", offsetMS: 0, personalVersionID: "host-v1", externalVersionID: "guest-v1",
+            personalPolicyVersion: 1, externalPolicyVersion: 1)
+        let chapters = try XCTUnwrap(NoteSourceChapter.split(.init(members: [host, guest], recordingContexts: [pair])))
+        XCTAssertEqual(chapters.first?.relatedTrack?.title, guest.title)
+        XCTAssertEqual(chapters.first?.relatedTrack?.speaker, guest.speaker)
+        XCTAssertEqual(chapters.first?.relatedTrack?.excerpt, String(guest.transcript.prefix(800)))
+        XCTAssertEqual(chapters.dropFirst().first?.relatedTrack?.excerpt, host.transcript)
+    }
+
     func test身份包含provider模型与固定版本() throws {
         let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
                                                  apiKey: "fixture", model: "fixture-model")

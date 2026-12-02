@@ -11,7 +11,7 @@ struct NoteSourceChapter: Sendable {
     struct MaterialNoteMemberContext: Encodable, Sendable {
         let title: String
         let speaker: String?
-        let transcript: String
+        let excerpt: String
     }
 
     let member: MaterialNoteMember
@@ -28,9 +28,10 @@ struct NoteSourceChapter: Sendable {
                 if pairing.externalSourceID == member.sourceID { return pairing.personalSourceID }
                 return nil
             }.first
-            let companion = request.members.first { $0.sourceID == companionID && $0.transcript.count <= 4_500 }
+            let companion = request.members.first { $0.sourceID == companionID }
             let relatedTrack = companion.map {
-                MaterialNoteMemberContext(title: $0.title, speaker: $0.speaker, transcript: $0.transcript)
+                let excerpt = $0.transcript.count <= 4_500 ? $0.transcript : String($0.transcript.prefix(800))
+                return MaterialNoteMemberContext(title: $0.title, speaker: $0.speaker, excerpt: excerpt)
             }
             return windows(for: member, relatedTrack: relatedTrack, startsNote: member.sourceID == firstSource?.sourceID)
         }
