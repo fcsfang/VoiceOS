@@ -30,11 +30,11 @@ enum FinanceMoney {
             + FinanceLedger.formatAmount(cents: Int64(cents.magnitude))
     }
 
-    static func deltaText(cents: Int64, hidden: Bool) -> String {
+    static func deltaText(cents: Int64, currency: String, hidden: Bool) -> String {
         guard !hidden else { return hiddenText }
         if cents == 0 { return "与上月持平" }
-        return "较上月 " + (cents > 0 ? "+" : "-") + "¥"
-            + FinanceLedger.formatAmount(cents: Int64(cents.magnitude))
+        let prefix = cents > 0 ? "+" : ""
+        return "较上月 " + prefix + currencyText(cents: cents, currency: currency, hidden: false)
     }
 
     static func yuanPhrase(cents: Int64, hidden: Bool) -> String {
@@ -152,7 +152,8 @@ struct FinanceHomeView: View {
                 }
             }
             if let delta = content.monthDeltaCents {
-                Text(FinanceMoney.deltaText(cents: delta, hidden: amountsHidden))
+                Text(FinanceMoney.deltaText(cents: delta, currency: content.primaryCurrency ?? "CNY",
+                                            hidden: amountsHidden))
                     .vosFont(WorkspaceText.body, monospacedDigit: true)
                     .foregroundStyle(delta < 0 ? palette.danger : (delta > 0 ? palette.success : palette.secondaryText))
             }
@@ -237,11 +238,11 @@ struct FinanceHomeView: View {
         let allocation = content.allocation
         let allocatable = allocation?.allocatableCents
         let hasGap = (allocatable ?? 0) < 0
-        let currency = content.primaryCurrency ?? "CNY"
+        let currency = "CNY"
         let value = allocatable.map {
             FinanceMoney.currencyText(cents: $0, currency: currency, hidden: amountsHidden)
         } ?? "待核对"
-        var footnote = "现金余额尚未核对"
+        var footnote = "人民币现金尚未核对"
         if let allocation, allocation.cashCents != nil {
             footnote = hasReservedFunds(allocation) ? "已扣除登记的预留" : "当前没有登记的预留"
             if hasGap { footnote = "资金缺口 · " + footnote }
@@ -271,7 +272,7 @@ struct FinanceHomeView: View {
     }
 
     private func allocationPopover(_ content: FinanceHomeContent) -> some View {
-        let currency = content.primaryCurrency ?? "CNY"
+        let currency = "CNY"
         return VStack(alignment: .leading, spacing: 10) {
             Text("可分配资金").vosFont(WorkspaceText.rowTitle)
             if let allocation = content.allocation {
@@ -309,7 +310,7 @@ struct FinanceHomeView: View {
     }
 
     private func spendingTile(_ content: FinanceHomeContent) -> some View {
-        let currency = content.primaryCurrency ?? "CNY"
+        let currency = "CNY"
         let spent = -content.spendingCents
         let value = FinanceMoney.currencyText(cents: spent, currency: currency, hidden: amountsHidden)
         var footnote: String
@@ -319,7 +320,6 @@ struct FinanceHomeView: View {
             footnote = "未设置月度预算"
         }
         if spent < 0 { footnote += " · 本月净退款" }
-        if content.multiCurrency { footnote += " · 账本未分币种" }
         return FinanceKeyTile(
             caption: "本月已支出",
             value: value,
@@ -381,13 +381,13 @@ struct FinanceHomeView: View {
         if figure.missingCount > 0 { footnote += " · \(figure.missingCount) 个负债账户未核对" }
         if content.multiCurrency { footnote += " · 仅按 " + currency + " 计算" }
         return FinanceKeyTile(
-            caption: "本月待还款",
+            caption: "负债余额",
             value: value,
             footnote: footnote,
             tone: nil,
             showsGapMark: false,
             action: { tab = .assets },
-            accessibilityLabel: "本月待还款，" + value + "，" + footnote,
+            accessibilityLabel: "负债余额，" + value + "，" + footnote,
             accessibilityHint: "查看负债账户")
     }
 
@@ -443,7 +443,7 @@ struct FinanceHomeView: View {
                 ? "还没有账户。先添加账户或导入账单，净资产与可分配资金才有依据。"
                 : "还有账户没有余额观测，暂时无法计算可分配资金。先核对余额，未知金额不会按零处理。"
         }
-        let currency = content.primaryCurrency ?? "CNY"
+        let currency = "CNY"
         if let allocation = content.allocation, let allocatable = allocation.allocatableCents {
             if allocatable < 0 {
                 return "可分配资金为 " + FinanceMoney.currencyText(cents: allocatable, currency: currency,
@@ -471,7 +471,7 @@ struct FinanceHomeView: View {
             return "当前没有登记的预留。已核对现金为 "
                 + FinanceMoney.currencyText(cents: allocatable, currency: currency, hidden: amountsHidden) + "。"
         }
-        return "现金余额尚未核对，暂时无法计算可分配资金。"
+        return "人民币现金尚未核对，暂时无法计算可分配资金。"
     }
 
     private func dayLabel(_ day: String) -> String {
@@ -721,11 +721,8 @@ private enum FinanceHomeBuilder {
         let missingAccountCount = accounts.filter { latest[$0.id] == nil }.count
         let dataDay = latest.values.map(\.day).max()
 
-        let allocationAccounts = primary.map { currency in
-            accounts.filter { $0.currency == currency }
-        } ?? []
-        let allocation = primary == nil ? nil : FinanceAllocation.breakdown(
-            accounts: allocationAccounts, latest: latest, reservations: reservations)
+        let allocation = FinanceAllocation.breakdown(
+            accounts: accounts.filter { $0.currency == "CNY" }, latest: latest, reservations: reservations)
 
         var investmentCents: Int64 = 0
         var investmentMissing = 0
@@ -792,7 +789,7 @@ private enum FinanceHomeBuilder {
             investmentAccountCount: investmentCount,
             liability: liability,
             liabilityAccountCount: liabilityCount,
-            reservedBillCents: allocation?.billCents ?? 0,
+            reservedBillCents: allocation.billCents,
             accountCount: accounts.count,
             missingAccountCount: missingAccountCount,
             dataDay: dataDay,
