@@ -1,5 +1,7 @@
 # 项目状态
 
+- 启动与磁盘占用优化进行中，见[任务卡](tasks/20261202-startup-and-footprint/TASK.md)。
+
 - 2026-11-30 个人财务首版已实现支付宝、微信 CSV 导入和三个月现金推演，已合入主线。见[任务卡](tasks/20261130-personal-assets-v1/TASK.md)。
 - 2026-12-02 笔记原文补漏、流式预览和收件箱流水线已随 PR #278 合并并发布日常版。见[补漏](tasks/20261201-note-source-review/TASK.md)及[流水线](tasks/20261201-streamed-note-pipeline/TASK.md)任务卡。
 

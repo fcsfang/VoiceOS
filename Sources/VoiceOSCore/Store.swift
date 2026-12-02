@@ -126,7 +126,7 @@ public actor VoiceOSStore {
         try db.execute("UPDATE claims SET validity='frozen' WHERE attempt_id IN (SELECT a.id FROM model_attempts a JOIN contexts x ON x.id=a.context_id WHERE x.state='stale')")
         try Self.validateStoredRelevance(db)
         try Self.validateStoredCognitiveFeedback(db)
-        try Self.validateStoredRecordings(db)
+        try StartupTrace.measure("recover.validateRecordings") { try Self.validateStoredRecordings(db) }
         try Self.validateStoredExpressionActionReviews(db)
         try Self.validateStoredActionReviewResolutions(db)
         try Self.validateStoredConversations(db)
