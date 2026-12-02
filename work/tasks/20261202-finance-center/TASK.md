@@ -28,7 +28,7 @@
 | 3a | F10 核心 | F10 | 只读财务查询与计算服务、助手工具端口、证据与缺口、¥620 构成验收 | 完成（已校验） |
 | 3a | F11 核心 | F11 | XIRR、时间加权收益、资料不足不计算、长期情景引擎 | 完成（已校验） |
 | 3b | 三特性视图 | F09/F10/F11 | 补录候选审查 UI、助手证据呈现、情景参数 UI | 完成（已校验） |
-| 3c | 接线与收口 | — | 整树门禁、隔离库与界面验收、候选构建、PR | 接线完成（已校验），收口进行中 |
+| 3c | 接线与收口 | — | 整树门禁、隔离库与界面验收、候选构建、PR | 完成（已校验） |
 
 ## 规则
 
@@ -65,9 +65,11 @@ F07、F08 完成并合入（2026-12-02）：两单元各自复核 diff、锁内�
 
 里程碑 3 验收（2026-12-02 进行中）：候选构建入 `runtime/finance-center-3/acceptance/candidate.app`（debug、Apple Development 签名、codesign 验证 0）。无界面五项通过：空库首启 schema 90、13 张财务表、integrity ok；日常库只读快照 83→90、sources 361 条一致；导出 integrity true、恢复 restored=true、恢复库 90、integrity ok、外键干净、sources 361。界面验收（隔离库 `/tmp/fc3-gui`，窗口区域截图与 AX 读数）：投资绩效 XIRR +5.42%（+542 bps、365 天、方程 2 笔）、TWR 累计/年化 +5.42%、子期 1 段、跨期首日现金流缺口逐条披露；长期情景收入 8,000 覆盖后 2026–2036 轨迹（12,650 + 48,000n 与手算一致）、达成判断「目标年内未达成」；补录「今天午饭花了 28 元」→候选（账户缺失高亮、置信徽标）→补选工资卡→与同日同额账单汇合，备注「餐厅；午饭」、纠错记录 1 条、交易数不变；金额隐藏三页遮罩且比例保留。讨论通道首轮发送失败，根因已定位：网关把工具 schema 改写为全字段必填，模型据此传空串日期与「本月」，工具端口按契约拒绝导致整轮 rejected；探针复核网关两轮 function_call 流程本身可用。已派发修复单元 `fc/m3-fix-tools`。取证纪律：截图仅限应用窗口区域（`-R` 窗口边界），全屏截图即删，避免带入无关桌面内容。
 
+里程碑 3 收口完成（2026-12-02）：修复后重跑讨论通道通过——真实模型经 Responses function-call 往返给出 ¥620 = 餐饮 +320 / 交通 +180 / 购物 +120，本地证据卡（本月开支变化）与回复数值一致、证据 JSON 可展开；情景与投资绩效在新候选上复核对一致。最终整树门禁构建 0、705 项测试 0 失败、架构 0；候选构建 `runtime/finance-center-3/acceptance/candidate.app` 验签 0；无界面五项与界面验收全部通过，记录见 `runtime/finance-center-3/acceptance/ACCEPTANCE-RUN-F09-F11.md`（runtime/ 与里程碑 2 相同不入库）。里程碑 3 PR 已开：#285（base 为里程碑 2 分支）。三里程碑 PR（#281、#284、#285）均等待用户验收与合并决定；程序停止推进，不启动新工作。
+
 ## 下一步
 
-修复单元 `fc/m3-fix-tools`（自最新程序分支头部）：`responsesTool` 加 `strict:false` 阻止网关改写必填集合；month/referenceMonth 加格式 pattern 与强描述；端口容忍空串可选参数与常见相对月份（本月/上个月等，程序端确定性解析）；工具参数错误改为 `function_call_output` 错误信封交还模型自纠、不中断整轮；loop 注入当前日期与月份格式提示；补测试。合入后重建候选并重跑讨论通道与情景截图（窗口区域取证），补写 `runtime/finance-center-3/acceptance/ACCEPTANCE-RUN-F09-F11.md`，随后里程碑 3 PR（base 为里程碑 2 分支）。里程碑 2 PR #284 与 #281 等待用户验收，头部不再变动（程序文档提交除外）。里程碑 1 验收记录见 `runtime/finance-center-1/acceptance/ACCEPTANCE-RUN-F05.md`。
+阶段三全部交付（2026-12-02）：F09–F11 与 3c 接线完成，PR #285 已开且整树门禁全绿。程序到此停止推进；#281、#284、#285 的验收、合并顺序（自 #281 起逐级）与日常版替换由用户决定。唤醒 cron 已按协议删除，等待用户决定期间不启动新工作。
 
 ## 链接
 
@@ -75,3 +77,4 @@ F07、F08 完成并合入（2026-12-02）：两单元各自复核 diff、锁内�
 - 候选 PR：[#272](https://github.com/fcsfang/VoiceOS/pull/272)、[#277](https://github.com/fcsfang/VoiceOS/pull/277)
 - 里程碑 1 PR：[#281](https://github.com/fcsfang/VoiceOS/pull/281)（base main；#272 全量并入，#277 仅财务子集）
 - 里程碑 2 PR：[#284](https://github.com/fcsfang/VoiceOS/pull/284)（base 里程碑 1 分支；阶段二 F06–F08）
+- 里程碑 3 PR：[#285](https://github.com/fcsfang/VoiceOS/pull/285)（base 里程碑 2 分支；阶段三 F09–F11）
