@@ -73,10 +73,16 @@ enum PackageLayout {
     static let version58Tables = version57Tables + addedIn58Tables
     static let addedIn59Tables = ["finance_reservations"]
     static let version59Tables = version58Tables + addedIn59Tables
-    static let currentVersion = 59
+    static let addedIn60Tables = ["finance_recurring_events"]
+    static let version60Tables = version59Tables + addedIn60Tables
+    static let addedIn61Tables = ["finance_investment_activities"]
+    static let version61Tables = version60Tables + addedIn61Tables
+    static let addedIn62Tables = ["finance_goals", "finance_goal_accounts"]
+    static let version62Tables = version61Tables + addedIn62Tables
+    static let currentVersion = 62
     static let optionalTables: Set<String> = ["action_recurrence", "source_entities"]
-    /// 资产迁移的账户与观测 ID 由 position ID 派生（acct-/obs- 前缀），不是 UUID。
-    static let opaqueIDTables: Set<String> = ["panorama_themes", "finance_accounts", "finance_balance_observations"]
+    /// 资产迁移的账户与观测 ID 由 position ID 派生（acct-/obs- 前缀），默认财务目标使用稳定模板 ID（goal-…），都不是 UUID。
+    static let opaqueIDTables: Set<String> = ["panorama_themes", "finance_accounts", "finance_balance_observations", "finance_goals"]
     static let identityColumns: [String: [String]] = [
         "action_clarifications": ["action_id"],
         "action_focus": ["action_id"],
@@ -155,6 +161,9 @@ enum PackageLayout {
         case 57: return version57Tables
         case 58: return version58Tables
         case 59: return version59Tables
+        case 60: return version60Tables
+        case 61: return version61Tables
+        case 62: return version62Tables
         default: return tables
         }
     }
@@ -202,7 +211,7 @@ extension VoiceOSStore {
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw VoiceOSError("导出目录已存在，请选择新目录") }
         guard try db.query("SELECT id FROM sources WHERE input_fingerprint LIKE 'microphone-v1:%' AND state='receiving' AND expected_bytes=0").isEmpty else { throw VoiceOSError("请先停止并封存录制，再导出资料") }
         let existingTables = Set(try db.query("SELECT name FROM sqlite_master WHERE type='table'").compactMap { $0["name"] })
-        let exportTables = PackageLayout.version59Tables.filter { existingTables.contains($0) }
+        let exportTables = PackageLayout.version62Tables.filter { existingTables.contains($0) }
         var rows: [String: [[String: String]]] = [:]
         try db.transaction {
             for table in exportTables { rows[table] = try db.query("SELECT * FROM \(table) ORDER BY \(PackageLayout.keys(table).joined(separator: ","))") }
@@ -305,6 +314,9 @@ extension VoiceOSStore {
         guard manifest.version >= 57 || !manifest.files.contains(where: { ["finance_accounts.jsonl","finance_balance_observations.jsonl"].contains($0.path) }) else { throw VoiceOSError("旧迁移格式不能携带账户与余额记录") }
         guard manifest.version >= 58 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn58Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带纠错与配对记录") }
         guard manifest.version >= 59 || !manifest.files.contains(where: { $0.path == "finance_reservations.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带资金预留记录") }
+        guard manifest.version >= 60 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn60Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带周期款项记录") }
+        guard manifest.version >= 61 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn61Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带投资活动记录") }
+        guard manifest.version >= 62 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn62Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带财务目标记录") }
         var tables = PackageLayout.tables(for: manifest.version)
         // A newer package can be relabeled as an older compatibility fixture. The
         // additive queue table is safe to carry through that validation path.

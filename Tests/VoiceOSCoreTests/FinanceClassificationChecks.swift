@@ -241,7 +241,7 @@ final class FinanceClassificationChecks: XCTestCase {
         INSERT INTO finance_transactions(transaction_id,day,kind,amount_cents,category,imported_at)
         VALUES('legacy-1','2026-11-20','expense',-9900,'旧账','2026-11-20T00:00:00Z')
         """)
-        try db.execute("PRAGMA user_version=\(Database.schemaVersion - 1)")
+        try db.execute("PRAGMA user_version=87")
 
         let databaseURL = root.appendingPathComponent("voiceos.sqlite")
         let migrated = try Database(databaseURL)

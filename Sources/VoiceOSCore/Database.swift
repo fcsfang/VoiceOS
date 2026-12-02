@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 88
+    static let schemaVersion = 91
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1838,6 +1838,76 @@ final class Database {
                 )
                 """)
                 try execute("PRAGMA user_version=88")
+            }
+        case 88:
+            try transaction {
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_recurring_events (
+                  id TEXT PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  kind TEXT NOT NULL CHECK(kind IN ('salary','rent','subscription','repayment','other')),
+                  direction TEXT NOT NULL CHECK(direction IN ('income','expense')),
+                  amount_cents INTEGER NOT NULL CHECK(amount_cents>0),
+                  currency TEXT NOT NULL,
+                  day_of_month INTEGER NOT NULL CHECK(day_of_month BETWEEN 1 AND 31),
+                  start_day TEXT NOT NULL,
+                  end_day TEXT,
+                  status TEXT NOT NULL CHECK(status IN ('active','paused')),
+                  account_id TEXT REFERENCES finance_accounts(id),
+                  bound_bill_id TEXT,
+                  source TEXT NOT NULL DEFAULT 'manual' CHECK(source IN ('manual','plan'))
+                )
+                """)
+                try execute("PRAGMA user_version=89")
+            }
+        case 89:
+            try transaction {
+                // 投资活动与外部现金流分开记账；历史成本待补时留空，不以零顶替。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_investment_activities (
+                  id TEXT PRIMARY KEY,
+                  account_id TEXT NOT NULL REFERENCES finance_accounts(id),
+                  kind TEXT NOT NULL CHECK(kind IN ('externalIn','externalOut','buy','sell','dividend','fee')),
+                  amount_cents INTEGER NOT NULL CHECK(amount_cents>0),
+                  currency TEXT NOT NULL,
+                  day TEXT NOT NULL,
+                  cost_basis_cents INTEGER,
+                  note TEXT NOT NULL DEFAULT '',
+                  source TEXT NOT NULL DEFAULT 'manual' CHECK(source IN ('manual','import'))
+                )
+                """)
+                try execute("PRAGMA user_version=90")
+            }
+        case 90:
+            try transaction {
+                // 旧财务分支的 88–90 库没有阅读状态表；重编号后它们会跳过 case 84，
+                // 这里在末例兜底补建（阶段一末例已覆盖 85–87）。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS note_reading_states (
+                  expression_key TEXT PRIMARY KEY,
+                  state TEXT NOT NULL CHECK(state IN ('unread','reading','read'))
+                )
+                """)
+                // 目标资产由月支出与提取率计算；计入账户用关联行保存，回读不依赖数组顺序。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_goals (
+                  id TEXT PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  target_year INTEGER NOT NULL CHECK(target_year BETWEEN 2000 AND 2200),
+                  monthly_spend_cents INTEGER NOT NULL CHECK(monthly_spend_cents>0),
+                  withdrawal_rate_bps INTEGER NOT NULL CHECK(withdrawal_rate_bps BETWEEN 1 AND 10000),
+                  status TEXT NOT NULL CHECK(status IN ('active','archived'))
+                )
+                """)
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_goal_accounts (
+                  id TEXT PRIMARY KEY,
+                  goal_id TEXT NOT NULL REFERENCES finance_goals(id),
+                  account_id TEXT NOT NULL REFERENCES finance_accounts(id),
+                  UNIQUE(goal_id,account_id)
+                )
+                """)
+                try execute("PRAGMA user_version=91")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
