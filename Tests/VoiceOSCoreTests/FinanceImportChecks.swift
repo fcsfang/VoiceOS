@@ -191,6 +191,34 @@ final class FinanceImportChecks: XCTestCase {
         } catch {}
     }
 
+    func testReimportAfterConfirmingOwnTransferKeepsOriginalStatementRecognizable() async throws {
+        let store = try await openStore()
+        let withdrawal = """
+        交易时间,交易分类,收/支,金额,交易状态,交易订单号
+        2026-11-10 10:00:00,提现,支出,500.00,交易成功,withdraw-reimport
+        """
+        let incoming = """
+        transaction_id,date,kind,amount,category
+        bank-incoming,2026-11-10,income,500.00,入账
+        """
+        _ = try await store.importFinanceCSV(withdrawal)
+        _ = try await store.importFinanceCSV(incoming)
+        let review = try await store.financePendingPairReviews().first
+        let pair = try XCTUnwrap(review)
+        XCTAssertEqual(pair.first.transaction.amountCents, -50_000)
+        XCTAssertEqual(pair.second.transaction.kind, .income)
+        XCTAssertEqual(pair.pair.kind, .ownTransfer)
+        _ = try await store.confirmFinancePair(id: pair.id)
+
+        let duplicate = try await store.importFinanceCSV(incoming)
+        XCTAssertEqual(duplicate.insertedCount, 0)
+        XCTAssertEqual(duplicate.duplicateCount, 1)
+        let totals = try await store.financeMonthlyTotals(inMonth: "2026-11")
+        XCTAssertEqual(totals.incomeCents, 0)
+        let changedAmount = try await store.preflightFinanceCSV(incoming.replacingOccurrences(of: "500.00", with: "510.00"))
+        XCTAssertFalse(changedAmount.canImport)
+    }
+
     func testConfirmingSamePurchaseCountsExpenseOnce() async throws {
         let store = try await openStore()
         let alipay = """

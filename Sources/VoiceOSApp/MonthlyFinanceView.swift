@@ -10,6 +10,8 @@ struct MonthlyFinanceView: View {
     @State private var tab: FinanceTab = .overview
     @State private var showingImport = false
     @State private var showingCapture = false
+    @State private var showingPairReview = false
+    @State private var pendingPairCount = 0
     @State private var financeRefresh = UUID()
     @State private var month = TimestampFormatting.monthString(Date())
     @State private var transactions: [FinanceTransaction] = []
@@ -147,8 +149,24 @@ struct MonthlyFinanceView: View {
         .environment(\.financeAmountsHidden, amountsHidden)
         .task(id: month) { await loadLedger() }
         .task(id: savingsTaskKey) { await loadSavingsState() }
+        .task(id: financeRefresh) { await loadPendingPairCount() }
         .sheet(isPresented: $showingImport) { importSheet }
         .sheet(isPresented: $showingCapture) { captureSheet }
+        .sheet(isPresented: $showingPairReview) {
+            ScrollView {
+                FinancePairReviewView(store: model.store, onChange: refreshAfterLedgerChange)
+                    .padding(WorkspaceMetrics.contentPadding)
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button("完成") { showingPairReview = false }
+                    .buttonStyle(.workspacePrimary)
+                    .padding(WorkspaceMetrics.contentPadding)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .frame(minWidth: 540, minHeight: 360)
+            .workspaceModalSurface()
+            .environment(\.financeAmountsHidden, amountsHidden)
+        }
     }
 
     private var currentMonthLabel: String {
@@ -158,6 +176,11 @@ struct MonthlyFinanceView: View {
 
     @ViewBuilder private var ledgerContent: some View {
         monthSwitcher
+        if pendingPairCount > 0 {
+            Button("核对账单配对（\(pendingPairCount)）") { showingPairReview = true }
+                .buttonStyle(.workspaceSecondaryCompact)
+                .accessibilityIdentifier("finance.pair.review")
+        }
         if !loadError.isEmpty {
             HStack(alignment: .top, spacing: 10) {
                 WorkspaceNoticeText(message: loadError, severity: .danger)
@@ -325,8 +348,13 @@ struct MonthlyFinanceView: View {
             .padding(.vertical, WorkspaceMetrics.toolbarPadding)
             WorkspaceListDivider()
             ScrollView {
-                importSection
-                    .padding(WorkspaceMetrics.contentPadding)
+                VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
+                    importSection
+                    if case .imported = importPhase {
+                        FinancePairReviewView(store: model.store, onChange: refreshAfterLedgerChange)
+                    }
+                }
+                .padding(WorkspaceMetrics.contentPadding)
             }
         }
         .frame(minWidth: 620, minHeight: 480)
@@ -424,6 +452,11 @@ struct MonthlyFinanceView: View {
                     .vosFont(WorkspaceText.meta)
                     .foregroundStyle(palette.secondaryText)
             }
+            if preflight.canImport, !preflight.pairSuggestions.isEmpty {
+                Text("导入后可核对 \(preflight.pairSuggestions.count) 组疑似重复或转账。")
+                    .vosFont(WorkspaceText.meta)
+                    .foregroundStyle(palette.secondaryText)
+            }
             HStack(spacing: 12) {
                 Text(preflight.canImport ? "预检通过，可以导入。" : "存在冲突或问题，修正后才能导入。")
                     .vosFont(WorkspaceText.meta)
@@ -496,6 +529,20 @@ struct MonthlyFinanceView: View {
         }
     }
 
+    private func loadPendingPairCount() async {
+        guard let store = model.store else { return }
+        if let pairs = try? await store.financeTransactionPairs(status: .suggested) {
+            pendingPairCount = pairs.count
+        }
+    }
+
+    private func refreshAfterLedgerChange() async {
+        reviewSnapshot = nil
+        reviewPhase = .idle
+        await loadLedger()
+        financeRefresh = UUID()
+    }
+
     private func confirmImport() {
         guard case .ready(let preflight) = importPhase, preflight.canImport, !importing else { return }
         let csv = importCSV
@@ -510,8 +557,7 @@ struct MonthlyFinanceView: View {
                 let result = try await store.importFinanceCSV(csv)
                 importPhase = .imported(result)
                 importCSV = ""
-                await loadLedger()
-                financeRefresh = UUID()
+                await refreshAfterLedgerChange()
             } catch {
                 importPhase = .failed("导入失败：" + error.localizedDescription + "；现有交易保持不变。")
             }
