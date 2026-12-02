@@ -171,19 +171,21 @@ private struct FinanceAssistantToolLoopTransport: ModelHTTPTransport, @unchecked
             for call in calls { input.append(call.inputItem) }
             for call in calls {
                 try Task.checkCancellation()
-                let result: FinanceAssistantFunctionCallOutput
+                let output: String
                 do {
-                    result = try await toolPort.call(callID: call.callID, name: call.name,
-                                                     argumentsJSON: call.arguments)
+                    let result = try await toolPort.call(callID: call.callID, name: call.name,
+                                                         argumentsJSON: call.arguments)
+                    if let item = FinanceAssistantDiscussionEvidenceDecoder.decode(result) {
+                        evidence.record(item, attemptID: attemptID)
+                    }
+                    output = result.output
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    throw ModelPortFailure.rejected("财务工具 \(call.name) 查询未完成；本轮未生成回复")
+                    // 参数错误回给模型自纠；没有 result 的信封不会生成证据卡片。
+                    output = Self.toolErrorOutput(tool: call.name, error: error)
                 }
-                if let item = FinanceAssistantDiscussionEvidenceDecoder.decode(result) {
-                    evidence.record(item, attemptID: attemptID)
-                }
-                input.append(result.responsesItem)
+                input.append(FinanceAssistantFunctionCallOutput(callID: call.callID, output: output).responsesItem)
             }
             payload["input"] = input
             payload["tools"] = tools
@@ -198,9 +200,25 @@ private struct FinanceAssistantToolLoopTransport: ModelHTTPTransport, @unchecked
     private func requestAddingTools(_ request: URLRequest) throws -> URLRequest {
         var payload = try payload(from: request)
         payload["tools"] = tools
+        let anchor = Self.dateAnchor()
+        payload["instructions"] = (payload["instructions"] as? String).map { "\($0)\n\(anchor)" } ?? anchor
         var result = request
         result.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         return result
+    }
+
+    private static func dateAnchor(now: Date = Date(), calendar: Calendar = .current) -> String {
+        let day = TimestampFormatting.dayString(now, timeZone: calendar.timeZone, calendar: calendar)
+        let month = TimestampFormatting.monthString(now, timeZone: calendar.timeZone, calendar: calendar)
+        return "今天是 \(day)（\(calendar.timeZone.identifier)）。调用财务工具时月份参数使用 YYYY-MM，例如 \(month)；不要使用相对说法。"
+    }
+
+    private static func toolErrorOutput(tool: String, error: any Error) -> String {
+        let payload: [String: String] = ["tool": tool, "error": error.localizedDescription]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else {
+            return #"{"tool":"\#(tool)","error":"财务工具查询未完成"}"#
+        }
+        return String(decoding: data, as: UTF8.self)
     }
 
     private func payload(from request: URLRequest) throws -> [String: Any] {

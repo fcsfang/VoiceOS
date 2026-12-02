@@ -18,7 +18,8 @@ public struct FinanceAssistantToolDefinition: Equatable, Sendable {
               let parameters = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw VoiceOSError("工具参数描述损坏")
         }
-        return ["type": "function", "name": name, "description": description, "parameters": parameters]
+        return ["type": "function", "name": name, "description": description,
+                "strict": false, "parameters": parameters]
     }
 }
 
@@ -34,7 +35,7 @@ public enum FinanceAssistantToolDefinitions {
         FinanceAssistantToolDefinition(
             name: FinanceAssistantToolName.spendDelta,
             description: "只读查询某月开支变化。返回本期、上期、差额，以及按类别逐项列出的差额构成，每项带本期与上期的交易标识。金额单位为整数分，全部由本地程序计算。",
-            parametersJSON: #"{"type":"object","properties":{"month":{"type":"string","description":"本期月份，格式 YYYY-MM"},"comparison":{"type":"string","enum":["previous_month","year_ago","custom"],"description":"previous_month 环比上月，year_ago 同比去年同月，custom 使用自定义基线区间"},"baselineStartDay":{"type":"string","description":"自定义基线的开始日，含；YYYY-MM-DD"},"baselineEndDay":{"type":"string","description":"自定义基线的结束日，不含；YYYY-MM-DD"}},"required":["month","comparison"],"additionalProperties":false}"#),
+            parametersJSON: #"{"type":"object","properties":{"month":{"type":"string","description":"必填；YYYY-MM 格式，例如 2026-12；工具也能识别「本月」「上个月」等相对说法","pattern":"^[0-9]{4}-[0-9]{2}$"},"comparison":{"type":"string","enum":["previous_month","year_ago","custom"],"description":"previous_month 环比上月，year_ago 同比去年同月，custom 使用自定义基线区间"},"baselineStartDay":{"type":"string","description":"自定义基线的开始日，含；YYYY-MM-DD"},"baselineEndDay":{"type":"string","description":"自定义基线的结束日，不含；YYYY-MM-DD"}},"required":["month","comparison"],"additionalProperties":false}"#),
         FinanceAssistantToolDefinition(
             name: FinanceAssistantToolName.allocatable,
             description: "只读查询当前可分配额度：已核对现金减待付账单、近期必要生活费和应急储备。返回各项金额、现金余额观测标识、预留标识、数据日期与缺失信息。金额单位为整数分。",
@@ -42,7 +43,7 @@ public enum FinanceAssistantToolDefinitions {
         FinanceAssistantToolDefinition(
             name: FinanceAssistantToolName.runway,
             description: "只读估算失去收入后的支撑月数：已核对现金除以近期月均必要支出。返回各月必要支出样本、样本月份与缺失信息。金额单位为整数分。",
-            parametersJSON: #"{"type":"object","properties":{"referenceMonth":{"type":"string","description":"参考月份，格式 YYYY-MM"},"sampleMonths":{"type":"integer","minimum":1,"maximum":24,"description":"参与月均的最近月份数，默认 3"}},"required":["referenceMonth"],"additionalProperties":false}"#),
+            parametersJSON: #"{"type":"object","properties":{"referenceMonth":{"type":"string","description":"必填；YYYY-MM 格式，例如 2026-12；工具也能识别「本月」「上个月」等相对说法","pattern":"^[0-9]{4}-[0-9]{2}$"},"sampleMonths":{"type":"integer","minimum":1,"maximum":24,"description":"参与月均的最近月份数，默认 3"}},"required":["referenceMonth"],"additionalProperties":false}"#),
         FinanceAssistantToolDefinition(
             name: FinanceAssistantToolName.goalGaps,
             description: "只读查询全部有效财务目标的目标资产、合格可投资资产与缺口。缺口为目标资产减合格资产；缺估值时缺口为空并列出缺失账户。金额单位为整数分。",
@@ -155,9 +156,11 @@ public struct LocalFinanceAssistantToolPort: FinanceAssistantToolPort {
         switch invocation.name {
         case FinanceAssistantToolName.spendDelta:
             let arguments = try decodeArguments(FinanceSpendDeltaArguments.self, from: invocation)
-            let comparison = try spendComparison(from: arguments)
-            let report = try await store.financeAssistantSpendDelta(month: arguments.month,
-                                                                    comparison: comparison)
+            let comparison = try spendComparison(arguments.comparison,
+                                                 startDay: trimmedOptional(arguments.baselineStartDay),
+                                                 endDay: trimmedOptional(arguments.baselineEndDay))
+            let report = try await store.financeAssistantSpendDelta(
+                month: try normalizedMonth(arguments.month), comparison: comparison)
             return FinanceAssistantToolOutput(result: .spendDelta(report))
         case FinanceAssistantToolName.allocatable:
             try requireNoArguments(invocation)
@@ -168,8 +171,9 @@ public struct LocalFinanceAssistantToolPort: FinanceAssistantToolPort {
             guard (1...24).contains(sampleMonths) else {
                 throw VoiceOSError("样本月数应在 1 到 24 之间")
             }
-            let report = try await store.financeAssistantRunway(referenceMonth: arguments.referenceMonth,
-                                                                sampleMonthCount: sampleMonths)
+            let report = try await store.financeAssistantRunway(
+                referenceMonth: try normalizedMonth(arguments.referenceMonth),
+                sampleMonthCount: sampleMonths)
             return FinanceAssistantToolOutput(result: .runway(report))
         case FinanceAssistantToolName.goalGaps:
             try requireNoArguments(invocation)
@@ -213,25 +217,55 @@ public struct LocalFinanceAssistantToolPort: FinanceAssistantToolPort {
         }
     }
 
-    private func spendComparison(from arguments: FinanceSpendDeltaArguments) throws -> FinanceSpendComparison {
-        switch arguments.comparison {
+    private func spendComparison(_ raw: String, startDay: String?,
+                                 endDay: String?) throws -> FinanceSpendComparison {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines) {
         case "previous_month":
-            guard arguments.baselineStartDay == nil, arguments.baselineEndDay == nil else {
+            guard startDay == nil, endDay == nil else {
                 throw VoiceOSError("环比不需要自定义区间")
             }
             return .previousMonth
         case "year_ago":
-            guard arguments.baselineStartDay == nil, arguments.baselineEndDay == nil else {
+            guard startDay == nil, endDay == nil else {
                 throw VoiceOSError("同比不需要自定义区间")
             }
             return .yearAgo
         case "custom":
-            guard let start = arguments.baselineStartDay, let end = arguments.baselineEndDay else {
+            guard let start = startDay, let end = endDay else {
                 throw VoiceOSError("自定义比较需要 baselineStartDay 与 baselineEndDay")
             }
             return .custom(try FinanceAssistantRange(startDay: start, endDay: end))
         default:
             throw VoiceOSError("不支持的比较口径")
         }
+    }
+
+    /// 网关会把可选参数改写成必填，模型在空字符串里表达「没给」。
+    private func trimmedOptional(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    /// 模型不掌握日期，相对说法在边界解析为 YYYY-MM，失败时给出可操作的格式示例。
+    private func normalizedMonth(_ raw: String) throws -> String {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if FinanceLedger.validMonthKey(text) { return text }
+        let calendar = Calendar.current
+        let now = Date()
+        let offset: Int?
+        switch text.lowercased() {
+        case "本月", "这个月", "当月", "current", "current_month",
+             "this_month", "this month", "current month":
+            offset = 0
+        case "上月", "上个月", "previous", "previous_month", "last_month", "last month":
+            offset = -1
+        default:
+            offset = nil
+        }
+        if let offset, let date = calendar.date(byAdding: .month, value: offset, to: now) {
+            return TimestampFormatting.monthString(date, timeZone: calendar.timeZone, calendar: calendar)
+        }
+        throw VoiceOSError("月份「\(text)」无法识别；请使用 YYYY-MM，例如 2026-12。")
     }
 }
