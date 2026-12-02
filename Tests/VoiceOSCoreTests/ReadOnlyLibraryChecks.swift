@@ -242,11 +242,16 @@ final class ReadOnlyLibraryChecks: XCTestCase {
     }
 
     func testDuePrefersLocalScheduleAndMirrorsTimeSurface() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let nextDay = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: Date()))
+        let dueDay = TimestampFormatting.dayString(nextDay, timeZone: zone, calendar: calendar)
         try insertSource("source-a", name: "来源")
         try insertClaim("claim-a", sourceID: "source-a", statement: "排期依据")
         try insertAction("action-a", claimID: "claim-a", title: "本地优先", createdAt: "2026-11-01T00:00:00Z")
         try insertSchedule("schedule-a", actionID: "action-a", version: 1,
-                           due: .dateOnly(localDate: "2026-12-01", timeZone: "Asia/Shanghai"))
+                           due: .dateOnly(localDate: dueDay, timeZone: zone.identifier))
         try insertReminder("action-a", due: .instant(utc: "2026-01-01T00:00:00.000Z", timeZone: "Asia/Shanghai"))
 
         try insertAction("action-b", claimID: "claim-a", title: "只看外部", createdAt: "2026-11-02T00:00:00Z")
@@ -259,7 +264,7 @@ final class ReadOnlyLibraryChecks: XCTestCase {
         let rows = try ReadOnlyLibrary(root: base).actions(limit: 100, offset: 0)
         let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
         XCTAssertEqual(byID["action-a"]?.due?.kind, "dateOnly")
-        XCTAssertEqual(byID["action-a"]?.due?.localDate, "2026-12-01")
+        XCTAssertEqual(byID["action-a"]?.due?.localDate, dueDay)
         XCTAssertEqual(byID["action-a"]?.due?.timeZone, "Asia/Shanghai")
         XCTAssertEqual(byID["action-a"]?.due?.source, "localSchedule")
         XCTAssertEqual(byID["action-a"]?.due?.isOverdue, false)

@@ -64,6 +64,38 @@ final class FinanceLedgerChecks: XCTestCase {
         XCTAssertEqual(overlapResult.duplicateCount, 2)
         let afterOverlap = try await store.financeMonthlyTotals(inMonth: "2026-11")
         XCTAssertEqual(afterOverlap, totals)
+
+        let alipay = """
+        支付宝交易记录明细
+        交易时间,交易分类,交易对方,商品说明,收/支,金额,交易状态,交易订单号,商家订单号,
+        2026-11-12 15:00:00,餐饮,店铺,"商品, 份数",支出,70.00,交易成功,order1,merchant1,
+        2026-11-13 08:00:00,退款,店铺,部分退款,收入,20.00,退款成功,order1,merchant1,
+        2026-11-13 12:00:00,信用卡还款,银行,信用卡还款,支出,500.00,交易成功,repay1,,
+        """
+        let wechat = """
+        微信支付账单明细
+        交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注
+        2026-11-12 18:00:00,商户消费,商店,"引号""商品",支出,￥80.00,零钱,支付成功,order1,merchant1,/
+        2026-11-13 12:00:00,零钱充值,银行,/,收入,￥600.00,银行卡,支付成功,topup1,/,/
+        """
+        let previewAlipay = try await store.preflightFinanceCSV(alipay)
+        XCTAssertTrue(previewAlipay.canImport)
+        XCTAssertEqual(previewAlipay.importableCount, 3)
+        let importedAlipay = try await store.importFinanceCSV(alipay)
+        let importedWechat = try await store.importFinanceCSV(wechat)
+        XCTAssertEqual(importedAlipay.insertedCount, 3)
+        XCTAssertEqual(importedWechat.insertedCount, 2)
+        let repeatWechat = try await store.importFinanceCSV(wechat)
+        XCTAssertEqual(repeatWechat.duplicateCount, 2)
+        let afterPaymentBills = try await store.financeMonthlyTotals(inMonth: "2026-11")
+        XCTAssertEqual(afterPaymentBills.incomeCents, 800_000)
+        XCTAssertEqual(afterPaymentBills.expenseCents, -163_000)
+        let transactions = try await store.financeTransactions(inMonth: "2026-11")
+        let refund = try XCTUnwrap(transactions.first { $0.kind == .refund })
+        XCTAssertEqual(refund.originalTransactionID, "alipay:order1")
+        XCTAssertEqual(refund.category, "餐饮")
+        XCTAssertEqual(transactions.first { $0.transactionID == "wechat:order1" }?.detail, "商店 · 引号\"商品")
+
     }
 
     func testRejectsConflictingAndInvalidBillsWithoutChangingImportedRows() async throws {
@@ -131,6 +163,18 @@ final class FinanceLedgerChecks: XCTestCase {
 
         let missing = try await store.financeMonthSettings(month: "2026-11")
         XCTAssertNil(missing)
+        try await store.saveFinancePosition(name: "现金", kind: .cash, amountCents: 300_000, day: "2026-11-01")
+        let cash = try await store.financePositions()
+        let billDay = try XCTUnwrap(TimestampFormatting.dayDate("2026-11-08"))
+        let start = try XCTUnwrap(TimestampFormatting.dayDate("2026-11-01"))
+        let scenario = FinanceCashScenario(
+            openingCents: Decimal(try XCTUnwrap(cash.first).amountCents), from: start,
+            monthlyIncome: 320_000, monthlyExpenses: 210_000,
+            scheduled: [.init(date: billDay, amountCents: -350_000)]
+        )
+        XCTAssertEqual(scenario.months.map(\.closingCents), [60_000, 170_000, 280_000])
+        XCTAssertEqual(scenario.lowestCents, -50_000)
+
         try await store.setFinanceMonthSettings(month: "2026-11", budgetCents: 500_000, savingsGoalCents: 1_000_000)
         let savedRow = try await store.financeMonthSettings(month: "2026-11")
         let saved = try XCTUnwrap(savedRow)
