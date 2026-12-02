@@ -28,3 +28,4 @@
 - 2026-12-02T03:02:15Z 里程碑 1 PR 已开：#281（base main，仅 #272 全量并入与 #277 财务子集；不自行合并）。分支 tip 已推送；等待用户验收决定期间，程序按计划转入里程碑 2 波次准备（F06–F08），不改动 PR 1。
 - 2026-12-02T03:08:24Z 里程碑 2 开工：程序文档与阶段二接入分支 `codex/finance-center-2`（stacked 于 codex/finance-center-20261202，PR #281 头部冻结于 63ac63a）。波 2a-0 数据基座派发 poteto-agent（fable max）：迁移 87→90（finance_recurring_events；finance_investment_activities；finance_goals/finance_goal_accounts）、包格式 59–61、形状契约；随后 2a 三特性核心并行。
 - 2026-12-02T03:12:58Z 唤醒轮：波 2a-0 数据基座（fc/m2-schema，poteto-agent）后台运行中，暂无提交；程序分支 codex/finance-center-2 与远端同步于 d201597，构建锁空闲，无阻塞，不重复派发。
+- 2026-12-02T03:34Z 里程碑 2 巡查（用户询问后台任务时发现）：数据基座单元的后台构建（任务 bn2z1i4xg）此前一直停在泄漏的构建锁上（锁 11:16 本地创建，持有进程已不存在，全机无任何 swift/clang/ld 编译进程，锁龄约 17 分钟）。清理僵尸锁后该构建于 11:33 本地取锁，swift-build（-c debug -j 4，worktree fc/m2-schema）正常编译中；其包装的 2700 秒过期保护未触发。子代理为完成态，等构建退出后被自动唤醒继续测试校验与提交。另：Comment Sicko 审计子代理已结束，3 条删除建议已落实。
