@@ -125,6 +125,12 @@ struct FinanceHomeView: View {
                     .vosFont(40, weight: .semibold, monospacedDigit: true)
                     .foregroundStyle(palette.text)
                     .accessibilityLabel("我的净资产，待核对")
+            } else if content.netWorthGroups.count == 1, let group = content.netWorthGroups.first,
+                      group.missingAccountCount > 0 {
+                Text("待核对")
+                    .vosFont(40, weight: .semibold, monospacedDigit: true)
+                    .foregroundStyle(palette.text)
+                    .accessibilityLabel("我的净资产，待核对")
             } else if content.netWorthGroups.count == 1, let group = content.netWorthGroups.first {
                 Text(FinanceMoney.currencyText(cents: group.netWorthCents, currency: group.currency,
                                                hidden: amountsHidden))
@@ -142,10 +148,16 @@ struct FinanceHomeView: View {
                             Text(group.currency)
                                 .vosFont(WorkspaceText.meta)
                                 .foregroundStyle(palette.secondaryText)
-                            Text(FinanceMoney.currencyText(cents: group.netWorthCents, currency: group.currency,
-                                                           hidden: amountsHidden))
-                                .vosFont(26, weight: .semibold, monospacedDigit: true)
-                                .foregroundStyle(palette.text)
+                            if group.missingAccountCount > 0 {
+                                Text("待核对")
+                                    .vosFont(26, weight: .semibold, monospacedDigit: true)
+                                    .foregroundStyle(palette.text)
+                            } else {
+                                Text(FinanceMoney.currencyText(cents: group.netWorthCents, currency: group.currency,
+                                                               hidden: amountsHidden))
+                                    .vosFont(26, weight: .semibold, monospacedDigit: true)
+                                    .foregroundStyle(palette.text)
+                            }
                         }
                         .accessibilityElement(children: .combine)
                     }
