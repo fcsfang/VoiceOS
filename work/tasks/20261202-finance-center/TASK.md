@@ -62,3 +62,4 @@ F07、F08 完成并合入（2026-12-02）：两单元各自复核 diff、锁内�
 - 规格与参考图：`docs/product/finance/`
 - 候选 PR：[#272](https://github.com/fcsfang/VoiceOS/pull/272)、[#277](https://github.com/fcsfang/VoiceOS/pull/277)
 - 里程碑 1 PR：[#281](https://github.com/fcsfang/VoiceOS/pull/281)（base main；#272 全量并入，#277 仅财务子集）
+- 里程碑 2 PR：[#284](https://github.com/fcsfang/VoiceOS/pull/284)（base 里程碑 1 分支；阶段二 F06–F08）
