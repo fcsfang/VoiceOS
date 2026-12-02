@@ -254,10 +254,10 @@ struct FinanceHomeView: View {
             FinanceMoney.currencyText(cents: $0, currency: currency, hidden: amountsHidden)
         } ?? "待核对"
         var footnote = "现金余额尚未核对"
-        if allocation?.cashCents != nil {
-            footnote = "已预留生活费及账单"
+        if let allocation, allocation.cashCents != nil {
+            footnote = hasReservedFunds(allocation) ? "已扣除登记的预留" : "当前没有登记的预留"
             if hasGap { footnote = "资金缺口 · " + footnote }
-            if allocation?.gaps.contains(.incompleteAccounts) == true {
+            if allocation.gaps.contains(.incompleteAccounts) {
                 footnote += " · 部分现金账户未核对"
             }
             if content.multiCurrency { footnote += " · 仅按 " + currency + " 计算" }
@@ -276,6 +276,10 @@ struct FinanceHomeView: View {
             .popover(isPresented: $showingAllocation, arrowEdge: .bottom) {
                 allocationPopover(content)
             }
+    }
+
+    private func hasReservedFunds(_ allocation: FinanceAllocationBreakdown) -> Bool {
+        allocation.billCents > 0 || allocation.livingCostCents > 0 || allocation.emergencyFundCents > 0
     }
 
     private func allocationPopover(_ content: FinanceHomeContent) -> some View {
@@ -450,12 +454,11 @@ struct FinanceHomeView: View {
                     + "；当前可分配资金为 "
                     + FinanceMoney.currencyText(cents: allocatable, currency: currency, hidden: amountsHidden) + "。"
             }
-            let reserved = allocation.billCents + allocation.livingCostCents + allocation.emergencyFundCents
-            if reserved > 0 {
-                return "账单、生活费与应急储备已计入预留；当前可分配资金为 "
+            if hasReservedFunds(allocation) {
+                return "已扣除登记的预留；当前可分配资金为 "
                     + FinanceMoney.currencyText(cents: allocatable, currency: currency, hidden: amountsHidden) + "。"
             }
-            return "当前可分配资金为 "
+            return "当前没有登记的预留。已核对现金为 "
                 + FinanceMoney.currencyText(cents: allocatable, currency: currency, hidden: amountsHidden) + "。"
         }
         return "现金余额尚未核对，暂时无法计算可分配资金。"
