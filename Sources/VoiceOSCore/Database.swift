@@ -1880,6 +1880,14 @@ final class Database {
             }
         case 90:
             try transaction {
+                // 旧财务分支的 88–90 库没有阅读状态表；重编号后它们会跳过 case 84，
+                // 这里在末例兜底补建（阶段一末例已覆盖 85–87）。
+                try execute("""
+                CREATE TABLE IF NOT EXISTS note_reading_states (
+                  expression_key TEXT PRIMARY KEY,
+                  state TEXT NOT NULL CHECK(state IN ('unread','reading','read'))
+                )
+                """)
                 // 目标资产由月支出与提取率计算；计入账户用关联行保存，回读不依赖数组顺序。
                 try execute("""
                 CREATE TABLE IF NOT EXISTS finance_goals (

@@ -31,6 +31,17 @@ final class FinancePhase2SchemaChecks: XCTestCase {
         }
     }
 
+    func testPreMergeBranchSchemaWithoutReadingStatesRepairsOnOpen() throws {
+        let database = try Database(databaseURL)
+        try database.execute("DROP TABLE note_reading_states")
+        try database.execute("PRAGMA user_version=90")
+
+        let migrated = try Database(databaseURL)
+        XCTAssertEqual(try userVersion(migrated), String(Database.schemaVersion))
+        XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name='note_reading_states'").first?["n"], "1",
+                       "旧财务分支的 90 库必须补建阅读状态表")
+    }
+
     func testSchema88DatabaseGainsPhase2TablesAndKeepsFinanceData() throws {
         let database = try Database(databaseURL)
         let accountID = UUID().uuidString

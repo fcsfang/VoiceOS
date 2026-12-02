@@ -252,6 +252,7 @@ public enum FinanceCashFlow {
         }
 
         let events = input.events.filter { $0.currency == input.currency }
+        let reservedBillIDs = Set(events.compactMap(\.boundBillID))
         if events.count < input.events.count {
             addGap(.foreignCurrencyEvents(count: input.events.count - events.count))
         }
@@ -281,6 +282,7 @@ public enum FinanceCashFlow {
                 if matchedIndex == nil {
                     matchedIndex = nearestActualIndex(for: occurrence, event: event,
                                                       actuals: input.actuals, used: usedActuals,
+                                                      excludingTransactionIDs: reservedBillIDs,
                                                       timeZone: timeZone)
                 }
                 if let index = matchedIndex {
@@ -439,9 +441,11 @@ public enum FinanceCashFlow {
     private static func nearestActualIndex(for occurrence: FinanceRecurringOccurrence,
                                            event: FinanceRecurringEvent,
                                            actuals: [FinanceCashFlowActual],
-                                           used: Set<Int>, timeZone: TimeZone) -> Int? {
+                                           used: Set<Int>, excludingTransactionIDs: Set<String>,
+                                           timeZone: TimeZone) -> Int? {
         var best: (index: Int, distance: Int, day: String, transactionID: String)?
-        for (index, actual) in actuals.enumerated() where !used.contains(index) {
+        for (index, actual) in actuals.enumerated()
+        where !used.contains(index) && !excludingTransactionIDs.contains(actual.transactionID) {
             guard financeMonthKey(actual.day) == occurrence.month,
                   financeDirection(actual.kind) == event.direction,
                   let offset = daysBetween(from: occurrence.day, to: actual.day,
