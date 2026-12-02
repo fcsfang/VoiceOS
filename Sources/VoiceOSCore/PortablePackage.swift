@@ -81,8 +81,8 @@ enum PackageLayout {
     static let version62Tables = version61Tables + addedIn62Tables
     static let currentVersion = 62
     static let optionalTables: Set<String> = ["action_recurrence", "source_entities"]
-    /// 资产迁移的账户与观测 ID 由 position ID 派生（acct-/obs- 前缀），不是 UUID。
-    static let opaqueIDTables: Set<String> = ["panorama_themes", "finance_accounts", "finance_balance_observations"]
+    /// 资产迁移的账户与观测 ID 由 position ID 派生（acct-/obs- 前缀），默认财务目标使用稳定模板 ID（goal-…），都不是 UUID。
+    static let opaqueIDTables: Set<String> = ["panorama_themes", "finance_accounts", "finance_balance_observations", "finance_goals"]
     static let identityColumns: [String: [String]] = [
         "action_clarifications": ["action_id"],
         "action_focus": ["action_id"],

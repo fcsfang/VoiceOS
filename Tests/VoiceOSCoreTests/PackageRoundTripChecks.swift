@@ -818,6 +818,21 @@ final class PackageRoundTripChecks: XCTestCase {
         XCTAssertEqual(try db.query("PRAGMA user_version").first?["user_version"], String(Database.schemaVersion))
     }
 
+    func testPackageRoundTripPreservesDefaultGoalIDs() async throws {
+        let store = try await openStore()
+        let goals = try await store.createDefaultFinanceGoals()
+        XCTAssertEqual(goals.map(\.id), ["goal-2036-basic", "goal-2046-full"])
+        let package = base.appendingPathComponent("package-default-goals")
+        try await store.exportPackage(to: package, includeMedia: true)
+        let restoredRoot = base.appendingPathComponent("restored-default-goals")
+        try await VoiceOSStore.restorePackage(from: package, to: restoredRoot, inspector: NativeMediaInspector())
+        let restored = try await openStore(restoredRoot)
+        let restoredGoals = try await restored.financeGoals()
+        XCTAssertEqual(restoredGoals.map(\.id), goals.map(\.id))
+        XCTAssertEqual(restoredGoals.map(\.name), goals.map(\.name))
+        XCTAssertEqual(restoredGoals.map(\.targetYear), goals.map(\.targetYear))
+    }
+
     func testPhase2TablesRequireTheirPackageVersions() async throws {
         let store = try await openStore()
         let account = try await store.createFinanceAccount(name: "版本守卫账户", kind: .cash)

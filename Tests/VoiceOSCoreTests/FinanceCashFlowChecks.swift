@@ -225,6 +225,30 @@ final class FinanceCashFlowChecks: XCTestCase {
         XCTAssertEqual(forecast.days.first { $0.day == "2026-12-22" }?.closingBalanceCents, 670_000)
     }
 
+    func testBoundEventFallsBackToPlatformActualAndDoesNotDoubleCount() async throws {
+        let fixture = try await figure6Fixture()
+        try await fixture.store.importFinanceCSV("""
+        transaction_id,date,kind,amount,category
+        t-rent-platform,2026-12-20,expense,-3300.00,房租
+        """)
+        let zone = try shanghai()
+        let input = try await fixture.store.financeCashFlowInput(
+            currency: "CNY", horizon: .month, asOf: timestamp("2026-12-02T12:00:00Z"), timeZone: zone)
+        let forecast = FinanceCashFlow.forecast(input)
+
+        let rentEntries = forecast.days.filter { $0.day < "2027-01-01" }.flatMap(\.entries)
+            .filter { $0.name == "房租" }
+        XCTAssertEqual(rentEntries.count, 1, "绑定账单的同月平台单号实际交易必须替代计划，不能双计")
+        XCTAssertEqual(rentEntries.first?.status, .realized)
+        XCTAssertEqual(rentEntries.first?.amountCents, 330_000)
+        XCTAssertEqual(rentEntries.first?.eventID, fixture.rentID)
+        XCTAssertFalse(forecast.days.flatMap(\.entries).contains {
+            $0.id == "event:\(fixture.rentID):2026-12-22"
+        }, "计划日不再生成计划条目")
+        XCTAssertEqual(forecast.days.first { $0.day == "2026-12-22" }?.closingBalanceCents, 570_000)
+        XCTAssertEqual(forecast.lowestPoint?.balanceCents, 570_000)
+    }
+
     func testMissingFieldsAreDisclosedNotZeroed() async throws {
         let zone = try shanghai()
         let asOf = try timestamp("2026-12-02T12:00:00Z")
