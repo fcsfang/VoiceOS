@@ -14,13 +14,16 @@ struct FinanceAssistantSpendDeltaCard: View {
     let state: FinanceAssistantCardState<FinanceAssistantEvidence<FinanceSpendDeltaReport>>
     let amountHidden: Bool
     let retry: () -> Void
+    var showsControls = true
 
     var body: some View {
         WorkspaceSettingsCard(
             title: "本月开支变化",
             subtitle: "本期与基线的开支净额；退款冲减，转账与收入不计入。") {
-            controls
-            WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
+            if showsControls {
+                controls
+                WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
+            }
             switch state {
             case .loading:
                 FinanceAssistantCardLoading(text: "正在读取开支变化…")
@@ -382,13 +385,16 @@ struct FinanceAssistantRunwayCard: View {
     let state: FinanceAssistantCardState<FinanceAssistantEvidence<FinanceAssistantRunwayReport>>
     let amountHidden: Bool
     let retry: () -> Void
+    var showsControls = true
 
     var body: some View {
         WorkspaceSettingsCard(
             title: "支撑月数",
             subtitle: "已核对现金除以有账本数据月份的月均必要开支；缺失月份不按零。") {
-            controls
-            WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
+            if showsControls {
+                controls
+                WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
+            }
             switch state {
             case .loading:
                 FinanceAssistantCardLoading(text: "正在读取支撑月数…")

@@ -2,7 +2,7 @@ import SwiftUI
 import VoiceOSCore
 
 /// 图 6 的规划页装配。预测轨迹在上；周期款项紧随其后，因为曲线的跳变由
-/// 这些事件解释；十年与二十年目标按任务书放在同页末尾。
+/// 这些事件解释；十年与二十年目标与长期情景按任务书放在同页末尾。
 struct PlanningTabView: View {
     @ObservedObject private var model: ControlCenter
     private let amountHidden: Bool
@@ -26,6 +26,7 @@ struct PlanningTabView: View {
                 forecastRefresh = UUID()
             }
             FinanceGoalsView(model: model, amountHidden: amountHidden)
+            FinanceScenarioView(model: model, amountHidden: amountHidden)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

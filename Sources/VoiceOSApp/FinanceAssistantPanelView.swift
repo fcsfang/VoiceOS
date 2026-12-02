@@ -3,8 +3,8 @@ import SwiftUI
 import VoiceOSCore
 
 /// 财务助手的本地查询证据面板。四个查询各自取数，数字与证据 JSON 都来自
-/// LocalFinanceAssistantToolPort；右侧讨论通道的模型接线由后续单元完成，
-/// 本视图不发送任何数据。
+/// LocalFinanceAssistantToolPort；右侧讨论通道用同一端口执行 function_call，
+/// 本视图自身不发送任何数据。
 struct FinanceAssistantPanelView: View {
     @Environment(\.workspacePalette) private var palette
     @ObservedObject private var model: ControlCenter
