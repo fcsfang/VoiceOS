@@ -31,7 +31,7 @@ final class FinancePhase2SchemaChecks: XCTestCase {
         }
     }
 
-    func testSchema87DatabaseGainsPhase2TablesAndKeepsFinanceData() throws {
+    func testSchema88DatabaseGainsPhase2TablesAndKeepsFinanceData() throws {
         let database = try Database(databaseURL)
         let accountID = UUID().uuidString
         try database.execute("""
@@ -52,7 +52,7 @@ final class FinancePhase2SchemaChecks: XCTestCase {
         for table in ["finance_goal_accounts", "finance_goals", "finance_investment_activities", "finance_recurring_events"] {
             try database.execute("DROP TABLE \(table)")
         }
-        try database.execute("PRAGMA user_version=87")
+        try database.execute("PRAGMA user_version=88")
 
         let migrated = try Database(databaseURL)
         XCTAssertEqual(try userVersion(migrated), String(Database.schemaVersion))
@@ -92,7 +92,7 @@ final class FinancePhase2SchemaChecks: XCTestCase {
         """, [goalID])
         try database.execute("INSERT INTO finance_goal_accounts(id,goal_id,account_id) VALUES(?,?,?)", [UUID().uuidString, goalID, accountID])
 
-        for start in [87, 88, 89] {
+        for start in [88, 89, 90] {
             try database.execute("PRAGMA user_version=\(start)")
             let reopened = try Database(databaseURL)
             XCTAssertEqual(try userVersion(reopened), String(Database.schemaVersion), "从 \(start) 重放")

@@ -89,13 +89,25 @@ extension VoiceOSStore {
             && row["input_fingerprint"] == "personal-audio-v1:" + hash + ":" + bytes + ":" + ext + ":" + name
     }
     static func validateStoredRecordings(_ db:Database) throws {
-        for row in try db.query("SELECT * FROM sources WHERE input_fingerprint LIKE 'personal-audio-v1:%'") {
+        // The follow-up archive can be many megabytes per source. Recovery only
+        // needs the columns used by the identity checks below.
+        let imported = try db.query("""
+        SELECT relative_path,expected_hash,expected_bytes,name,asset_id,
+               input_fingerprint,origin,speaker,kind,feedback_json
+        FROM sources WHERE input_fingerprint LIKE 'personal-audio-v1:%'
+        """)
+        for row in imported {
             guard isPersonalAudioImport(row), row["origin"] == "user", row["speaker"] == "user",
                   ["audio", "unknown"].contains(row["kind"] ?? ""), row["feedback_json"] == nil else {
                 throw VoiceOSError("用户提供录音的归属或原件身份不一致")
             }
         }
-        for row in try db.query("SELECT * FROM sources WHERE input_fingerprint LIKE 'microphone-v1:%'") {
+        let microphone = try db.query("""
+        SELECT id,asset_id,input_fingerprint,kind,origin,speaker,relative_path,
+               feedback_json,expected_bytes,expected_hash,state
+        FROM sources WHERE input_fingerprint LIKE 'microphone-v1:%'
+        """)
+        for row in microphone {
             guard row["input_fingerprint"] == "microphone-v1:"+row["id"]!, row["kind"] == "audio",
                   row["origin"] == "user", row["speaker"] == "user", row["relative_path"] == "assets/"+row["asset_id"]!+".caf",
                   row["feedback_json"] == nil else { throw VoiceOSError("口述录制身份不一致") }

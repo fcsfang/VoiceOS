@@ -89,6 +89,7 @@ public enum FullRecordingOrganizer {
         let failureFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: failureFile) }
         environment["VOICEOS_ORGANIZER_FAILURE_FILE"] = failureFile.path
+        environment["VOICEOS_ORGANIZER_TIMING_FILE"] = log.appendingPathExtension("timing.jsonl").path
         do {
             try await run(executable: python, arguments: arguments, log: log, environment: environment)
         } catch let error as VoiceOSError {
