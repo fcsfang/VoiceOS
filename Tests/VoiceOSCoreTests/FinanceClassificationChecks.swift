@@ -114,6 +114,33 @@ final class FinanceClassificationChecks: XCTestCase {
         XCTAssertEqual(novemberAgain, -5_000)
     }
 
+    func testNecessaryExpenseExcludesConfirmedSamePurchaseSecondSide() async throws {
+        let store = try await openStore()
+        let alipay = """
+        交易时间,交易分类,收/支,金额,交易状态,交易订单号,商品说明
+        2026-11-12 12:00:00,餐饮,支出,70.00,交易成功,need-a,午餐
+        """
+        _ = try await store.importFinanceCSV(alipay)
+        let wechat = """
+        交易时间,交易类型,收/支,金额(元),当前状态,交易单号,商品
+        2026-11-12 12:10:00,商户消费,支出,70.00,支付成功,need-b,午餐
+        """
+        _ = try await store.importFinanceCSV(wechat)
+        for id in ["alipay:need-a", "wechat:need-b"] {
+            _ = try await store.setFinanceTransactionNecessity(transactionID: id, necessity: .necessary)
+        }
+        let pairs = try await store.financeTransactionPairs()
+        let pair = try XCTUnwrap(pairs.first)
+        XCTAssertEqual(pair.kind, .samePurchase)
+        _ = try await store.confirmFinancePair(id: pair.id)
+
+        let necessary = try await store.financeNecessaryExpenseCents(inMonth: "2026-11")
+        XCTAssertEqual(necessary, -7_000, "确认的同笔配对第二侧不重复计入必要开支")
+        let runway = try await store.financeAssistantRunway(referenceMonth: "2026-11", sampleMonthCount: 1)
+        XCTAssertEqual(runway.sampleMonths.first?.necessarySpendCents, 7_000)
+        XCTAssertEqual(runway.sampleMonths.first?.transactionIDs, ["alipay:need-a"])
+    }
+
     func testReservationsCreateListAndRejectDuplicateBillBinding() async throws {
         let store = try await openStore()
         let bill = try await store.createFinanceReservation(

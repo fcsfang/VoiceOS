@@ -104,6 +104,15 @@ struct WorkspaceDiscussionView: View {
                                             }
                                         }
                                     }
+                                    if let evidence = model.discussionFinanceEvidence[reply.id], !evidence.isEmpty {
+                                        DisclosureGroup("本轮财务证据（本地计算）") {
+                                            FinanceAssistantDiscussionEvidenceView(evidence: evidence,
+                                                                                   amountHidden: model.financeAmountsHidden)
+                                                .padding(.top, 4)
+                                        }
+                                        .vosFont(WorkspaceText.meta)
+                                        .accessibilityIdentifier("finance.discussion.evidence")
+                                    }
                                 }
                             }
                         }

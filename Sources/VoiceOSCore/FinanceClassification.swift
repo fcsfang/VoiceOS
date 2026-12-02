@@ -172,6 +172,9 @@ extension VoiceOSStore {
         LEFT JOIN finance_transactions original
           ON original.transaction_id=entry.original_transaction_id AND original.kind='expense'
         WHERE entry.day>=? AND entry.day<?
+          AND NOT EXISTS (SELECT 1 FROM finance_transaction_pairs paired
+                          WHERE paired.status='confirmed' AND paired.kind='samePurchase'
+                            AND paired.second_transaction_id=entry.transaction_id)
         """, [bounds.start, bounds.end]).first
         return Int64(row?["net"] ?? "0") ?? 0
     }
