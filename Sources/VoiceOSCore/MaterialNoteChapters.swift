@@ -21,6 +21,7 @@ struct NoteSourceChapter: Sendable {
 
     static func split(_ request: MaterialNoteRequest) -> [Self]? {
         guard request.members.reduce(0, { $0 + $1.transcript.count }) >= 6_000 else { return nil }
+        let firstSource = request.members.first { !$0.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let chapters = request.members.flatMap { member -> [Self] in
             let companionID = request.recordingContexts.lazy.compactMap { pairing -> String? in
                 if pairing.personalSourceID == member.sourceID { return pairing.externalSourceID }
@@ -31,21 +32,26 @@ struct NoteSourceChapter: Sendable {
             let relatedTrack = companion.map {
                 MaterialNoteMemberContext(title: $0.title, speaker: $0.speaker, transcript: $0.transcript)
             }
-            return windows(for: member, relatedTrack: relatedTrack)
+            return windows(for: member, relatedTrack: relatedTrack, startsNote: member.sourceID == firstSource?.sourceID)
         }
         return chapters.count > 1 ? chapters : nil
     }
 
-    private static func windows(for member: MaterialNoteMember, relatedTrack: MaterialNoteMemberContext?) -> [Self] {
+    private static func windows(for member: MaterialNoteMember, relatedTrack: MaterialNoteMemberContext?,
+                                startsNote: Bool) -> [Self] {
         let text = Array(member.transcript.unicodeScalars)
         let spans = positionedSpans(in: member, scalarCount: text.count)
         let sentenceEnds: Set<UnicodeScalar> = ["。", "！", "？", "；", "\n", ".", "!", "?", ";"]
         var chapters: [Self] = []
         var start = 0
         while start < text.count {
-            let limit = min(text.count, start + 4_500)
+            // A shorter opening lowers the time before the first grounded paragraph.
+            let opening = startsNote && chapters.isEmpty && text.count > 4_500
+            let size = opening ? 1_800 : 4_500
+            let limit = min(text.count, start + size)
+            let searchStart = start + (opening ? 1_200 : 3_000)
             let end = limit == text.count ? limit
-                : (text[(start + 3_000)..<limit].lastIndex(where: sentenceEnds.contains).map { $0 + 1 } ?? limit)
+                : (text[searchStart..<limit].lastIndex(where: sentenceEnds.contains).map { $0 + 1 } ?? limit)
             let transcript = String(String.UnicodeScalarView(text[start..<end]))
             if !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let coreSpans = spans.compactMap { span, range -> MaterialNoteSpan? in

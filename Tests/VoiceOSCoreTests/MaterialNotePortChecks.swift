@@ -228,8 +228,8 @@ final class MaterialNotePortChecks: XCTestCase {
     }
 
     func testLongNoteKeepsSourceOrderAndRejectsAnchorsOutsideTheirChapter() async throws {
-        let first = String(repeating: "甲", count: 4_475) + "相同的话。仅首章原话。"
-        let last = String(repeating: "乙", count: 2_000) + "相同的话。仅末章原话。"
+        let first = String(repeating: "甲", count: 1_755) + "相同的话。仅首章原话。"
+        let last = String(repeating: "乙", count: 4_240) + "相同的话。仅末章原话。"
         let firstEnd = first.unicodeScalars.count
         let source = MaterialNoteMember(sourceID: "a", title: "长录音", transcriptVersionID: "long-v1",
             transcript: first + last, spans: [
@@ -240,7 +240,7 @@ final class MaterialNotePortChecks: XCTestCase {
         let request = MaterialNoteRequest(members: [source])
         let chapters = try XCTUnwrap(NoteSourceChapter.split(request))
         XCTAssertEqual(chapters.count, 2)
-        XCTAssertEqual(chapters.map(\.member.transcript).joined(), source.transcript)
+        XCTAssertEqual(chapters.map(\.member.transcript), [first, last])
         XCTAssertTrue(chapters[1].before.contains("仅首章原话。"))
 
         let body: [String: Any] = ["title": "长稿", "blocks": [[
