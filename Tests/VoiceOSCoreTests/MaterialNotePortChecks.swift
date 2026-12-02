@@ -260,10 +260,12 @@ private actor SourceReviewTransport: ModelHTTPTransport {
             let content = try XCTUnwrap(inputs.first?["content"])
             let inventory = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
             XCTAssertNil(inventory["draft"])
+            let sources = try XCTUnwrap(inventory["sources"] as? [[String: Any]])
+            XCTAssertEqual(sources.compactMap { $0["sourceID"] as? String }, ["1"])
             body = ["points": [
-                ["point": "不上班也有收入。", "quotes": [["sourceID": "a", "quote": "愿望是不上班也有收入。"]]],
-                ["point": "先请同事试用。", "quotes": [["sourceID": "a", "quote": "下次先请同事试用。"]]],
-                ["point": "可以公开。", "quotes": [["sourceID": "a", "quote": "完成前可以公开。"]]]
+                ["point": "不上班也有收入。", "quotes": [["sourceID": "1", "quote": "愿望是不上班也有收入。"]]],
+                ["point": "先请同事试用。", "quotes": [["sourceID": "1", "quote": "下次先请同事试用。"]]],
+                ["point": "可以公开。", "quotes": [["sourceID": "1", "quote": "完成前可以公开。"]]]
             ]]
         case "voiceos_note_source_review":
             if learningOnly {
