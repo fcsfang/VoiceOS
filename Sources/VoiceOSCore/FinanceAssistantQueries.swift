@@ -528,6 +528,9 @@ extension VoiceOSStore {
         WHERE entry.day>=? AND entry.day<?
           AND ((entry.kind='expense' AND entry.necessity='necessary')
             OR (entry.kind='refund' AND original.necessity='necessary'))
+          AND NOT EXISTS (SELECT 1 FROM finance_transaction_pairs paired
+                          WHERE paired.status='confirmed' AND paired.kind='samePurchase'
+                            AND paired.second_transaction_id=entry.transaction_id)
         ORDER BY entry.day,entry.transaction_id
         """, [bounds.start, bounds.end]).compactMap { $0["transaction_id"] }
     }
