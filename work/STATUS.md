@@ -1,5 +1,7 @@
 # 项目状态
 
+- 2026-12-03 财务中心三阶段合并后重建签名日常版并替换（main `d2d3a013`，schema 91、迁移包 62）。升级前备份 `Backups/voiceos-20261203-001225-pre-schema91.sqlite`；日常库 83→91，integrity ok，sources 361 不变。
+
 - 2026-12-02 财务中心三阶段按独立评审完成合并前修复：main 85 迁移语义合并（schema 91、迁移包 62）、默认目标包恢复、绑定账单实际替代、必要开支配对排除、首页缺失余额显示待核对。三栈门禁 644/679/708 项 0 失败；无界面升级与恢复验收通过。PR #281/#284/#285 按栈合并。
 
 - 2026-12-02 启动与安装包优化已合入主线（`428834e`）。日常版待发布，见[任务卡](tasks/20261202-startup-and-footprint/TASK.md)。
@@ -35,7 +37,7 @@
 
 - 已集成的产品基线含笔记目录、统一侧栏及全库历史批注。架构治理 A01–A71 已集成到 `main`。合并时的验证见[项目进展](PROGRESS.md)及[治理任务卡](tasks/20261128-architecture-governance/TASK.md)。
 - 主线财务基线包含账单导入、资产、现金计划、目标与财务入口和笔记阅读状态。SQLite schema 91，资料迁移包格式 62。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
-- 本机日常版为 `9479662` 对应的签名构建（schema 83、迁移包 54）。唯一日常入口为主工作区 `dist/VoiceOS.app`。
+- 本机日常版为 `d2d3a013` 对应的签名 release 构建（schema 91、迁移包 62）。唯一日常入口为主工作区 `dist/VoiceOS.app`；旧版保留在 `dist/VoiceOS.app.pre-20261203`。
 
 ## 最近发布
 
