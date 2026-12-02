@@ -227,12 +227,35 @@ final class MaterialNotePortChecks: XCTestCase {
         XCTAssertEqual(blocks[1].annotation?.text, "把同事试用当成检验假设的办法。")
     }
 
+    func testLongNoteKeepsSourceOrderAndRejectsAnchorsOutsideTheirChapter() async throws {
+        let first = String(repeating: "甲", count: 4_485) + "仅首章原话。"
+        let last = String(repeating: "乙", count: 2_000) + "仅末章原话。"
+        let source = member("a", "长录音", version: "long-v1", transcript: first + last,
+                            spans: [("first", first), ("last", last)])
+        let request = MaterialNoteRequest(members: [source])
+        let chapters = try XCTUnwrap(NoteSourceChapter.split(request))
+        XCTAssertEqual(chapters.count, 2)
+        XCTAssertEqual(chapters.map(\.member.transcript).joined(), source.transcript)
+        XCTAssertTrue(chapters[1].before.contains("仅首章原话。"))
+
+        let body: [String: Any] = ["title": "长稿", "blocks": [[
+            "kind": "text", "paragraphs": [["text": "这章的内容", "quotes": [
+                ["sourceID": "a", "quote": "仅首章原话。"],
+                ["sourceID": "a", "quote": "仅末章原话。"]
+            ]]]
+        ]]]
+        let note = try await port(body).writeNote(request)
+        let blocks = try XCTUnwrap(note.blocks)
+        XCTAssertEqual(blocks.map(\.id), ["chapter-0-b0", "chapter-1-b0"])
+        XCTAssertEqual(blocks.map { $0.paragraphs?.first?.anchors.compactMap(\.spanID) }, [["first"], ["last"]])
+    }
+
     func test身份包含provider模型与固定版本() throws {
         let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v12")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v13")
         XCTAssertEqual(port.identity.schemaVersion, "note-v5")
     }
 }

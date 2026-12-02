@@ -6,7 +6,7 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
     private let transport: any ModelHTTPTransport
     private let deadline: TimeInterval
     private let effort: String
-    static let promptVersion = "material-note-v12"
+    static let promptVersion = "material-note-v13"
     static let schemaVersion = "note-v5"
     static let outputTokens = 32768
     static let instructions = """
@@ -48,6 +48,9 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
     public func writeNote(_ request: MaterialNoteRequest,
                           onDraft: (@Sendable ([String]) async -> Void)?) async throws -> MaterialNote {
         guard !request.members.isEmpty else { throw VoiceOSError("没有可整理的材料") }
+        if let chapters = NoteSourceChapter.split(request) {
+            return try await writeChapterNote(request, chapters: chapters, onDraft: onDraft)
+        }
         async let inventory = sourceInventory(request)
         let draft = try await writeDraft(request, onDraft: onDraft)
         if let onDraft {
@@ -60,8 +63,8 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
         return MaterialNoteAnchoring.anchored(reviewed, members: request.members)
     }
 
-    private func writeDraft(_ request: MaterialNoteRequest,
-                            onDraft: (@Sendable ([String]) async -> Void)?) async throws -> MaterialNote {
+    func writeDraft(_ request: MaterialNoteRequest, chapterContext: NoteSourceChapter.Context? = nil,
+                    onDraft: (@Sendable ([String]) async -> Void)?) async throws -> MaterialNote {
         let string: [String: Any] = ["type": "string"]
         let nullableString: [String: Any] = ["anyOf": [["type": "string"], ["type": "null"]]]
         let quote: [String: Any] = ["type": "object", "properties": ["sourceID": string, "quote": string],
@@ -102,12 +105,20 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
             NoteInput.RecordingPair(personalSourceID: $0.personalSourceID,
                                     externalSourceID: $0.externalSourceID, offsetMS: $0.offsetMS)
         }, actions: request.actions.map { NoteInput.ActionRef(id: $0.id, title: $0.title, state: $0.state) },
-           claims: request.claims.map { NoteInput.ClaimRef(id: $0.id, statement: $0.statement) })
-        let instructions = input.recordingContexts == nil ? Self.instructions : Self.instructions + """
+           claims: request.claims.map { NoteInput.ClaimRef(id: $0.id, statement: $0.statement) },
+           chapterContext: chapterContext)
+        var instructions = input.recordingContexts == nil ? Self.instructions : Self.instructions + """
 
 
         同一次录制可能有麦克风和电脑两份校正稿。recordingContexts 给出配对，电脑轨时间加 offsetMS 就是麦克风轨时间。请结合两边的内容、来源和时间，理解这次录制里值得记下的事。如果互动推动了思考，就把它自然写进笔记。写哪些、怎么写、是否引用原话，由你根据内容决定。
         """
+        if chapterContext != nil {
+            instructions += """
+
+
+            这是整篇笔记的一章。members 中的校正稿是本章正文的依据。chapterContext 的相邻原话和相关录音轨用来理解指代及归属；跨边界的想法在本章说清新增的理由与关系。points 是本章已核对的要点及其逐字原话。把值得记住的完整意思自然写进正文，并用 quotes 附上能直接支持各段的原话，方便读者回到出处。直接写内容，整篇导语和 AI 批注会在各章合起来后统一生成。
+            """
+        }
         let payload: [String: Any] = ["model": model, "store": false, "reasoning": ["effort": effort],
             "max_output_tokens": Self.outputTokens, "truncation": "disabled", "instructions": instructions,
             "input": [["role": "user", "content": try VoiceOSStore.relevanceJSON(input)]],
@@ -230,6 +241,7 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
         let recordingContexts: [RecordingPair]?
         let actions: [ActionRef]
         let claims: [ClaimRef]
+        let chapterContext: NoteSourceChapter.Context?
     }
 
     func sourceReviewResponse<Input: Encodable, Output: Decodable>(

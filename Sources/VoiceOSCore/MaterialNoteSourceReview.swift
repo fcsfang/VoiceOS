@@ -130,20 +130,17 @@ extension ResponsesMaterialNotePort {
     }
 
     func reviewSourceCoverage(_ draft: MaterialNote, request: MaterialNoteRequest,
-                              sourcePoints: [SourcePoint]) async throws -> MaterialNote {
+                              sourcePoints: [SourcePoint], includeLearning: Bool = true) async throws -> MaterialNote {
         guard !sourcePoints.isEmpty else { return draft }
         let blocks = NoteBoardAdapting.blocks(for: draft)
         let string = ["type": "string"]
         let integer = ["type": "integer"]
-        let review = ReviewInput(sourcePoints: sourcePoints.enumerated().map { .init(index: $0.offset, point: $0.element) },
-                                 draft: .init(title: draft.title, lead: draft.lead, sections: [], blocks: blocks),
-                                 actions: request.actions.map { .init(id: $0.id, title: $0.title, state: $0.state) },
-                                 claims: request.claims.map { .init(id: $0.id, statement: $0.statement) })
+        let review = learningInput(draft, request: request, sourcePoints: sourcePoints)
         let supplement = Self.reviewObject([
             "blockID": string, "afterParagraph": ["anyOf": [integer, ["type": "null"]]],
             "text": string, "pointIndices": ["type": "array", "items": integer]
         ])
-        async let learningEdit = suggestLearningEdit(review)
+        async let learningEdit = includeLearning ? suggestLearningEdit(review) : nil
         let response: ReviewOutput = try await sourceReviewResponse(
             review, instructions: """
             逐项用 sourcePoints 和其中的原话对照 draft。判断只记住初稿的读者还能不能还原这项想法，以及它为什么值得记。比喻要看事物与含义的对应是否讲清，建议要看做什么和原文明确讲到的理由或效果是否讲清。只提到主题或其中一半，仍有值得补回的意思。逐项讲过的成组建议也逐条看。actions 和 claims 可还原引用块，AI 批注不算作者正文。
@@ -155,6 +152,22 @@ extension ResponsesMaterialNotePort {
         let checked = try await applySourceSupplements(response.supplements, to: draft, blocks: blocks,
                                                        request: request, sourcePoints: sourcePoints)
         return try await applyLearningEdit(learningEdit, to: checked, sourcePoints: sourcePoints)
+    }
+
+    func learnFromChapters(_ draft: MaterialNote, request: MaterialNoteRequest,
+                           sourcePoints: [SourcePoint]) async throws -> MaterialNote {
+        guard !sourcePoints.isEmpty else { return draft }
+        let edit = try await suggestLearningEdit(learningInput(draft, request: request, sourcePoints: sourcePoints))
+        return applyLearningEdit(edit, to: draft, sourcePoints: sourcePoints)
+    }
+
+    private func learningInput(_ draft: MaterialNote, request: MaterialNoteRequest,
+                               sourcePoints: [SourcePoint]) -> ReviewInput {
+        let blocks = NoteBoardAdapting.blocks(for: draft)
+        return ReviewInput(sourcePoints: sourcePoints.enumerated().map { .init(index: $0.offset, point: $0.element) },
+                                 draft: .init(title: draft.title, lead: draft.lead, sections: [], blocks: blocks),
+                                 actions: request.actions.map { .init(id: $0.id, title: $0.title, state: $0.state) },
+                                 claims: request.claims.map { .init(id: $0.id, statement: $0.statement) })
     }
 
     private func suggestLearningEdit(_ review: ReviewInput) async throws -> LearningEdit? {
@@ -282,7 +295,7 @@ extension ResponsesMaterialNotePort {
         return String(text[range])
     }
 
-    private static func reviewObject(_ properties: [String: Any]) -> [String: Any] {
+    static func reviewObject(_ properties: [String: Any]) -> [String: Any] {
         ["type": "object", "properties": properties, "required": properties.keys.sorted(),
          "additionalProperties": false]
     }
