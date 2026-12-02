@@ -220,9 +220,17 @@ def preserve_rejected(cache, content, error):
 
 
 def log_model_timing(cache, **metrics):
-    # The detailed SSE trace is reclaimed after a successful request. Keep this
-    # summary in the organizer log without including transcript or response data.
-    print("模型耗时 " + json.dumps({"stage": cache.stem, **metrics}, ensure_ascii=False), flush=True)
+    # Successful requests reclaim the detailed SSE trace. Timing stays separate
+    # from the user-facing progress and failure messages.
+    event = json.dumps({"stage": cache.stem, **metrics}, ensure_ascii=False)
+    if timing_file := os.environ.get("VOICEOS_ORGANIZER_TIMING_FILE"):
+        try:
+            with Path(timing_file).open("a", encoding="utf-8") as trace:
+                trace.write(event + "\n")
+        except OSError:
+            pass
+    else:
+        print("模型耗时 " + event, flush=True)
 
 
 def ask(payload, instructions, cache, schema=SCHEMA, max_output_tokens=65536, read_only=False):
