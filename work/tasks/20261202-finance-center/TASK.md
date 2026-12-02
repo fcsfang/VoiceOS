@@ -39,3 +39,4 @@
 
 - 规格与参考图：`docs/product/finance/`
 - 候选 PR：[#272](https://github.com/fcsfang/VoiceOS/pull/272)、[#277](https://github.com/fcsfang/VoiceOS/pull/277)
+- 里程碑 1 PR：[#281](https://github.com/fcsfang/VoiceOS/pull/281)（base main；#272 全量并入，#277 仅财务子集）
