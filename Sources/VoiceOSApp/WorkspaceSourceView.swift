@@ -296,6 +296,7 @@ struct WorkspaceSourceView: View {
     let openDelivery:(String)->Void
     let openDiscussion:(String)->Void
     var openSource:(String)->Void = { _ in }
+    var openSourceAnchor: ((MaterialNote.Anchor) -> Void)? = nil
     var openInitiation:(String)->Void = { _ in }
     var openFollowups:()->Void = {}
     var openProcessing:()->Void = {}
@@ -762,8 +763,8 @@ struct WorkspaceSourceView: View {
                 case .original:
                     originalSection
                 case .note:
-                    MaterialNoteReadingView(model: model, source: source, openSource: openSource, openTask: openTask,
-                                            openDiscussion: openDiscussion, hasNote: .constant(false), materialReader: true)
+                    MaterialNoteReadingView(model: model, source: source, openSource: openSource,
+                                            openSourceAnchor: openSourceAnchor, openTask: openTask, openDiscussion: openDiscussion, hasNote: .constant(false), materialReader: true)
                 case .results:
                     extractionResults
                 }

@@ -99,7 +99,9 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
         let input = NoteInput(expressionDate: request.expressionDate, members: request.members.map { member in
             NoteInput.Member(sourceID: member.sourceID, title: member.title,
                              transcriptVersionID: member.transcriptVersionID, transcript: member.transcript,
-                             spans: member.spans.map { NoteInput.Span(id: $0.id, startMS: $0.startMS, endMS: $0.endMS, text: $0.text) },
+                             spans: chapterContext == nil ? member.spans.map {
+                                 NoteInput.Span(id: $0.id, startMS: $0.startMS, endMS: $0.endMS, text: $0.text)
+                             } : [],
                              origin: member.origin, speaker: member.speaker)
         }, recordingContexts: request.recordingContexts.isEmpty ? nil : request.recordingContexts.map {
             NoteInput.RecordingPair(personalSourceID: $0.personalSourceID,

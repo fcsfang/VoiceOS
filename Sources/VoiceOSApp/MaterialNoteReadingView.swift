@@ -5,9 +5,8 @@ import VoiceOSCore
 /// Article-shaped reading surface for one expression's saved note. The center
 /// owns generation and persistence; this view only reads the newest revision,
 /// keeps it current against member transcript versions, and renders the note as
-/// an article. Paragraph anchors stay in the saved note as an audit trail, but
-/// the product surface does not show them; raw material lives on the material
-/// page behind 「查看材料与原文」.
+/// an article. Paragraph evidence is available from the paragraph menu; the full
+/// transcript remains on the material page.
 private struct MaterialNoteReadKey: Hashable {
     let sourceID: String
     let transcriptVersionID: String?
@@ -89,6 +88,7 @@ struct MaterialNoteReadingView: View {
     @ObservedObject var model: ControlCenter
     let source: SourceRecord
     var openSource: (String) -> Void = { _ in }
+    var openSourceAnchor: ((MaterialNote.Anchor) -> Void)? = nil
     var openTask: (String) -> Void = { _ in }
     var openDiscussion: (String) -> Void = { _ in }
     var openHistoryNote: ((String) -> Void)? = nil
@@ -396,8 +396,6 @@ struct MaterialNoteReadingView: View {
             .id("note.title")
     }
 
-    /// 成品视图：段落只有正文与「整理时补充的关联」标记。逐段原话与回听
-    /// 属于原材料侧的信息，只在「查看材料与原文」里出现，不挂在成品上。
     private func paragraphView(_ paragraph: MaterialNote.Paragraph, anchor: String, markers: [String: Int]) -> some View {
         let selected = !markers.isEmpty && historySelection == anchor
         return VStack(alignment: .leading, spacing: 10) {
@@ -409,6 +407,12 @@ struct MaterialNoteReadingView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contextMenu {
+                        if let openSourceAnchor,
+                           let evidence = paragraph.anchors.first(where: { $0.spanID != nil }) ?? paragraph.anchors.first {
+                            Button(evidence.spanID == nil ? "查看原文" : "查看这一段原文", systemImage: "text.quote") {
+                                openSourceAnchor(evidence)
+                            }
+                        }
                         if let discussParagraph {
                             Button("讨论这一段", systemImage: "bubble.left.and.bubble.right") {
                                 discussParagraph(paragraph.text)

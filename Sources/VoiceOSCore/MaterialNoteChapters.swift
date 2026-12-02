@@ -37,25 +37,59 @@ struct NoteSourceChapter: Sendable {
     }
 
     private static func windows(for member: MaterialNoteMember, relatedTrack: MaterialNoteMemberContext?) -> [Self] {
-        let text = Array(member.transcript)
-        let sentenceEnds: Set<Character> = ["。", "！", "？", "；", "\n", ".", "!", "?", ";"]
+        let text = Array(member.transcript.unicodeScalars)
+        let spans = positionedSpans(in: member, scalarCount: text.count)
+        let sentenceEnds: Set<UnicodeScalar> = ["。", "！", "？", "；", "\n", ".", "!", "?", ";"]
         var chapters: [Self] = []
         var start = 0
         while start < text.count {
             let limit = min(text.count, start + 4_500)
             let end = limit == text.count ? limit
                 : (text[(start + 3_000)..<limit].lastIndex(where: sentenceEnds.contains).map { $0 + 1 } ?? limit)
-            let transcript = String(text[start..<end])
+            let transcript = String(String.UnicodeScalarView(text[start..<end]))
             if !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let coreSpans = spans.compactMap { span, range -> MaterialNoteSpan? in
+                    let lower = max(start, range.lowerBound)
+                    let upper = min(end, range.upperBound)
+                    guard lower < upper else { return nil }
+                    return .init(id: span.id, startMS: span.startMS, endMS: span.endMS,
+                        text: String(String.UnicodeScalarView(text[lower..<upper])))
+                }
                 let core = MaterialNoteMember(sourceID: member.sourceID, title: member.title,
-                    transcriptVersionID: member.transcriptVersionID, transcript: transcript, spans: [],
+                    transcriptVersionID: member.transcriptVersionID, transcript: transcript, spans: coreSpans,
                     origin: member.origin, speaker: member.speaker)
-                chapters.append(.init(member: core, before: String(text[max(0, start - 200)..<start]),
-                    after: String(text[end..<min(text.count, end + 200)]), relatedTrack: relatedTrack))
+                chapters.append(.init(member: core,
+                    before: String(String.UnicodeScalarView(text[max(0, start - 200)..<start])),
+                    after: String(String.UnicodeScalarView(text[end..<min(text.count, end + 200)])),
+                    relatedTrack: relatedTrack))
             }
             start = end
         }
         return chapters
+    }
+
+    private static func positionedSpans(in member: MaterialNoteMember, scalarCount: Int)
+        -> [(MaterialNoteSpan, Range<Int>)] {
+        let text = member.transcript
+        let scalars = text.unicodeScalars
+        var cursor = scalars.startIndex
+        var offset = 0
+        return member.spans.compactMap { span in
+            if let range = span.textRange, !range.isEmpty,
+               range.lowerBound >= 0, range.upperBound <= scalarCount {
+                if range.upperBound > offset {
+                    cursor = scalars.index(cursor, offsetBy: range.upperBound - offset)
+                    offset = range.upperBound
+                }
+                return (span, range)
+            }
+            guard !span.text.isEmpty, let match = text.range(of: span.text, options: .literal,
+                                                              range: cursor..<text.endIndex) else { return nil }
+            let lower = offset + scalars.distance(from: cursor, to: match.lowerBound)
+            offset = lower + scalars.distance(from: match.lowerBound, to: match.upperBound)
+            cursor = match.upperBound
+            return (span, lower..<offset)
+        }
     }
 }
 
@@ -111,7 +145,8 @@ extension ResponsesMaterialNotePort {
             note.title = framing.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? note.title : framing.title
             note.lead = framing.lead
         }
-        return MaterialNoteAnchoring.anchored(note, members: request.members)
+        // Each chapter resolved its own spans against its original interval.
+        return note
     }
 
     private func writeChapter(_ chapter: NoteSourceChapter, ordinal: Int, request: MaterialNoteRequest,

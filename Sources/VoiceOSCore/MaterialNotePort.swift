@@ -5,8 +5,11 @@ public struct MaterialNoteSpan: Sendable {
     public let startMS: Int?
     public let endMS: Int?
     public let text: String
-    public init(id: String, startMS: Int? = nil, endMS: Int? = nil, text: String) {
+    public let textRange: Range<Int>?
+    /// textRange uses Unicode scalar offsets in the member's corrected transcript.
+    public init(id: String, startMS: Int? = nil, endMS: Int? = nil, text: String, textRange: Range<Int>? = nil) {
         self.id = id; self.startMS = startMS; self.endMS = endMS; self.text = text
+        self.textRange = textRange
     }
 }
 

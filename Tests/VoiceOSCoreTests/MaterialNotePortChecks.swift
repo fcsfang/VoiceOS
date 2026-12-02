@@ -228,10 +228,15 @@ final class MaterialNotePortChecks: XCTestCase {
     }
 
     func testLongNoteKeepsSourceOrderAndRejectsAnchorsOutsideTheirChapter() async throws {
-        let first = String(repeating: "甲", count: 4_485) + "仅首章原话。"
-        let last = String(repeating: "乙", count: 2_000) + "仅末章原话。"
-        let source = member("a", "长录音", version: "long-v1", transcript: first + last,
-                            spans: [("first", first), ("last", last)])
+        let first = String(repeating: "甲", count: 4_475) + "相同的话。仅首章原话。"
+        let last = String(repeating: "乙", count: 2_000) + "相同的话。仅末章原话。"
+        let firstEnd = first.unicodeScalars.count
+        let source = MaterialNoteMember(sourceID: "a", title: "长录音", transcriptVersionID: "long-v1",
+            transcript: first + last, spans: [
+                .init(id: "first", startMS: 0, endMS: 1000, text: first, textRange: 0..<firstEnd),
+                .init(id: "last", startMS: 5000, endMS: 6000, text: last,
+                      textRange: firstEnd..<(firstEnd + last.unicodeScalars.count))
+            ])
         let request = MaterialNoteRequest(members: [source])
         let chapters = try XCTUnwrap(NoteSourceChapter.split(request))
         XCTAssertEqual(chapters.count, 2)
@@ -240,6 +245,7 @@ final class MaterialNotePortChecks: XCTestCase {
 
         let body: [String: Any] = ["title": "长稿", "blocks": [[
             "kind": "text", "paragraphs": [["text": "这章的内容", "quotes": [
+                ["sourceID": "a", "quote": "相同的话。"],
                 ["sourceID": "a", "quote": "仅首章原话。"],
                 ["sourceID": "a", "quote": "仅末章原话。"]
             ]]]
@@ -247,7 +253,7 @@ final class MaterialNotePortChecks: XCTestCase {
         let note = try await port(body).writeNote(request)
         let blocks = try XCTUnwrap(note.blocks)
         XCTAssertEqual(blocks.map(\.id), ["chapter-0-b0", "chapter-1-b0"])
-        XCTAssertEqual(blocks.map { $0.paragraphs?.first?.anchors.compactMap(\.spanID) }, [["first"], ["last"]])
+        XCTAssertEqual(blocks.map { $0.paragraphs?.first?.anchors.compactMap(\.spanID) }, [["first", "first"], ["last", "last"]])
     }
 
     func test身份包含provider模型与固定版本() throws {
