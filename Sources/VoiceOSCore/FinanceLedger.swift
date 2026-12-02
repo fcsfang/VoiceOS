@@ -1,6 +1,6 @@
 import Foundation
 
-public enum FinanceTransactionKind: String, Sendable {
+public enum FinanceTransactionKind: String, Codable, Sendable {
     case income, expense, transfer, refund
 }
 
@@ -36,9 +36,20 @@ public struct FinanceImportPreflight: Equatable, Sendable {
     /// 同 ID 同内容的重复行数，含本批内重复与已入库重复。
     public let duplicateCount: Int
     public let issues: [FinanceImportIssue]
-    /// 整批级错误：表头不符或同 ID 内容冲突。
+    /// 整批级错误：表头不符或同 ID 核心字段冲突。
     public let blockingError: String?
+    /// 证据充分的跨平台配对建议；确认前不改变任何统计口径。
+    public let pairSuggestions: [FinancePairSuggestion]
     public var canImport: Bool { blockingError == nil && issues.isEmpty }
+
+    init(importableCount: Int, duplicateCount: Int, issues: [FinanceImportIssue],
+         blockingError: String?, pairSuggestions: [FinancePairSuggestion] = []) {
+        self.importableCount = importableCount
+        self.duplicateCount = duplicateCount
+        self.issues = issues
+        self.blockingError = blockingError
+        self.pairSuggestions = pairSuggestions
+    }
 }
 
 public struct FinanceImportResult: Equatable, Sendable {
@@ -46,7 +57,7 @@ public struct FinanceImportResult: Equatable, Sendable {
     public let duplicateCount: Int
 }
 
-public struct FinanceMonthlyTotals: Equatable, Sendable {
+public struct FinanceMonthlyTotals: Equatable, Codable, Sendable {
     public let incomeCents: Int64
     public let expenseCents: Int64
 }
@@ -71,6 +82,7 @@ public enum FinanceLedger {
         var rows: [ParsedRow] = []
         var issues: [FinanceImportIssue] = []
         var blockingError: String?
+        var channel: FinanceTransactionChannel = .genericCSV
     }
 
     static func parse(_ csv: String) -> ParseResult {
@@ -191,45 +203,80 @@ public enum FinanceLedger {
     }
 }
 
+private struct StoredFinanceRecord {
+    let transaction: FinanceTransaction
+    let channel: String
+}
+
 private struct FinanceImportPlan {
     let preflight: FinanceImportPreflight
     let newRows: [FinanceTransaction]
+    let detailUpdates: [(transactionID: String, detail: String)]
+    let channelBackfills: [(transactionID: String, channel: FinanceTransactionChannel)]
+    let channel: FinanceTransactionChannel
 }
 
 extension VoiceOSStore {
-    public func preflightFinanceCSV(_ csv: String) throws -> FinanceImportPreflight {
-        try financeImportPlan(csv).preflight
+    public func preflightFinanceCSV(_ csv: String, pairWindowDays: Int = 3) throws -> FinanceImportPreflight {
+        try financeImportPlan(csv, pairWindowDays: pairWindowDays).preflight
     }
 
-    /// 整批导入：任一行无效或同 ID 内容冲突即整批拒绝；同 ID 同内容视为已导入。
+    /// 整批导入：任一行无效或同 ID 核心字段冲突即整批拒绝；同 ID 同内容视为已导入。
     @discardableResult
-    public func importFinanceCSV(_ csv: String) throws -> FinanceImportResult {
-        let plan = try financeImportPlan(csv)
+    public func importFinanceCSV(_ csv: String, pairWindowDays: Int = 3) throws -> FinanceImportResult {
+        let plan = try financeImportPlan(csv, pairWindowDays: pairWindowDays)
         guard plan.preflight.canImport else {
             let issue = plan.preflight.issues.first.map { "第 \($0.line) 行：\($0.reason)" }
             throw VoiceOSError(plan.preflight.blockingError ?? issue ?? "账单没有可导入的交易")
         }
         let now = TimestampFormatting.iso.string(from: Date())
         try db.transaction {
+            for update in plan.detailUpdates {
+                try db.execute("""
+                UPDATE finance_transactions SET detail=? WHERE transaction_id=? AND (detail IS NULL OR detail='')
+                """, [update.detail, update.transactionID])
+            }
+            for backfill in plan.channelBackfills {
+                try db.execute("UPDATE finance_transactions SET channel=? WHERE transaction_id=? AND channel=''",
+                               [backfill.channel.rawValue, backfill.transactionID])
+            }
             for row in plan.newRows {
                 try db.execute("""
-                INSERT INTO finance_transactions(transaction_id,day,kind,amount_cents,category,imported_at,original_transaction_id,detail)
-                VALUES(?,?,?,?,?,?,?,?)
-                """, [row.transactionID, row.day, row.kind.rawValue, String(row.amountCents), row.category, now, row.originalTransactionID, row.detail])
+                INSERT INTO finance_transactions(transaction_id,day,kind,amount_cents,category,imported_at,original_transaction_id,detail,channel)
+                VALUES(?,?,?,?,?,?,?,?,?)
+                """, [row.transactionID, row.day, row.kind.rawValue, String(row.amountCents), row.category, now,
+                      row.originalTransactionID, row.detail, plan.channel.rawValue])
             }
+            try financeInsertPairSuggestions(plan.preflight.pairSuggestions, createdAt: now)
         }
         return FinanceImportResult(insertedCount: plan.newRows.count, duplicateCount: plan.preflight.duplicateCount)
     }
 
     public func financeTransactions(inMonth month: String) throws -> [FinanceTransaction] {
+        try financeTransactions(inMonth: month, countedOnly: false)
+    }
+
+    /// 同一笔消费经配对确认后只计一次；分类汇总与月度总额共用该口径。
+    func financeCountedTransactions(inMonth month: String) throws -> [FinanceTransaction] {
+        try financeTransactions(inMonth: month, countedOnly: true)
+    }
+
+    private func financeTransactions(inMonth month: String, countedOnly: Bool) throws -> [FinanceTransaction] {
         let bounds = try financeMonthBounds(month)
+        let counted = countedOnly ? """
+        AND NOT EXISTS (SELECT 1 FROM finance_transaction_pairs paired
+                        WHERE paired.status='confirmed' AND paired.kind='samePurchase'
+                          AND paired.second_transaction_id=entry.transaction_id)
+        """ : ""
         return try db.query("""
         SELECT entry.transaction_id,entry.day,entry.kind,entry.amount_cents,
                COALESCE(original.category,entry.category) AS category,entry.detail,
                original.transaction_id AS original_transaction_id
         FROM finance_transactions entry
         LEFT JOIN finance_transactions original ON original.transaction_id=entry.original_transaction_id AND original.kind='expense'
-        WHERE entry.day>=? AND entry.day<? ORDER BY entry.day,entry.transaction_id
+        WHERE entry.day>=? AND entry.day<?
+        \(counted)
+        ORDER BY entry.day,entry.transaction_id
         """, [bounds.start, bounds.end]).map { try Self.financeTransaction($0) }
     }
 
@@ -237,9 +284,13 @@ extension VoiceOSStore {
     public func financeMonthlyTotals(inMonth month: String) throws -> FinanceMonthlyTotals {
         let bounds = try financeMonthBounds(month)
         let row = try db.query("""
-        SELECT COALESCE(SUM(CASE WHEN kind='income' THEN amount_cents END),0) AS income,
-               COALESCE(SUM(CASE WHEN kind IN ('expense','refund') THEN amount_cents END),0) AS expense
-        FROM finance_transactions WHERE day>=? AND day<?
+        SELECT COALESCE(SUM(CASE WHEN entry.kind='income' THEN entry.amount_cents END),0) AS income,
+               COALESCE(SUM(CASE WHEN entry.kind IN ('expense','refund') THEN entry.amount_cents END),0) AS expense
+        FROM finance_transactions entry
+        WHERE entry.day>=? AND entry.day<?
+          AND NOT EXISTS (SELECT 1 FROM finance_transaction_pairs paired
+                          WHERE paired.status='confirmed' AND paired.kind='samePurchase'
+                            AND paired.second_transaction_id=entry.transaction_id)
         """, [bounds.start, bounds.end]).first
         return FinanceMonthlyTotals(incomeCents: Int64(row?["income"] ?? "0") ?? 0,
                                     expenseCents: Int64(row?["expense"] ?? "0") ?? 0)
@@ -264,12 +315,13 @@ extension VoiceOSStore {
         """, [month, budgetCents.map { String($0) }, savingsGoalCents.map { String($0) }, now])
     }
 
-    private func financeImportPlan(_ csv: String) throws -> FinanceImportPlan {
+    private func financeImportPlan(_ csv: String, pairWindowDays: Int) throws -> FinanceImportPlan {
+        try FinancePairing.validate(windowDays: pairWindowDays)
         let parsed = FinanceLedger.parse(csv)
         guard parsed.blockingError == nil else {
             return FinanceImportPlan(preflight: FinanceImportPreflight(importableCount: 0, duplicateCount: 0,
                                                                        issues: parsed.issues, blockingError: parsed.blockingError),
-                                     newRows: [])
+                                     newRows: [], detailUpdates: [], channelBackfills: [], channel: parsed.channel)
         }
         var firstById: [String: FinanceTransaction] = [:]
         var candidates: [FinanceTransaction] = []
@@ -283,48 +335,66 @@ extension VoiceOSStore {
             }
         }
         let stored = try storedFinanceRows(ids: candidates.map(\.transactionID))
+        let noteEdited = try financeNoteEditedIDs(in: candidates.map(\.transactionID))
         var newRows: [FinanceTransaction] = []
+        var detailUpdates: [(transactionID: String, detail: String)] = []
+        var channelBackfills: [(transactionID: String, channel: FinanceTransactionChannel)] = []
         var storedDuplicates = 0
         for transaction in candidates {
             if let existing = stored[transaction.transactionID] {
-                guard existing == transaction else {
+                guard existing.transaction.day == transaction.day,
+                      existing.transaction.kind == transaction.kind,
+                      existing.transaction.amountCents == transaction.amountCents else {
                     return FinanceImportPlan(preflight: FinanceImportPreflight(importableCount: 0,
                                                                                duplicateCount: batchDuplicates + storedDuplicates,
                                                                                issues: parsed.issues,
                                                                                blockingError: "交易 \(transaction.transactionID) 与已导入交易内容不一致"),
-                                             newRows: [])
+                                             newRows: [], detailUpdates: [], channelBackfills: [], channel: parsed.channel)
                 }
                 storedDuplicates += 1
+                if !noteEdited.contains(transaction.transactionID),
+                   (existing.transaction.detail ?? "").isEmpty,
+                   let detail = transaction.detail, !detail.isEmpty {
+                    detailUpdates.append((transaction.transactionID, detail))
+                }
+                if existing.channel.isEmpty {
+                    channelBackfills.append((transaction.transactionID, parsed.channel))
+                }
             } else {
                 newRows.append(transaction)
             }
         }
+        let suggestions = try financePairSuggestions(newRows: newRows, newChannel: parsed.channel,
+                                                     windowDays: pairWindowDays)
         return FinanceImportPlan(preflight: FinanceImportPreflight(importableCount: newRows.count,
                                                                    duplicateCount: batchDuplicates + storedDuplicates,
-                                                                   issues: parsed.issues, blockingError: nil),
-                                 newRows: newRows)
+                                                                   issues: parsed.issues, blockingError: nil,
+                                                                   pairSuggestions: suggestions),
+                                 newRows: newRows, detailUpdates: detailUpdates,
+                                 channelBackfills: channelBackfills, channel: parsed.channel)
     }
 
-    private func storedFinanceRows(ids: [String]) throws -> [String: FinanceTransaction] {
-        var stored: [String: FinanceTransaction] = [:]
+    private func storedFinanceRows(ids: [String]) throws -> [String: StoredFinanceRecord] {
+        var stored: [String: StoredFinanceRecord] = [:]
         for start in stride(from: 0, to: ids.count, by: 400) {
             let chunk = Array(ids[start..<min(start + 400, ids.count)])
             let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
-            for row in try db.query("SELECT transaction_id,day,kind,amount_cents,category,original_transaction_id,detail FROM finance_transactions WHERE transaction_id IN (\(placeholders))", chunk) {
-                stored[row["transaction_id"]!] = try Self.financeTransaction(row)
+            for row in try db.query("SELECT transaction_id,day,kind,amount_cents,category,original_transaction_id,detail,channel FROM finance_transactions WHERE transaction_id IN (\(placeholders))", chunk) {
+                stored[row["transaction_id"]!] = StoredFinanceRecord(transaction: try Self.financeTransaction(row),
+                                                                    channel: row["channel"] ?? "")
             }
         }
         return stored
     }
 
-    private func financeMonthBounds(_ month: String) throws -> (start: String, end: String) {
+    func financeMonthBounds(_ month: String) throws -> (start: String, end: String) {
         guard FinanceLedger.validMonthKey(month), let next = FinanceLedger.nextMonthKey(month) else {
             throw VoiceOSError("月份键不合法（应为 YYYY-MM）")
         }
         return (month + "-01", next + "-01")
     }
 
-    private static func financeTransaction(_ row: [String: String]) throws -> FinanceTransaction {
+    static func financeTransaction(_ row: [String: String]) throws -> FinanceTransaction {
         guard let kind = FinanceTransactionKind(rawValue: row["kind"] ?? ""),
               let cents = Int64(row["amount_cents"] ?? "") else {
             throw VoiceOSError("财务交易记录损坏")

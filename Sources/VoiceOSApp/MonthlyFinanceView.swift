@@ -7,14 +7,14 @@ struct MonthlyFinanceView: View {
     @Environment(\.workspacePalette) private var palette
     @ObservedObject var model: ControlCenter
 
-    @State private var showingAssets = false
-    @State private var cashPlan = FinanceCashPlanDraft()
+    @State private var tab: FinanceTab = .overview
+    @State private var amountsHidden = false
+    @State private var showingImport = false
+    @State private var financeRefresh = UUID()
     @State private var month = TimestampFormatting.monthString(Date())
-    @State private var totals: FinanceMonthlyTotals?
     @State private var transactions: [FinanceTransaction] = []
     @State private var settings: FinanceMonthSettings?
     @State private var loaded = false
-    @State private var loading = false
     @State private var loadError = ""
 
     @State private var budgetDraft = ""
@@ -63,12 +63,6 @@ struct MonthlyFinanceView: View {
         }
     }
 
-    private struct CategorySubtotal: Identifiable {
-        let category: String
-        let cents: Int64
-        var id: String { category }
-    }
-
     private enum ReviewPhase: Equatable {
         case idle
         case preparing
@@ -90,45 +84,77 @@ struct MonthlyFinanceView: View {
         var current: KeyResultCurrent?
 
         var unitText: String { unit.map { " " + $0 } ?? "" }
-        var currentText: String { (current?.numericValue ?? "—") + unitText }
-        var menuLabel: String { title + " · 当前 " + currentText }
+        var isCurrency: Bool { ["元", "¥", "CNY"].contains(unit ?? "") }
+        func currentText(hidden: Bool) -> String {
+            if hidden && isCurrency { return FinanceMoney.hiddenText }
+            return (current?.numericValue ?? "—") + unitText
+        }
+        func menuLabel(hidden: Bool) -> String { title + " · 当前 " + currentText(hidden: hidden) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
-            WorkspacePageHeading(title: "财务") {}
-            Picker("财务视图", selection: $showingAssets) {
-                Text("月度收支").tag(false)
-                Text("资产与计划").tag(true)
+            WorkspacePageHeading(title: "财务", subtitle: currentMonthLabel) {
+                HStack(spacing: 6) {
+                    WorkspaceIconButton(systemImage: amountsHidden ? "eye.slash" : "eye",
+                                        label: amountsHidden ? "显示金额" : "隐藏金额") {
+                        amountsHidden.toggle()
+                    }
+                    .accessibilityIdentifier("finance.amounts.toggle")
+                    .accessibilityValue(amountsHidden ? "金额已隐藏" : "金额可见")
+                    WorkspaceIconButton(systemImage: "plus.circle", label: "添加账单") {
+                        showingImport = true
+                    }
+                    .accessibilityIdentifier("finance.add")
+                }
+            }
+            Picker("财务视图", selection: $tab) {
+                ForEach(FinanceTab.allCases) { section in
+                    Text(section.rawValue).tag(section)
+                }
             }
             .pickerStyle(.segmented)
-            .accessibilityIdentifier("finance.tabs")
             .labelsHidden()
-            .frame(maxWidth: 270)
-            if showingAssets {
-                FinanceAssetsView(model: model, plan: $cashPlan)
-            } else {
-                monthSwitcher
-                if loading && totals == nil {
-                    ProgressView("正在读取账目…").controlSize(.small)
-                }
-                if !loadError.isEmpty {
-                    HStack(alignment: .top, spacing: 10) {
-                        WorkspaceNoticeText(message: loadError, severity: .danger)
-                        Button("重试") { Task { await loadLedger() } }.controlSize(.small)
-                    }
-                }
-                statsSection
-                importSection
-                detailSection
-                settingsSection
-                financeReviewSection
-                savingsKeyResultSection
+            .frame(maxWidth: 420)
+            .accessibilityIdentifier("finance.tabs")
+            .accessibilityLabel("财务视图")
+            switch tab {
+            case .overview:
+                FinanceHomeView(model: model, tab: $tab,
+                                openImport: { showingImport = true },
+                                openLedger: { month = currentMonth; tab = .ledger },
+                                refreshToken: financeRefresh)
+            case .ledger:
+                ledgerContent
+            case .assets:
+                FinanceAssetsDetailView(model: model, amountHidden: amountsHidden)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.financeAmountsHidden, amountsHidden)
         .task(id: month) { await loadLedger() }
         .task(id: savingsTaskKey) { await loadSavingsState() }
+        .sheet(isPresented: $showingImport) { importSheet }
+    }
+
+    private var currentMonthLabel: String {
+        guard let date = TimestampFormatting.monthDate(currentMonth) else { return currentMonth }
+        return WorkspaceDateLabels.yearMonth(date)
+    }
+
+    @ViewBuilder private var ledgerContent: some View {
+        monthSwitcher
+        if !loadError.isEmpty {
+            HStack(alignment: .top, spacing: 10) {
+                WorkspaceNoticeText(message: loadError, severity: .danger)
+                Button("重试") { Task { await loadLedger() } }.controlSize(.small)
+            }
+        }
+        FinanceCashflowDetailView(model: model, month: month, amountHidden: amountsHidden)
+            .id(financeRefresh)
+        settingsSection
+        financeReviewSection
+        savingsKeyResultSection
     }
 
     private var currentMonth: String {
@@ -173,177 +199,36 @@ struct MonthlyFinanceView: View {
         transactions.filter { $0.kind == .transfer }.count
     }
 
-    private var statsSection: some View {
-        WorkspaceSettingsCard(title: "当月实绩", subtitle: monthLabel) {
-            WorkspaceSettingsValueRow(label: "收入", value: amountText(totals?.incomeCents), showsDivider: false)
-            WorkspaceSettingsValueRow(label: "净支出", value: amountText(totals.map { -$0.expenseCents }))
-            WorkspaceSettingsValueRow(label: "结余", detail: "收入 − 净支出",
-                                      value: amountText(totals.map { $0.incomeCents + $0.expenseCents }),
-                                      emphasized: true)
-            budgetRow
-            savingsRow
-        }
-    }
-
     private func amountText(_ cents: Int64?) -> String {
-        cents.map { FinanceLedger.formatAmount(cents: $0) } ?? "—"
-    }
-
-    @ViewBuilder private var budgetRow: some View {
-        if let budget = settings?.budgetCents, let totals = totals {
-            WorkspaceSettingsValueRow(label: "预算余额",
-                                      detail: "月预算 " + FinanceLedger.formatAmount(cents: budget),
-                                      value: FinanceLedger.formatAmount(cents: budget + totals.expenseCents))
-        } else if loaded {
-            WorkspaceSettingsValueRow(label: "预算余额", detail: "未设置月预算，可在下方填写", value: "未设置")
-        } else {
-            WorkspaceSettingsValueRow(label: "预算余额", value: "—")
-        }
-    }
-
-    @ViewBuilder private var savingsRow: some View {
-        if let goal = settings?.savingsGoalCents, goal > 0, let totals = totals {
-            let balance = totals.incomeCents + totals.expenseCents
-            let progress = Double(max(0, balance)) / Double(goal)
-            WorkspaceSettingsValueRow(
-                label: "储蓄进度",
-                detail: "按当月结余计算 · " + FinanceLedger.formatAmount(cents: balance) + " / " + FinanceLedger.formatAmount(cents: goal),
-                value: "\(Int((progress * 100).rounded()))%")
-        } else if loaded {
-            WorkspaceSettingsValueRow(label: "储蓄进度", detail: "按当月结余计算；未设置储蓄目标", value: "未设置")
-        } else {
-            WorkspaceSettingsValueRow(label: "储蓄进度", value: "—")
-        }
-    }
-
-    private var detailSection: some View {
-        WorkspaceCard {
-            VStack(alignment: .leading, spacing: WorkspaceMetrics.groupGap) {
-                transactionDisclosure
-                WorkspaceListDivider()
-                categoryDisclosure
-            }
-        }
-    }
-
-    private var transactionDisclosure: some View {
-        DisclosureGroup {
-            if transactions.isEmpty {
-                Text(loaded ? "本月还没有交易。导入 CSV 后会出现在这里。" : "正在读取交易…")
-                    .vosFont(WorkspaceText.body)
-                    .foregroundStyle(palette.secondaryText)
-                    .padding(.top, WorkspaceMetrics.rowGap)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(transactions.indices, id: \.self) { index in
-                        if index > 0 { WorkspaceListDivider() }
-                        transactionRow(transactions[index])
-                    }
-                }
-                .padding(.top, WorkspaceMetrics.rowGap)
-            }
-        } label: {
-            Text("交易明细 · \(transactions.count) 笔").vosFont(WorkspaceText.rowTitle)
-        }
-        .tint(palette.accent)
-    }
-
-    private func transactionRow(_ transaction: FinanceTransaction) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(dayLabel(transaction.day))
-                .vosFont(WorkspaceText.meta, monospacedDigit: true)
-                .foregroundStyle(palette.tertiaryText)
-                .frame(width: 64, alignment: .leading)
-            Text(kindLabel(transaction.kind))
-                .vosFont(WorkspaceText.meta)
-                .foregroundStyle(palette.secondaryText)
-                .frame(width: 32, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(transaction.category).vosFont(WorkspaceText.body)
-                if let detail = transaction.detail {
-                    Text(detail).vosFont(WorkspaceText.meta)
-                        .foregroundStyle(palette.secondaryText)
-                        .lineLimit(1)
-                        .help(detail)
-                }
-            }
-            if transaction.kind == .transfer {
-                Text("不计入收支")
-                    .vosFont(WorkspaceText.caption)
-                    .foregroundStyle(palette.tertiaryText)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(palette.selection, in: Capsule())
-            }
-            Spacer(minLength: 12)
-            Text(FinanceLedger.formatAmount(cents: transaction.amountCents))
-                .vosFont(WorkspaceText.body, monospacedDigit: true)
-                .foregroundStyle(transaction.kind == .transfer ? palette.tertiaryText : palette.text)
-        }
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var categoryDisclosure: some View {
-        let subtotals = categorySubtotals
-        return DisclosureGroup {
-            if subtotals.isEmpty {
-                Text("没有可合计的收支类别；转账不计入。")
-                    .vosFont(WorkspaceText.body)
-                    .foregroundStyle(palette.secondaryText)
-                    .padding(.top, WorkspaceMetrics.rowGap)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(subtotals.indices, id: \.self) { index in
-                        if index > 0 { WorkspaceListDivider() }
-                        categoryRow(subtotals[index])
-                    }
-                }
-                .padding(.top, WorkspaceMetrics.rowGap)
-            }
-        } label: {
-            Text("类别小计 · \(subtotals.count) 类").vosFont(WorkspaceText.rowTitle)
-        }
-        .tint(palette.accent)
-    }
-
-    private var categorySubtotals: [CategorySubtotal] {
-        var sums: [String: Int64] = [:]
-        for transaction in transactions where transaction.kind != .transfer {
-            sums[transaction.category, default: 0] += transaction.amountCents
-        }
-        return sums.map { CategorySubtotal(category: $0.key, cents: $0.value) }
-            .sorted { left, right in
-                abs(left.cents) == abs(right.cents) ? left.category < right.category : abs(left.cents) > abs(right.cents)
-            }
-    }
-
-    private func categoryRow(_ subtotal: CategorySubtotal) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(subtotal.category).vosFont(WorkspaceText.body)
-            Spacer(minLength: 12)
-            Text(FinanceLedger.formatAmount(cents: subtotal.cents))
-                .vosFont(WorkspaceText.body, monospacedDigit: true)
-        }
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
+        cents.map { FinanceMoney.text(cents: $0, hidden: amountsHidden) } ?? "—"
     }
 
     private var settingsSection: some View {
         WorkspaceSettingsCard(title: "预算与储蓄目标", subtitle: "按元填写，最多两位小数；留空表示清除该项设置。") {
             WorkspaceSettingsRow(title: "月预算", subtitle: currentBudgetText, showsDivider: false) {
-                TextField("如 3000.00", text: $budgetDraft)
-                    .workspaceFieldSurface()
-                    .frame(width: 150)
-                    .accessibilityLabel("月预算，单位元")
+                if amountsHidden {
+                    maskedField
+                } else {
+                    TextField("如 3000.00", text: $budgetDraft)
+                        .workspaceFieldSurface()
+                        .frame(width: 150)
+                        .accessibilityLabel("月预算，单位元")
+                }
             }
             WorkspaceSettingsRow(title: "储蓄目标", subtitle: currentSavingsText) {
-                TextField("如 3000.00", text: $savingsDraft)
-                    .workspaceFieldSurface()
-                    .frame(width: 150)
-                    .accessibilityLabel("储蓄目标，单位元")
+                if amountsHidden {
+                    maskedField
+                } else {
+                    TextField("如 3000.00", text: $savingsDraft)
+                        .workspaceFieldSurface()
+                        .frame(width: 150)
+                        .accessibilityLabel("储蓄目标，单位元")
+                }
+            }
+            if amountsHidden {
+                WorkspaceNoticeText(message: "金额已隐藏，显示金额后可编辑预算与目标。", severity: .info)
+                    .padding(.horizontal, WorkspaceMetrics.rowInset)
+                    .padding(.vertical, WorkspaceMetrics.rowGap)
             }
             if !settingsError.isEmpty {
                 WorkspaceNoticeText(message: settingsError, severity: .danger)
@@ -354,23 +239,31 @@ struct MonthlyFinanceView: View {
                 Spacer()
                 Button(savingSettings ? "正在保存…" : "保存预算与目标") { saveSettings() }
                     .buttonStyle(.workspaceSecondary)
-                    .disabled(savingSettings)
+                    .disabled(savingSettings || amountsHidden)
             }
             .padding(.horizontal, WorkspaceMetrics.rowInset)
             .padding(.vertical, WorkspaceMetrics.rowPadding)
         }
     }
 
+    private var maskedField: some View {
+        Text(FinanceMoney.hiddenText)
+            .vosFont(WorkspaceText.body)
+            .foregroundStyle(palette.tertiaryText)
+            .frame(width: 150, alignment: .trailing)
+            .accessibilityLabel("金额已隐藏")
+    }
+
     private var currentBudgetText: String {
         guard loaded else { return "读取中…" }
         guard let cents = settings?.budgetCents else { return "当前未设置" }
-        return "当前 " + FinanceLedger.formatAmount(cents: cents)
+        return "当前 " + FinanceMoney.text(cents: cents, hidden: amountsHidden)
     }
 
     private var currentSavingsText: String {
         guard loaded else { return "读取中…" }
         guard let cents = settings?.savingsGoalCents else { return "当前未设置" }
-        return "当前 " + FinanceLedger.formatAmount(cents: cents)
+        return "当前 " + FinanceMoney.text(cents: cents, hidden: amountsHidden)
     }
 
     private var importSection: some View {
@@ -400,6 +293,33 @@ struct MonthlyFinanceView: View {
             loadCSV(at: url)
             return true
         }
+    }
+
+    private var importSheet: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("添加账单").vosFont(WorkspaceText.sectionTitle)
+                    Text("支付宝、微信或通用 CSV；导入前会先预检。")
+                        .vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                }
+                Spacer(minLength: 12)
+                WorkspaceIconButton(systemImage: "xmark", label: "关闭") { showingImport = false }
+            }
+            .padding(.horizontal, WorkspaceMetrics.contentPadding)
+            .padding(.vertical, WorkspaceMetrics.toolbarPadding)
+            WorkspaceListDivider()
+            ScrollView {
+                importSection
+                    .padding(WorkspaceMetrics.contentPadding)
+            }
+        }
+        .frame(minWidth: 620, minHeight: 480)
+        .background(palette.canvas)
+        .workspaceModalSurface()
+        .workspaceResizableSheet(minimumSize: CGSize(width: 620, height: 480))
+        .environment(\.financeAmountsHidden, amountsHidden)
     }
 
     private var sampleBlock: some View {
@@ -483,20 +403,6 @@ struct MonthlyFinanceView: View {
         month = TimestampFormatting.monthString(shifted)
     }
 
-    private func dayLabel(_ day: String) -> String {
-        guard let date = TimestampFormatting.dayDate(day) else { return day }
-        return WorkspaceDateLabels.monthDay(date)
-    }
-
-    private func kindLabel(_ kind: FinanceTransactionKind) -> String {
-        switch kind {
-        case .income: "收入"
-        case .expense: "支出"
-        case .refund: "退款"
-        case .transfer: "转账"
-        }
-    }
-
     private func copySample() {
         let board = NSPasteboard.general
         board.clearContents()
@@ -562,6 +468,7 @@ struct MonthlyFinanceView: View {
                 importPhase = .imported(result)
                 importCSV = ""
                 await loadLedger()
+                financeRefresh = UUID()
             } catch {
                 importPhase = .failed("导入失败：" + error.localizedDescription + "；现有交易保持不变。")
             }
@@ -618,15 +525,12 @@ struct MonthlyFinanceView: View {
             loaded = false
             return
         }
-        loading = true
         loadError = ""
         do {
-            let loadedTotals = try await store.financeMonthlyTotals(inMonth: requestedMonth)
             let loadedTransactions = try await store.financeTransactions(inMonth: requestedMonth)
             let loadedSettings = try await store.financeMonthSettings(month: requestedMonth)
             let loadedSnapshot = try await store.financeReviewSnapshot(month: requestedMonth)
             guard requestedMonth == month else { return }
-            totals = loadedTotals
             transactions = loadedTransactions
             settings = loadedSettings
             reviewSnapshot = loadedSnapshot
@@ -634,12 +538,10 @@ struct MonthlyFinanceView: View {
             budgetDraft = loadedSettings?.budgetCents.map { editableAmount($0) } ?? ""
             savingsDraft = loadedSettings?.savingsGoalCents.map { editableAmount($0) } ?? ""
             loaded = true
-            loading = false
         } catch {
             guard requestedMonth == month else { return }
             loadError = "账目读取失败：" + error.localizedDescription
             loaded = false
-            loading = false
         }
     }
 
@@ -683,19 +585,19 @@ struct MonthlyFinanceView: View {
     private func reviewSnapshotRows(_ snapshot: FinanceReviewSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             WorkspaceSettingsValueRow(label: "月份", value: monthLabel, showsDivider: false)
-            WorkspaceSettingsValueRow(label: "收入", value: FinanceLedger.formatAmount(cents: snapshot.incomeCents))
-            WorkspaceSettingsValueRow(label: "净支出", value: FinanceLedger.formatAmount(cents: -snapshot.expenseCents))
+            WorkspaceSettingsValueRow(label: "收入", value: amountText(snapshot.incomeCents))
+            WorkspaceSettingsValueRow(label: "净支出", value: amountText(-snapshot.expenseCents))
             WorkspaceSettingsValueRow(label: "结余", detail: "收入 − 净支出",
-                                      value: FinanceLedger.formatAmount(cents: snapshot.balanceCents),
+                                      value: amountText(snapshot.balanceCents),
                                       emphasized: true)
             WorkspaceSettingsValueRow(label: "月预算",
-                                      value: snapshot.budgetCents.map(FinanceLedger.formatAmount(cents:)) ?? "未设置")
+                                      value: snapshot.budgetCents.map { amountText($0) } ?? "未设置")
             WorkspaceSettingsValueRow(label: "预算余额", detail: "月预算 − 净支出",
-                                      value: snapshot.budgetRemainderCents.map(FinanceLedger.formatAmount(cents:)) ?? "未设置")
+                                      value: snapshot.budgetRemainderCents.map { amountText($0) } ?? "未设置")
             WorkspaceSettingsValueRow(label: "储蓄目标",
-                                      value: snapshot.savingsGoalCents.map(FinanceLedger.formatAmount(cents:)) ?? "未设置")
+                                      value: snapshot.savingsGoalCents.map { amountText($0) } ?? "未设置")
             WorkspaceSettingsValueRow(label: "储蓄进度", detail: "结余 − 储蓄目标",
-                                      value: FinanceLedger.formatAmount(cents: snapshot.savingsProgressCents))
+                                      value: amountText(snapshot.savingsProgressCents))
         }
     }
 
@@ -710,8 +612,8 @@ struct MonthlyFinanceView: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(snapshot.categories, id: \.name) { category in
-                        let incomeText = "收 " + FinanceLedger.formatAmount(cents: category.incomeCents)
-                        let expenseText = "净支出 " + FinanceLedger.formatAmount(cents: -category.expenseCents)
+                        let incomeText = "收 " + amountText(category.incomeCents)
+                        let expenseText = "净支出 " + amountText(-category.expenseCents)
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text(category.name).vosFont(WorkspaceText.body)
                             Spacer(minLength: 12)
@@ -758,6 +660,9 @@ struct MonthlyFinanceView: View {
             reviewingRow("正在准备发送预览…")
         case .preview:
             VStack(alignment: .leading, spacing: WorkspaceMetrics.rowGap) {
+                if amountsHidden {
+                    WorkspaceNoticeText(message: "金额已隐藏；发送的仍是本机实际汇总。", severity: .info)
+                }
                 WorkspaceNoticeText(message: "仅发送以上汇总，逐笔账单留在本机。", severity: .info)
                 HStack(spacing: 12) {
                     Spacer(minLength: 12)
@@ -796,30 +701,46 @@ struct MonthlyFinanceView: View {
         .padding(.vertical, WorkspaceMetrics.rowPadding)
     }
 
-    private func reviewResult(_ review: FinanceReview) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(review.summary)
-                .vosFont(WorkspaceText.body)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            if !review.highlights.isEmpty {
-                reviewItemList(title: "值得关注", items: review.highlights)
+    @ViewBuilder private func reviewResult(_ review: FinanceReview) -> some View {
+        if amountsHidden {
+            VStack(alignment: .leading, spacing: WorkspaceMetrics.rowGap) {
+                Text("金额已隐藏时暂不显示 AI 回顾。显示金额后可查看本次生成内容。")
+                    .vosFont(WorkspaceText.body)
+                    .foregroundStyle(palette.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    Spacer(minLength: 12)
+                    Button("重新生成") { prepareReviewPreview() }
+                        .buttonStyle(.workspaceQuietCompact)
+                }
             }
-            if !review.nextSteps.isEmpty {
-                reviewItemList(title: "下一步", items: review.nextSteps)
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
+            .padding(.vertical, WorkspaceMetrics.rowGap)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(review.summary)
+                    .vosFont(WorkspaceText.body)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                if !review.highlights.isEmpty {
+                    reviewItemList(title: "值得关注", items: review.highlights)
+                }
+                if !review.nextSteps.isEmpty {
+                    reviewItemList(title: "下一步", items: review.nextSteps)
+                }
+                HStack(spacing: 12) {
+                    Text("AI 生成，仅供回顾参考。")
+                        .vosFont(WorkspaceText.caption)
+                        .foregroundStyle(palette.tertiaryText)
+                    Spacer(minLength: 12)
+                    Button("重新生成") { prepareReviewPreview() }
+                        .buttonStyle(.workspaceQuietCompact)
+                }
             }
-            HStack(spacing: 12) {
-                Text("AI 生成，仅供回顾参考。")
-                    .vosFont(WorkspaceText.caption)
-                    .foregroundStyle(palette.tertiaryText)
-                Spacer(minLength: 12)
-                Button("重新生成") { prepareReviewPreview() }
-                    .buttonStyle(.workspaceQuietCompact)
-            }
+            .padding(.horizontal, WorkspaceMetrics.rowInset)
+            .padding(.vertical, WorkspaceMetrics.rowGap)
         }
-        .padding(.horizontal, WorkspaceMetrics.rowInset)
-        .padding(.vertical, WorkspaceMetrics.rowGap)
     }
 
     private func reviewItemList(title: String, items: [String]) -> some View {
@@ -935,11 +856,11 @@ struct MonthlyFinanceView: View {
 
     private var savingsKeyResultPicker: some View {
         WorkspaceSettingsRow(title: "关键结果",
-                             subtitle: selectedSavingsOption.map { "目标「\($0.goalTitle)」 · 当前 \($0.currentText)" },
+                             subtitle: selectedSavingsOption.map { "目标「\($0.goalTitle)」 · 当前 \($0.currentText(hidden: amountsHidden))" },
                              showsDivider: false) {
             Picker("关键结果", selection: $selectedKeyResultID) {
                 ForEach(savingsOptions) { option in
-                    Text(option.menuLabel).tag(option.id)
+                    Text(option.menuLabel(hidden: amountsHidden)).tag(option.id)
                 }
             }
             .labelsHidden()
@@ -995,12 +916,12 @@ struct MonthlyFinanceView: View {
     }
 
     private func savingsStateText(_ suggestion: FinanceSavingsSuggestion) -> String {
-        let yuan = FinanceSavings.yuanText(cents: suggestion.amountCents)
+        let amount = FinanceMoney.yuanPhrase(cents: suggestion.amountCents, hidden: amountsHidden)
         switch suggestion.state {
         case .pending:
-            return suggestion.correctsProgressID == nil ? "按当月结余计算：\(yuan) 元" : "账本更新，更正为 \(yuan) 元"
+            return suggestion.correctsProgressID == nil ? "按当月结余计算：" + amount : "账本更新，更正为 " + amount
         case .adopted:
-            return "已采纳到关键结果历史（\(yuan) 元）"
+            return "已采纳到关键结果历史（" + amount + "）"
         case .dismissed:
             return "这次建议已忽略；再次生成不会恢复"
         }
@@ -1070,8 +991,9 @@ struct MonthlyFinanceView: View {
                     savingsOptions[index].current = current
                 }
                 let title = savingsOptions.first { $0.id == suggestion.keyResultID }?.title ?? "关键结果"
-                savingsNotice = "已采纳：" + FinanceSavings.yuanText(cents: suggestion.amountCents)
-                    + " 元计入「" + title + "」的进展历史。"
+                savingsNotice = "已采纳：" + FinanceMoney.yuanPhrase(cents: suggestion.amountCents,
+                                                                    hidden: amountsHidden)
+                    + "计入「" + title + "」的进展历史。"
             } catch {
                 if requestedMonth == month {
                     savingsError = "建议已采纳，但刷新状态失败：" + error.localizedDescription

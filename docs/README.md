@@ -4,6 +4,7 @@
 
 - [产品功能清单](VoiceOS_当前产品功能清单.md)说明当前可用的产品路径及验收边界。
 - [项目状态](../work/STATUS.md)、[项目待办](../work/TODO.md)和[已合并进展](../work/PROGRESS.md)分别记录版本、排队工作和历史交付。
+- [财务中心开发任务书](product/finance/开发任务书.md)与[界面参考](product/finance/界面参考.md)收录候选接入、一期验收与后续路线。
 - [文档职责表](agents/DOCUMENT-MAP.md)明确各类文档的维护入口。
 
 [产品愿景 v1.1](VoiceOS：产品愿景与概念设计文档%20v1.1/VoiceOS_产品愿景与概念设计文档_v1.1.md)
