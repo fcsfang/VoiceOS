@@ -8,8 +8,8 @@ struct MonthlyFinanceView: View {
     @ObservedObject var model: ControlCenter
 
     @State private var tab: FinanceTab = .overview
-    @State private var amountsHidden = false
     @State private var showingImport = false
+    @State private var showingCapture = false
     @State private var financeRefresh = UUID()
     @State private var month = TimestampFormatting.monthString(Date())
     @State private var transactions: [FinanceTransaction] = []
@@ -38,6 +38,8 @@ struct MonthlyFinanceView: View {
     @State private var savingsAction: SavingsAction?
     @State private var savingsError = ""
     @State private var savingsNotice = ""
+
+    private var amountsHidden: Bool { model.financeAmountsHidden }
 
     private static let sampleCSV = """
     transaction_id,date,kind,amount,category
@@ -98,10 +100,15 @@ struct MonthlyFinanceView: View {
                 HStack(spacing: 6) {
                     WorkspaceIconButton(systemImage: amountsHidden ? "eye.slash" : "eye",
                                         label: amountsHidden ? "显示金额" : "隐藏金额") {
-                        amountsHidden.toggle()
+                        model.financeAmountsHidden.toggle()
                     }
                     .accessibilityIdentifier("finance.amounts.toggle")
                     .accessibilityValue(amountsHidden ? "金额已隐藏" : "金额可见")
+                    WorkspaceIconButton(systemImage: "square.and.pencil", label: "补录") {
+                        showingCapture = true
+                    }
+                    .accessibilityIdentifier("finance.entry.open")
+                    .help("补录账单")
                     WorkspaceIconButton(systemImage: "plus.circle", label: "添加账单") {
                         showingImport = true
                     }
@@ -141,6 +148,7 @@ struct MonthlyFinanceView: View {
         .task(id: month) { await loadLedger() }
         .task(id: savingsTaskKey) { await loadSavingsState() }
         .sheet(isPresented: $showingImport) { importSheet }
+        .sheet(isPresented: $showingCapture) { captureSheet }
     }
 
     private var currentMonthLabel: String {
@@ -326,6 +334,35 @@ struct MonthlyFinanceView: View {
         .workspaceModalSurface()
         .workspaceResizableSheet(minimumSize: CGSize(width: 620, height: 480))
         .environment(\.financeAmountsHidden, amountsHidden)
+    }
+
+    private var captureSheet: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("补录").vosFont(WorkspaceText.sectionTitle)
+                    Text("把语音转写或截图变成待核对的账单；确认前不会写入账本。")
+                        .vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                }
+                Spacer(minLength: 12)
+                WorkspaceIconButton(systemImage: "xmark", label: "关闭") { showingCapture = false }
+                    .accessibilityIdentifier("finance.entry.close")
+            }
+            .padding(.horizontal, WorkspaceMetrics.contentPadding)
+            .padding(.vertical, WorkspaceMetrics.toolbarPadding)
+            WorkspaceListDivider()
+            ScrollView {
+                FinanceEntryCaptureView(model: model, amountHidden: amountsHidden)
+                    .padding(WorkspaceMetrics.contentPadding)
+            }
+        }
+        .frame(minWidth: 720, minHeight: 560)
+        .background(palette.canvas)
+        .workspaceModalSurface()
+        .workspaceResizableSheet(minimumSize: CGSize(width: 720, height: 560))
+        .environment(\.financeAmountsHidden, amountsHidden)
+        .accessibilityIdentifier("finance.entry.sheet")
     }
 
     private var sampleBlock: some View {

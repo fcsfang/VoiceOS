@@ -262,6 +262,10 @@ final class ControlCenter: ObservableObject {
     @Published var discussionExtracting=false
     private var outcomeWorker:Task<Void,Never>?
     @Published var discussionStatus="选择一份历史，明确进入讨论。"
+    /// 财务页金额隐藏同时约束讨论里的财务证据；由财务页工具栏切换。
+    @Published var financeAmountsHidden = false
+    /// function_call 的本地证据按讨论尝试 ID 暂存，只在本进程内展示。
+    @Published var discussionFinanceEvidence: [String: [FinanceAssistantDiscussionEvidence]] = [:]
     @Published var selected: String?
     /// Sheet-scoped views cannot navigate the workspace themselves; they ask
     /// for a source and the workspace consumes the request from its own state.
@@ -518,6 +522,8 @@ final class ControlCenter: ObservableObject {
     @Published var understandingSource: String?
     /// 所有文本端口与整理脚本使用同一份已启用配置。
     @Published private(set) var textModels: LocalTextModel.Suite?
+    /// 讨论工具循环用同一份地址、型号与本地密钥构造带工具的端口。
+    private var textModelSettings: LocalTextModel.Settings?
     var modelConfigured: Bool { textModels != nil }
     @Published var modelSummary = "尚未配置文本模型"
     /// 有配置但不可用时的具体原因；界面优先显示它，而不是笼统的「尚未配置」。
@@ -1851,7 +1857,7 @@ final class ControlCenter: ObservableObject {
                                    noteEffort: settings.noteEffort, topicEffort: settings.topicEffort,
                                    reviewEffort: settings.reviewEffort).save()
             UserDefaults.standard.removeObject(forKey: "voiceos.textModelConfigPath.v1")
-            installTextModelSuite(suite, configurationName: file.lastPathComponent, resume: resume, importedFrom: file)
+            installTextModelSuite(suite, settings: settings, configurationName: file.lastPathComponent, resume: resume, importedFrom: file)
             UserDefaults.standard.set(false, forKey: "voiceos.textModelConfigurationCleared.v1")
         } catch {
             // 历史路径指向的文件已经不可用：一次性移除，避免每次启动都重试同一个坏路径。
@@ -1864,10 +1870,11 @@ final class ControlCenter: ObservableObject {
     func applyTextModelConfiguration(_ config: TextModelConfiguration, apiKey: String) async -> Bool {
         guard let url = URL(string: config.baseURL) else { status = "服务地址无效"; return false }
         do {
-            let suite = try LocalTextModel.loadSuite(
-                settings: LocalTextModel.Settings(address: url, key: apiKey, model: config.model,
+            let settings = LocalTextModel.Settings(address: url, key: apiKey, model: config.model,
                                                   noteEffort: config.noteEffort, topicEffort: config.topicEffort,
-                                                  reviewEffort: config.reviewEffort),
+                                                  reviewEffort: config.reviewEffort)
+            let suite = try LocalTextModel.loadSuite(
+                settings: settings,
                 segmentRequestTimeout: 600, segmentStreaming: true)
             if apiKey != savedTextModelKey(for: config) {
                 try TextModelCredentialFile.save(apiKey, for: url, in: configuredLibraryRoot)
@@ -1875,7 +1882,7 @@ final class ControlCenter: ObservableObject {
             config.save()
             UserDefaults.standard.removeObject(forKey: "voiceos.textModelConfigPath.v1")
             UserDefaults.standard.set(false, forKey: "voiceos.textModelConfigurationCleared.v1")
-            installTextModelSuite(suite, configurationName: config.model, resume: true)
+            installTextModelSuite(suite, settings: settings, configurationName: config.model, resume: true)
             return true
         } catch {
             status = "配置未保存：" + error.localizedDescription + "；可先点「测试连接」确认服务"
@@ -1938,21 +1945,23 @@ final class ControlCenter: ObservableObject {
 
     private func restoreInternalTextModelConfiguration(_ config: TextModelConfiguration) -> Bool {
         guard let config = config.validated(), let url = URL(string: config.baseURL),
-              let key = savedTextModelKey(for: config) ?? migrateTextModelKey(for: url),
-              let suite = try? LocalTextModel.loadSuite(
-                settings: LocalTextModel.Settings(address: url, key: key, model: config.model,
-                                                  noteEffort: config.noteEffort, topicEffort: config.topicEffort,
-                                                  reviewEffort: config.reviewEffort),
-                segmentRequestTimeout: 600, segmentStreaming: true) else { return false }
-        installTextModelSuite(suite, configurationName: config.model, resume: false)
+              let key = savedTextModelKey(for: config) ?? migrateTextModelKey(for: url) else { return false }
+        let settings = LocalTextModel.Settings(address: url, key: key, model: config.model,
+                                               noteEffort: config.noteEffort, topicEffort: config.topicEffort,
+                                               reviewEffort: config.reviewEffort)
+        guard let suite = try? LocalTextModel.loadSuite(
+            settings: settings, segmentRequestTimeout: 600, segmentStreaming: true) else { return false }
+        installTextModelSuite(suite, settings: settings, configurationName: config.model, resume: false)
         return true
     }
-    private func installTextModelSuite(_ suite: LocalTextModel.Suite, configurationName: String, resume: Bool,
+    private func installTextModelSuite(_ suite: LocalTextModel.Suite, settings: LocalTextModel.Settings,
+                                       configurationName: String, resume: Bool,
                                        importedFrom file: URL? = nil) {
         relevance.cancel()
         topicAttemptDigest = nil
         topicDomainBackfillStarted = false
         textConfigurationFile = file
+        textModelSettings = settings
         modelConfigIssue = nil
         textModels = suite
         startTopicDomainBackfillIfNeeded()
@@ -1988,6 +1997,7 @@ final class ControlCenter: ObservableObject {
         relevance.cancel()
         topicAttemptDigest = nil
         textModels = nil
+        textModelSettings = nil
         textConfigurationFile = nil
         modelConfigIssue = nil
         modelSummary = "尚未配置文本模型"
@@ -5759,7 +5769,28 @@ extension ControlCenter {
         } catch { discussionStatus=error.localizedDescription;await refresh(); await refreshDiscussion(); return false }
     }
     func sendDiscussion() async {
-        guard let store,let session=discussionSession,let port=textModels?.discussion,discussionCanSend,!discussionSaving,!discussionSending,!discussionExtracting,!dictationActive else { return }
+        guard let store,let session=discussionSession,discussionCanSend,!discussionSaving,!discussionSending,!discussionExtracting,!dictationActive else { return }
+        let toolPort: FinanceAssistantDiscussionPort?
+        if let settings = textModelSettings {
+            do {
+                toolPort = try FinanceAssistantDiscussionPort(
+                    baseURL: settings.address, apiKey: settings.key, model: settings.model,
+                    toolPort: LocalFinanceAssistantToolPort(store: store))
+            } catch {
+                discussionStatus = error.localizedDescription
+                return
+            }
+        } else {
+            toolPort = nil
+        }
+        let port: any DiscussionModelPort
+        if let toolPort {
+            port = toolPort
+        } else if let base = textModels?.discussion {
+            port = base
+        } else {
+            return
+        }
         discussionSending=true;defer { discussionSending=false }
         discussionStatus="正在回复本轮文字；可结束讨论，未登记结果不会自动重发。"
         do {
@@ -5767,8 +5798,15 @@ extension ControlCenter {
             _=try await store.performConversationReply(input,using:port)
             discussionStatus="AI 回复已保存；分析不表示你已认可或决定行动。"
         } catch { discussionStatus=error.localizedDescription }
+        attachDiscussionFinanceEvidence(from: toolPort)
         await refreshDiscussion()
         queueTopicOrganization()
+    }
+    private func attachDiscussionFinanceEvidence(from port: FinanceAssistantDiscussionPort?) {
+        guard let port,let attemptID=port.evidence.lastAttemptID() else { return }
+        let items=port.evidence.items(for: attemptID)
+        guard !items.isEmpty else { return }
+        discussionFinanceEvidence[attemptID]=items
     }
     func refreshSourceDiscussions() async {
         guard let store,let source=selected else { sourceDiscussions=[];return }

@@ -96,6 +96,7 @@ struct FinanceInvestmentView: View {
             }
             accountsCard
         }
+        FinancePerformanceSection(model: model, amountHidden: amountHidden)
     }
 
     private var accountNames: [String: String] {
