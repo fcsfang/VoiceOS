@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-02
 updated: 2026-12-02
 branch: codex/startup-and-footprint-20261202
-pr: -
+pr: 282
 owner: main-session
 ---
 
