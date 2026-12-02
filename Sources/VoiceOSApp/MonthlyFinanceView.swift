@@ -128,6 +128,12 @@ struct MonthlyFinanceView: View {
                 ledgerContent
             case .assets:
                 FinanceAssetsDetailView(model: model, amountHidden: amountsHidden)
+            case .investment:
+                FinanceInvestmentView(model: model, amountHidden: amountsHidden,
+                                      openAssets: { tab = .assets })
+            case .planning:
+                PlanningTabView(model: model, amountHidden: amountsHidden,
+                                openAssets: { tab = .assets })
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

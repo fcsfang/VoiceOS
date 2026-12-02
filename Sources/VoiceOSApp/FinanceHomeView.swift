@@ -46,6 +46,8 @@ enum FinanceTab: String, CaseIterable, Identifiable {
     case overview = "总览"
     case ledger = "月度收支"
     case assets = "资产"
+    case investment = "投资"
+    case planning = "规划"
 
     var id: String { rawValue }
 }
@@ -106,9 +108,7 @@ struct FinanceHomeView: View {
                     trendSection(content)
                 }
                 keyGrid(content)
-                if let milestone = content.milestone {
-                    milestoneSection(milestone)
-                }
+                goalSection
                 WorkspaceListDivider()
                 insightSection(content)
             }
@@ -387,32 +387,10 @@ struct FinanceHomeView: View {
             accessibilityHint: "查看负债账户")
     }
 
-    private func milestoneSection(_ milestone: FinanceMilestone) -> some View {
+    private var goalSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            WorkspaceSectionHeading("最近里程碑")
-            WorkspaceCard(padding: 16, radius: WorkspaceMetrics.panelRadius) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(milestone.title)
-                            .vosFont(WorkspaceText.rowTitle)
-                            .lineLimit(1)
-                        Spacer(minLength: 12)
-                        Text(milestone.percentText)
-                            .vosFont(WorkspaceText.meta, monospacedDigit: true)
-                            .foregroundStyle(palette.secondaryText)
-                    }
-                    ProgressView(value: milestone.fraction)
-                        .progressViewStyle(.linear)
-                        .tint(palette.accent)
-                        .accessibilityLabel(milestone.title)
-                        .accessibilityValue("已完成 \(milestone.completedSteps) / \(milestone.totalSteps) 步，\(milestone.percentText)")
-                    Text(milestone.totalSteps > 0
-                         ? "已完成 \(milestone.completedSteps) / \(milestone.totalSteps) 步"
-                         : "还没有可推进的下一步")
-                        .vosFont(WorkspaceText.caption)
-                        .foregroundStyle(palette.tertiaryText)
-                }
-            }
+            WorkspaceSectionHeading("财务目标")
+            FinanceGoalOverviewCard(model: model, amountHidden: amountsHidden)
         }
     }
 
@@ -492,18 +470,10 @@ struct FinanceHomeView: View {
             let reservations = try await store.financeReservations()
             let totals = try await store.financeMonthlyTotals(inMonth: month)
             let settings = try await store.financeMonthSettings(month: month)
-            let goals = try await store.openGoals()
-            var milestones: [FinanceMilestone] = []
-            for goal in goals {
-                let progress = try await store.goalProgress(actionID: goal.id)
-                milestones.append(FinanceMilestone(title: goal.title,
-                                                   completedSteps: progress.completedSteps,
-                                                   totalSteps: progress.completedSteps + progress.nextSteps))
-            }
             let content = FinanceHomeBuilder.content(month: month, accounts: accounts,
                                                      observations: observations,
                                                      reservations: reservations, totals: totals,
-                                                     settings: settings, milestones: milestones)
+                                                     settings: settings)
             state = .ready(content)
         } catch {
             state = .failed("财务总览读取失败：" + error.localizedDescription)
@@ -662,24 +632,6 @@ private struct FinanceFigure {
     let missingCount: Int
 }
 
-private struct FinanceMilestone {
-    let title: String
-    let completedSteps: Int
-    let totalSteps: Int
-
-    var fraction: Double {
-        guard totalSteps > 0 else { return 0 }
-        return min(1, max(0, Double(completedSteps) / Double(totalSteps)))
-    }
-
-    var percentText: String {
-        let percent = fraction * 100
-        if fraction > 0 && fraction < 0.01 { return String(format: "%.2f%%", percent) }
-        if fraction > 0 && fraction < 0.1 { return String(format: "%.1f%%", percent) }
-        return "\(Int(percent.rounded()))%"
-    }
-}
-
 private struct FinanceHomeContent {
     let netWorthGroups: [FinanceCurrencyNetWorth]
     let primaryCurrency: String?
@@ -696,7 +648,6 @@ private struct FinanceHomeContent {
     let dataDay: String?
     let trend: [FinanceTrendPoint]
     let monthDeltaCents: Int64?
-    let milestone: FinanceMilestone?
 
     var hasBalanceData: Bool { dataDay != nil }
     var multiCurrency: Bool { netWorthGroups.count > 1 }
@@ -707,8 +658,7 @@ private enum FinanceHomeBuilder {
                         observations: [String: [FinanceBalanceObservation]],
                         reservations: [FinanceReservation],
                         totals: FinanceMonthlyTotals,
-                        settings: FinanceMonthSettings?,
-                        milestones: [FinanceMilestone]) -> FinanceHomeContent {
+                        settings: FinanceMonthSettings?) -> FinanceHomeContent {
         var latest: [String: FinanceBalanceObservation] = [:]
         for account in accounts {
             if let observation = observations[account.id]?.last { latest[account.id] = observation }
@@ -774,10 +724,6 @@ private enum FinanceHomeBuilder {
             netWorthValue(on: day, accounts: accounts, observations: observations)
         }
         let delta = currentNetWorth.flatMap { current in previousValue.map { current - $0 } }
-        let milestone = milestones.sorted {
-            if $0.fraction != $1.fraction { return $0.fraction > $1.fraction }
-            return $0.title < $1.title
-        }.first
 
         return FinanceHomeContent(
             netWorthGroups: groups,
@@ -794,8 +740,7 @@ private enum FinanceHomeBuilder {
             missingAccountCount: missingAccountCount,
             dataDay: dataDay,
             trend: netWorthTrend(accounts: accounts, observations: observations),
-            monthDeltaCents: delta,
-            milestone: milestone)
+            monthDeltaCents: delta)
     }
 
     private static func netWorthValue(on day: String, accounts: [FinanceAccount],
