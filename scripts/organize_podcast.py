@@ -219,6 +219,20 @@ def preserve_rejected(cache, content, error):
     rejected.with_suffix(".reason.txt").write_text(str(error) + "\n")
 
 
+def log_model_timing(cache, **metrics):
+    # Successful requests reclaim the detailed SSE trace. Timing stays separate
+    # from the user-facing progress and failure messages.
+    event = json.dumps({"stage": cache.stem, **metrics}, ensure_ascii=False)
+    if timing_file := os.environ.get("VOICEOS_ORGANIZER_TIMING_FILE"):
+        try:
+            with Path(timing_file).open("a", encoding="utf-8") as trace:
+                trace.write(event + "\n")
+        except OSError:
+            pass
+    else:
+        print("模型耗时 " + event, flush=True)
+
+
 def ask(payload, instructions, cache, schema=SCHEMA, max_output_tokens=65536, read_only=False):
     try:
         address, key, model, effort = settings()
@@ -244,6 +258,7 @@ def ask(payload, instructions, cache, schema=SCHEMA, max_output_tokens=65536, re
                 raise ResponseContractError("$.result: required field missing")
             validate_result(saved["result"], schema)
             if not read_only: discard_response_copies(cache)
+            log_model_timing(cache, outcome="cache_hit")
             return saved["result"]
         except ResponseContractError as error:
             if read_only:
@@ -294,6 +309,9 @@ def ask(payload, instructions, cache, schema=SCHEMA, max_output_tokens=65536, re
             else:
                 break
         started = last_progress = time.monotonic()
+        first_model_event = first_output = finished = None
+        retry_delay = 0
+        outcome = "error"
         request = urllib.request.Request(address + "/responses", data=json.dumps(body, ensure_ascii=False).encode(),
                                          headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
         terminal = None
@@ -323,10 +341,14 @@ def ask(payload, instructions, cache, schema=SCHEMA, max_output_tokens=65536, re
                         event = json.loads(value)
                         record({"event": "sse", "data": event})
                         kind = event.get("type", "")
+                        if first_model_event is None:
+                            first_model_event = elapsed
                         if kind in ["response.created", "response.in_progress"]: phase = "模型已开始处理"
                         if "reasoning" in kind or event.get("item", {}).get("type") == "reasoning": phase = "模型正在推理"
                         if kind == "response.output_text.delta":
                             phase = "模型正在返回正文"
+                            if first_output is None:
+                                first_output = elapsed
                             partial.write(event.get("delta", "")); partial.flush()
                         if kind in ["response.completed", "response.incomplete", "response.failed"]:
                             terminal = event["response"]
@@ -339,6 +361,7 @@ def ask(payload, instructions, cache, schema=SCHEMA, max_output_tokens=65536, re
             if terminal is None:
                 record({"event": "stream_closed_without_terminal", "received_bytes": received})
                 raise ConnectionError("Stream closed without a terminal response")
+            outcome = terminal.get("status") or "error"
             if terminal.get("status") == "incomplete" and (terminal.get("incomplete_details") or {}).get("reason") == "max_output_tokens" and attempt < 2 and body["max_output_tokens"] < 131072:
                 body["max_output_tokens"] = min(131072, body["max_output_tokens"] * 2)
                 print("模型输出预算不足，已保存终态；自动增加预算重新完成本次处理…", flush=True)
@@ -356,6 +379,7 @@ def ask(payload, instructions, cache, schema=SCHEMA, max_output_tokens=65536, re
                     raise ResponseContractError("$: expected JSON output") from None
                 validate_result(result, schema)
             except ResponseContractError as error:
+                outcome = "invalid_response"
                 preserve_rejected(cache, response_file.read_bytes(), error)
                 discard_response_copies(cache)
                 if attempt == 2:
@@ -364,20 +388,33 @@ def ask(payload, instructions, cache, schema=SCHEMA, max_output_tokens=65536, re
             completed = terminal
             break
         except urllib.error.HTTPError as error:
+            outcome = f"http_{error.code}"
             if error.code not in [429, 502, 503, 504] or attempt == 2:
                 raise OrganizerServiceError(f"Text service HTTP {error.code}; no response saved", error.code) from None
-            delay = [5, 15][attempt]
-            print(f"文本服务暂时不可用（HTTP {error.code}），{delay} 秒后重试本次核对…", flush=True)
-            time.sleep(delay)
+            retry_delay = [5, 15][attempt]
+            finished = time.monotonic()
+            print(f"文本服务暂时不可用（HTTP {error.code}），{retry_delay} 秒后重试本次核对…", flush=True)
+            time.sleep(retry_delay)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            outcome = "connection_failure"
             record({"event": "connection_failure", "error_type": type(error).__name__, "received_bytes": received})
             if attempt == 2:
                 raise OrganizerServiceError("Text service temporarily unavailable or connection timed out; completed reviews are preserved") from None
-            delay = [5, 15][attempt]
-            print(f"文本服务连接中断或超时，{delay} 秒后重试本次核对；已完成批次保留…", flush=True)
-            time.sleep(delay)
+            retry_delay = [5, 15][attempt]
+            finished = time.monotonic()
+            print(f"文本服务连接中断或超时，{retry_delay} 秒后重试本次核对；已完成批次保留…", flush=True)
+            time.sleep(retry_delay)
         finally:
             trace.close(); partial.close()
+            log_model_timing(
+                cache,
+                attempt=attempt + 1,
+                outcome=outcome,
+                elapsed_s=round((finished if finished is not None else time.monotonic()) - started, 3),
+                first_model_event_s=None if first_model_event is None else round(first_model_event, 3),
+                first_output_s=None if first_output is None else round(first_output, 3),
+                retry_delay_s=retry_delay,
+            )
     if not completed or completed.get("status") != "completed":
         raise RuntimeError("Incomplete text response; this window must remain unfinished")
     output = "".join(part.get("text", "") for message in completed.get("output", [])

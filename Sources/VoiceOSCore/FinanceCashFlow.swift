@@ -268,25 +268,22 @@ public enum FinanceCashFlow {
                                           dayOfMonth: event.dayOfMonth, placedDay: occurrence.day))
                 }
                 var replaced = false
+                var matchedIndex: Int?
+                var matchedByBill = false
                 if let billID = event.boundBillID {
-                    if let index = input.actuals.indices.first(where: { index in
+                    matchedIndex = input.actuals.indices.first(where: { index in
                         !usedActuals.contains(index)
                             && input.actuals[index].transactionID == billID
                             && financeMonthKey(input.actuals[index].day) == occurrence.month
-                    }) {
-                        usedActuals.insert(index)
-                        replaced = true
-                        let actual = input.actuals[index]
-                        if actual.day > input.openingDay, let direction = financeDirection(actual.kind) {
-                            entries.append(FinanceCashFlowEntry(
-                                id: "actual:\(actual.transactionID)", day: actual.day, name: event.name,
-                                direction: direction, amountCents: actual.amountCents, status: .realized,
-                                eventID: event.id, note: "账单实际入账替代本月计划"))
-                        }
-                    }
-                } else if let index = nearestActualIndex(for: occurrence, event: event,
-                                                         actuals: input.actuals, used: usedActuals,
-                                                         timeZone: timeZone) {
+                    })
+                    matchedByBill = matchedIndex != nil
+                }
+                if matchedIndex == nil {
+                    matchedIndex = nearestActualIndex(for: occurrence, event: event,
+                                                      actuals: input.actuals, used: usedActuals,
+                                                      timeZone: timeZone)
+                }
+                if let index = matchedIndex {
                     usedActuals.insert(index)
                     replaced = true
                     let actual = input.actuals[index]
@@ -294,7 +291,8 @@ public enum FinanceCashFlow {
                         entries.append(FinanceCashFlowEntry(
                             id: "actual:\(actual.transactionID)", day: actual.day, name: event.name,
                             direction: direction, amountCents: actual.amountCents, status: .realized,
-                            eventID: event.id, note: "同月同向实际入账替代计划（±3 天口径）"))
+                            eventID: event.id,
+                            note: matchedByBill ? "账单实际入账替代本月计划" : "同月同向实际入账替代计划（±3 天口径）"))
                     }
                 }
                 if !replaced {

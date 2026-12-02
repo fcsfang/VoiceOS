@@ -8,6 +8,7 @@ parser.add_argument('--configuration', choices=['release', 'debug'], default='re
 parser.add_argument('--semantic-model', type=Path, help='explicit reviewed local CoreML asset directory; no download')
 parser.add_argument('--signing-identity', help='explicit existing codesigning identity (name or SHA1); no certificate creation')
 parser.add_argument('--adhoc', action='store_true', help='explicit disposable build; privacy grants may not survive rebuilds')
+parser.add_argument('--no-register', action='store_true', help='skip Launch Services registration for an isolated candidate')
 args = parser.parse_args()
 subprocess.run([sys.executable, str(ROOT / 'scripts/tests/check_architecture.py')], check=True)
 if args.adhoc and args.signing_identity:
@@ -193,10 +194,15 @@ try:
         executable = staged / 'Contents' / 'MacOS' / 'VoiceOS'
         executable.parent.mkdir(parents=True)
         shutil.copy2(bin_path / 'VoiceOS', executable)
+        # The SwiftPM binary retains symbols for local diagnostics. Strip only
+        # the staged release executable so signing covers the installed bytes.
+        if args.configuration == 'release':
+            subprocess.run(['xcrun', 'strip', '-x', str(executable)], check=True)
         assemble_bundle(staged, args.semantic_model, signing_identity)
         publish_bundle(staged, app)
     register = Path('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister')
-    if register.is_file(): subprocess.run([str(register), '-f', str(app)], check=True)
+    if not args.no_register and register.is_file():
+        subprocess.run([str(register), '-f', str(app)], check=True)
     print(app)
 finally:
     lock.rmdir()

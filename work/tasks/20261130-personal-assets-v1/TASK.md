@@ -1,7 +1,7 @@
 ---
-status: in_review
+status: done
 started: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-02
 branch: codex/personal-assets-v1-20261130
 pr: 272
 owner: main-session
@@ -30,11 +30,11 @@ owner: main-session
 
 ## 当前状态
 
-已实现并在隔离应用中核对原生导入、退款、重复导入与资产汇总读取。
+支付宝与微信账单、资产和三个月现金推演已合入主线。 合并提交 `2e6aae7`。
 
 ## 下一步
 
-验收候选版。用用户本人导出的样本确认平台字段和状态覆盖，再决定集成发布。
+继续在财务中心任务中迁移账户与余额，并保留现金推演入口。
 
 ## 验证
 

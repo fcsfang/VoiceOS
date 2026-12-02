@@ -843,6 +843,7 @@ final class ControlCenter: ObservableObject {
     @Published var initialized = false
     @Published var workspaceLoaded = false
     @Published var startupNoteRows: [NoteLibraryRow]?
+    @Published var noteReadingStates: [String: SourceReadingState] = [:]
     private var lastFullReloadGeneration: Int64?
     private var lastBackgroundResumeGeneration: Int64?
     @Published var textSize: AppTextSize = AppTextSize(rawValue: UserDefaults.standard.string(forKey: "voiceos.textSize.v1") ?? "") ?? .standard
@@ -993,7 +994,6 @@ final class ControlCenter: ObservableObject {
     @Published var workspaceTopics: [ReflectionQuestion] = []
     @Published var workspaceTopicSources: [String: [String]] = [:]
     @Published private(set) var topicsRevision = 0
-    @Published var workspaceBriefing: WorkspaceBriefing?
     @Published var organizingTopics = false
     @Published var topicOrganizationStatus = ""
     private let topicCooldown = TopicOrganizationCooldown()
@@ -1330,6 +1330,7 @@ final class ControlCenter: ObservableObject {
             startupNoteRows = try? await StartupTrace.measureAsync("start.noteRows") {
                 try await store.noteLibraryRows()
             }
+            noteReadingStates = (try? await store.noteReadingStates()) ?? [:]
             try await store.recover()
             StartupTrace.mark("start.recoverDone")
             markdownMirror = MarkdownMirror(directory: root.appendingPathComponent("Mirror", isDirectory: true))
@@ -1707,7 +1708,6 @@ final class ControlCenter: ObservableObject {
         scheduleOperations = snapshot.scheduleOperations
         scheduleGrants = snapshot.scheduleGrants
         schedulePreviews = snapshot.schedulePreviews
-        workspaceBriefing = snapshot.briefing
         recordingFollowups = snapshot.recordingFollowups
         StartupTrace.mark("secondary.followups=\(recordingFollowups.count)")
         secondaryRevision &+= 1
@@ -1762,7 +1762,7 @@ final class ControlCenter: ObservableObject {
         workspaceLoaded = true
         StartupTrace.mark("reload.firstScreen")
         do {
-            let light = try await StartupTrace.measureAsync("reload.secondarySnapshot") { try await store.workspaceSnapshot(.secondary) }
+            let light = try await StartupTrace.measureAsync("reload.secondarySnapshot") { try await store.workspaceSnapshot(.secondary, includeBriefing: false) }
             applySecondarySnapshot(light)
             contextsFroze = light.contextValidityChanged
             StartupTrace.mark("reload.secondaryPublished")
@@ -1802,7 +1802,7 @@ final class ControlCenter: ObservableObject {
         var contextsFroze = false
         if plan.coreSecondary {
             do {
-                let snapshot = try await StartupTrace.measureAsync("reload.coreSecondarySnapshot") { try await store.workspaceSnapshot(.coreSecondary) }
+                let snapshot = try await StartupTrace.measureAsync("reload.coreSecondarySnapshot") { try await store.workspaceSnapshot(.coreSecondary, includeBriefing: false) }
                 applyCoreSnapshot(snapshot)
                 workspaceLoaded = true
                 StartupTrace.mark("reload.firstScreen")
@@ -2967,7 +2967,7 @@ final class ControlCenter: ObservableObject {
     func preparePausedActionBatch() async {
         guard let store else { status = "资料库尚未打开"; return }
         do {
-            let snapshot = try await store.workspaceSnapshot()
+            let snapshot = try await store.workspaceSnapshot(includeBriefing: false)
             let plan = PausedActionBatch.plan(snapshot: snapshot, additionallyBusySources: workspaceBusySourceIDs)
             guard plan.isBatchable else { status = "没有可以批量重新识别的暂停待办。"; return }
             pausedActionBatch = PausedActionBatchRun(plan: plan, phase: .confirming, stopRequested: false)
@@ -3125,7 +3125,7 @@ final class ControlCenter: ObservableObject {
     private func evaluatePausedActionIDs(_ actionIDs: [String]) async -> (resolved: [String], remaining: [String], reasons: [String: WorkspaceActionPauseReason]) {
         guard !actionIDs.isEmpty else { return ([], [], [:]) }
         guard let store else { return ([], actionIDs, [:]) }
-        guard let snapshot = try? await store.workspaceSnapshot(.coreSecondary) else { return ([], actionIDs, [:]) }
+        guard let snapshot = try? await store.workspaceSnapshot(.coreSecondary, includeBriefing: false) else { return ([], actionIDs, [:]) }
         return WorkspaceActionPause.evaluate(actionIDs: actionIDs, sources: snapshot.sources, claims: snapshot.claims,
                                              currentClaimsBySource: snapshot.currentClaimsBySource, actions: snapshot.actions,
                                              ledgers: snapshot.actionReviewLedgers)
