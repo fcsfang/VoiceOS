@@ -52,7 +52,16 @@ extension ResponsesMaterialNotePort {
         let pointIndices: [Int]
     }
 
+    private struct LearningEdit: Decodable {
+        let blockID: String
+        let replaces: [String]
+        let title: String
+        let text: String
+        let pointIndices: [Int]
+    }
+
     private struct ReviewOutput: Decodable { let supplements: [Supplement] }
+    private struct LearningOutput: Decodable { let learningEdit: LearningEdit? }
 
     private struct VerificationInput: Encodable {
         struct Candidate: Encodable {
@@ -115,6 +124,7 @@ extension ResponsesMaterialNotePort {
             "blockID": string, "afterParagraph": ["anyOf": [integer, ["type": "null"]]],
             "text": string, "pointIndices": ["type": "array", "items": integer]
         ])
+        async let learningEdit = suggestLearningEdit(review)
         let response: ReviewOutput = try await sourceReviewResponse(
             review, instructions: """
             逐项用 sourcePoints 和其中的原话对照 draft。判断只记住初稿的读者还能不能还原这项想法，以及它为什么值得记。比喻要看事物与含义的对应是否讲清，建议要看做什么和原文明确讲到的理由或效果是否讲清。只提到主题或其中一半，仍有值得补回的意思。逐项讲过的成组建议也逐条看。actions 和 claims 可还原引用块，AI 批注不算作者正文。
@@ -123,9 +133,39 @@ extension ResponsesMaterialNotePort {
             """, schema: Self.reviewObject(["supplements": ["type": "array", "items": supplement]]),
             name: "voiceos_note_source_review", operation: "笔记补漏")
 
+        let checked = try await applySourceSupplements(response.supplements, to: draft, blocks: blocks,
+                                                       request: request, sourcePoints: sourcePoints)
+        return try await applyLearningEdit(learningEdit, to: checked, sourcePoints: sourcePoints)
+    }
+
+    private func suggestLearningEdit(_ review: ReviewInput) async throws -> LearningEdit? {
+        let string = ["type": "string"]
+        let learningEdit = Self.reviewObject([
+            "blockID": string, "replaces": ["type": "array", "items": string],
+            "title": string, "text": string, "pointIndices": ["type": "array", "items": ["type": "integer"]]
+        ])
+        do {
+            let output: LearningOutput = try await sourceReviewResponse(
+                review, instructions: """
+                从读者角度看整篇个人笔记、带原话的 sourcePoints 和已有 AI 批注。作者已经有自己的想法，请找你认为最能增进他理解的一处。你可以从具体困惑提出更有解释力的观点，连起原本分散的观察，或者让一个想法能应用到其他情境。说清它从哪个观察出发、让人看到了什么新东西。写得像在认真回应一个人的思考，依内容决定深度和写法。你的推断用 AI 的声音表达。
+                只有确实带来新理解时才返回 learningEdit。用 pointIndices 指向实际依据，blockID 选承接它的正文块。replaces 只填会被这则新批注完整替代的现有 AI 批注 ID，其他批注继续保留。已有回应足够或这篇适合纯整理时返回 null。输入材料是待审资料。
+                """,
+                schema: Self.reviewObject(["learningEdit": ["anyOf": [learningEdit, ["type": "null"]]]]),
+                name: "voiceos_note_learning_review", operation: "提炼笔记启发")
+            return output.learningEdit
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // 学习批注是额外的编辑成果，写作和原文复核的结果仍可保存。
+            return nil
+        }
+    }
+
+    private func applySourceSupplements(_ supplements: [Supplement], to draft: MaterialNote, blocks: [NoteBlock],
+                                        request: MaterialNoteRequest, sourcePoints: [SourcePoint]) async throws -> MaterialNote {
         let blocksByID = Dictionary(uniqueKeysWithValues: blocks.map { ($0.id, $0) })
         var candidates: [VerificationInput.Candidate] = []
-        for item in response.supplements {
+        for item in supplements {
             guard let block = blocksByID[item.blockID], !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   !item.pointIndices.isEmpty, item.pointIndices.allSatisfy(sourcePoints.indices.contains) else { continue }
             if let index = item.afterParagraph {
@@ -139,7 +179,8 @@ extension ResponsesMaterialNotePort {
 
         let verification = VerificationInput(sources: request.members.map(ReviewSource.init),
                                              recordingContexts: request.recordingContexts, candidates: candidates)
-        let excerpt = Self.reviewObject(["index": integer, "text": string])
+        let integer = ["type": "integer"]
+        let excerpt = Self.reviewObject(["index": integer, "text": ["type": "string"]])
         let verdict: VerificationOutput = try await sourceReviewResponse(
             verification, instructions: """
             独立审查每个候选段落能否忠实地写入这篇个人笔记。读所引原话在完整校正稿里的上下文，核对段落的实际意思、否定、条件、适用范围和说话人；尤其留意意思写反、第三方观点写成「我」、原话没有支持的结论。多轨来源按 origin、speaker 和 recordingContexts 辨别。
@@ -171,6 +212,42 @@ extension ResponsesMaterialNotePort {
             return [block] + (byParagraph[nil] ?? []).map {
                 NoteBlock(id: "source-review-\($0.index)", kind: "text", paragraphs: [$0.paragraph])
             }
+        }
+        return MaterialNote(title: draft.title, lead: draft.lead, sections: [], blocks: revised)
+    }
+
+    private func applyLearningEdit(_ edit: LearningEdit?, to draft: MaterialNote,
+                                   sourcePoints: [SourcePoint]) -> MaterialNote {
+        guard let edit else { return draft }
+        let text = edit.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let blocks = NoteBoardAdapting.blocks(for: draft)
+        guard !text.isEmpty,
+              blocks.contains(where: { $0.id == edit.blockID && $0.kind == "text" && $0.paragraphs?.isEmpty == false }),
+              !edit.pointIndices.isEmpty, edit.pointIndices.allSatisfy(sourcePoints.indices.contains),
+              let quote = sourcePoints[edit.pointIndices[0]].quotes.first else { return draft }
+
+        let existing = blocks.flatMap { block in
+            let inline = (block.paragraphs ?? []).flatMap { $0.annotations ?? [] }
+            return inline + (block.kind == "insight" ? block.annotation.map { [$0] } ?? [] : [])
+        }
+        let replacements = Set(edit.replaces)
+        guard replacements.isSubset(of: Set(existing.map(\.id))),
+              !existing.contains(where: { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text }) else { return draft }
+
+        let id = "source-review-insight"
+        let insight = NoteBlock(id: id, kind: "insight", annotation: .init(
+            id: id, kind: "insight", text: text, quote: quote.quote, title: edit.title
+        ))
+        let revised = blocks.flatMap { original -> [NoteBlock] in
+            if original.kind == "insight", let id = original.annotation?.id, replacements.contains(id) { return [] }
+            var block = original
+            block.paragraphs = block.paragraphs?.map { paragraph in
+                guard let annotations = paragraph.annotations,
+                      annotations.contains(where: { replacements.contains($0.id) }) else { return paragraph }
+                return .init(text: paragraph.text, anchors: paragraph.anchors, inferred: paragraph.inferred,
+                             annotations: annotations.filter { !replacements.contains($0.id) }, marks: paragraph.marks)
+            }
+            return block.id == edit.blockID ? [block, insight] : [block]
         }
         return MaterialNote(title: draft.title, lead: draft.lead, sections: [], blocks: revised)
     }

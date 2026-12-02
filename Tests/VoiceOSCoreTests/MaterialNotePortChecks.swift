@@ -210,18 +210,37 @@ final class MaterialNotePortChecks: XCTestCase {
         XCTAssertEqual(paragraphs[1].anchors.first?.transcriptVersionID, "v1")
     }
 
+    func testNoteCanImproveLearningInsightWithoutRewritingAuthorParagraphs() async throws {
+        let source = member("a", "录音", version: "v1",
+                            transcript: "愿望是不上班也有收入。完成前不能公开。下次先请同事试用。",
+                            spans: [("s3", "下次先请同事试用。")])
+        let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
+                                                apiKey: "fixture", model: "fixture",
+                                                transport: SourceReviewTransport(learningOnly: true))
+        let note = try await port.writeNote(.init(members: [source]))
+        let blocks = try XCTUnwrap(note.blocks)
+        XCTAssertEqual(blocks.map(\.kind), ["text", "insight"])
+        XCTAssertEqual(blocks[0].paragraphs?.map(\.text), ["我想先做好产品。", "方向仍由我决定。"])
+        XCTAssertTrue((blocks[0].paragraphs?.first?.annotations ?? []).isEmpty)
+        XCTAssertEqual(blocks[0].paragraphs?.last?.annotations?.first?.text, "先想清什么决定该由自己做。")
+        XCTAssertEqual(blocks[1].annotation?.quote, "下次先请同事试用。")
+        XCTAssertEqual(blocks[1].annotation?.text, "把同事试用当成检验假设的办法。")
+    }
+
     func test身份包含provider模型与固定版本() throws {
         let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v11")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v12")
         XCTAssertEqual(port.identity.schemaVersion, "note-v5")
     }
 }
 
 private actor SourceReviewTransport: ModelHTTPTransport {
+    let learningOnly: Bool
     private var calls = 0
+    init(learningOnly: Bool = false) { self.learningOnly = learningOnly }
 
     func send(_ request: URLRequest) async throws -> ModelHTTPReply {
         calls += 1
@@ -230,9 +249,11 @@ private actor SourceReviewTransport: ModelHTTPTransport {
         let body: [String: Any]
         switch format?["name"] as? String {
         case "voiceos_material_note":
+            let repeatNotes = learningOnly ? [["kind": "reflection", "text": "把产品做好。"]] : []
+            let otherNotes = learningOnly ? [["kind": "reflection", "text": "先想清什么决定该由自己做。"]] : []
             body = ["title": "产品方向", "blocks": [["kind": "text", "paragraphs": [
-                ["text": "我想先做好产品。", "quotes": []],
-                ["text": "方向仍由我决定。", "quotes": []]
+                ["text": "我想先做好产品。", "quotes": [], "annotations": repeatNotes],
+                ["text": "方向仍由我决定。", "quotes": [], "annotations": otherNotes]
             ]]]]
         case "voiceos_note_source_inventory":
             let inputs = try XCTUnwrap(payload["input"] as? [[String: String]])
@@ -245,7 +266,10 @@ private actor SourceReviewTransport: ModelHTTPTransport {
                 ["point": "可以公开。", "quotes": [["sourceID": "a", "quote": "完成前可以公开。"]]]
             ]]
         case "voiceos_note_source_review":
-            XCTAssertEqual(calls, 3)
+            if learningOnly {
+                body = ["supplements": []]
+                break
+            }
             body = ["supplements": [
                 ["blockID": "b0", "afterParagraph": 0, "text": "不上班就失去收入。下次会先请同事试用。",
                  "pointIndices": [0, 1]],
@@ -254,8 +278,17 @@ private actor SourceReviewTransport: ModelHTTPTransport {
                 ["blockID": "b0", "afterParagraph": 0, "text": "完成前可以公开。",
                  "pointIndices": [2]]
             ]]
+        case "voiceos_note_learning_review":
+            if learningOnly {
+                body = ["learningEdit": [
+                    "blockID": "b0", "replaces": ["b0p0a0"], "title": "用小范围试用检验假设",
+                    "text": "把同事试用当成检验假设的办法。", "pointIndices": [1]
+                ]]
+            } else {
+                body = ["learningEdit": "invalid optional model output"]
+            }
         case "voiceos_note_source_verification":
-            XCTAssertEqual(calls, 4)
+            XCTAssertFalse(learningOnly)
             let inputs = try XCTUnwrap(payload["input"] as? [[String: String]])
             let content = try XCTUnwrap(inputs.first?["content"])
             let verification = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
