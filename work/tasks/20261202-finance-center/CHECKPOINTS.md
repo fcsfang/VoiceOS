@@ -37,3 +37,4 @@
 - 2026-12-02T07:40Z 唤醒轮：F06 恢复产出，worktree 出现 7 个新文件（FinanceRecurringEvents、FinanceCashFlow、FinanceCashFlowStore、FinanceBillReminders 与三套测试 FinanceCashFlowChecks/FinanceRecurringEventChecks/FinanceBillReminderChecks），.build 已建，构建正在锁内进行（其辅助子代理仍在跑）。撤销上轮「下一轮仍无落盘则停止重派」预案；F06 进入构建/测试阶段，完成或门禁阻塞时会自动唤醒报告。程序分支干净于 d3b62fa。
 - 2026-12-02T07:57Z 波 2a 收口：F06（d845a5e+8eaa5bc）经编排者读 diff 与锁内独立门禁（构建0/662项0失败/架构0）后合入。合并树集成门禁：构建退出0、677项测试0失败、架构检查0（07:54–07:56Z）。阶段二三核心单元（F06/F07/F08）全部就位；2b 三视图单元已并行派发（fc/m2-v06、fc/m2-v07、fc/m2-v08）。
 - 2026-12-02T08:32Z 唤醒轮：2b 三视图单元（fc-m2-v06/v07/v08）后台运行中（22 分钟，均在读规格与既有视图模式，工作树暂无落盘），程序分支干净于 8e820fd，构建锁空闲，无阻塞，不重复派发；F06 经验在前，2b 设计期预计较长，按协议等完成通知。
+- 2026-12-02T08:51Z 波 2b 完成：三视图单元（v06 现金流 4c6393b、v07 投资 16eb409、v08 目标卡 ef6d74c）经复核 diff 与锁内独立门禁（各 677 项 0 失败/构建0/架构0）后全部合入（fdb33ab、2eeee15、a428c0e）。合并树集成门禁：构建 0、677 项测试 0 失败、架构 0（08:50–08:51Z）。2c 接线单元派发（单写者，fc/m2-wire）。
