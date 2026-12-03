@@ -2,11 +2,43 @@ import Foundation
 import SwiftUI
 import VoiceOSCore
 
-/// Article-shaped reading surface for one expression's saved note. The center
-/// owns generation and persistence; this view only reads the newest revision,
-/// keeps it current against member transcript versions, and renders the note as
-/// an article. Paragraph evidence is available from the paragraph menu; the full
-/// transcript remains on the material page.
+private struct NoteEvidenceControl: ViewModifier {
+    @Environment(\.workspacePalette) private var palette
+    @State private var hovered = false
+    @FocusState private var focused: Bool
+
+    let evidence: MaterialNote.Anchor?
+    let open: ((MaterialNote.Anchor) -> Void)?
+
+    func body(content: Content) -> some View {
+        if let evidence, let open {
+            let label = evidence.spanID == nil ? "查看原文" : "查看这一段原文"
+            content
+                .padding(.trailing, 28)
+                .overlay(alignment: .topTrailing) {
+                    Button {
+                        open(evidence)
+                    } label: {
+                        Image(systemName: "text.quote")
+                            .foregroundStyle(palette.secondaryText)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .workspaceHoverHighlight()
+                    .opacity(hovered || focused ? 1 : 0.16)
+                    .focused($focused)
+                    .help(label)
+                    .accessibilityLabel(label)
+                    .accessibilityIdentifier("note.paragraph.source")
+                }
+                .onHover { hovered = $0 }
+        } else {
+            content
+        }
+    }
+}
+
 private struct MaterialNoteReadKey: Hashable {
     let sourceID: String
     let transcriptVersionID: String?
@@ -82,6 +114,11 @@ enum NoteSidebarTab: String, Hashable {
     case discussion = "AI 讨论"
 }
 
+/// Article-shaped reading surface for one expression's saved note. The center
+/// owns generation and persistence; this view only reads the newest revision,
+/// keeps it current against member transcript versions, and renders the note as
+/// an article. Paragraph evidence opens the corresponding material and original
+/// transcript position.
 struct MaterialNoteReadingView: View {
     @Environment(\.workspacePalette) private var palette
     @Environment(\.vosTextScale) private var textScale
@@ -400,6 +437,7 @@ struct MaterialNoteReadingView: View {
         let selected = !markers.isEmpty && historySelection == anchor
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
+                let evidence = paragraph.anchors.first(where: { $0.spanID != nil }) ?? paragraph.anchors.first
                 Text(attributedParagraph(paragraph))
                     .vosFont(WorkspaceText.body)
                     .foregroundStyle(palette.text)
@@ -407,8 +445,7 @@ struct MaterialNoteReadingView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contextMenu {
-                        if let openSourceAnchor,
-                           let evidence = paragraph.anchors.first(where: { $0.spanID != nil }) ?? paragraph.anchors.first {
+                        if let openSourceAnchor, let evidence {
                             Button(evidence.spanID == nil ? "查看原文" : "查看这一段原文", systemImage: "text.quote") {
                                 openSourceAnchor(evidence)
                             }
@@ -419,6 +456,7 @@ struct MaterialNoteReadingView: View {
                             }
                         }
                     }
+                    .modifier(NoteEvidenceControl(evidence: evidence, open: openSourceAnchor))
                     .background {
                         if selected {
                             RoundedRectangle(cornerRadius: WorkspaceMetrics.chipRadius)
