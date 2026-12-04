@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-04
 updated: 2026-12-04
 branch: codex/note-retry-release-20261204
