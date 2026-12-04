@@ -1,6 +1,8 @@
 import Foundation
 
 struct NoteSourceChapter: Sendable {
+    static let scope = "当前输入只是一章负责的区间，其他区间和录音轨会另行处理。笔记写实际的内容；本章没看到某段话，不能据此说整份材料没有。"
+
     struct Context: Encodable, Sendable {
         let before: String
         let after: String
@@ -147,7 +149,7 @@ extension ResponsesMaterialNotePort {
         guard let first = completed.first, !blocks.isEmpty else { throw VoiceOSError("章节笔记没有可用正文，未保存") }
         let draft = MaterialNote(title: first.note.title, sections: [], blocks: blocks)
         async let outline = chapterOutline(completed)
-        var note = try await learnFromChapters(draft, request: request, sourcePoints: completed.flatMap(\.points))
+        var note = try await developNote(draft, request: request, sourcePoints: completed.flatMap(\.points))
         if let framing = try await outline {
             note.title = framing.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? note.title : framing.title
             note.lead = framing.lead
@@ -160,29 +162,33 @@ extension ResponsesMaterialNotePort {
                               onDraft: (@Sendable ([String]) async -> Void)?) async throws -> WrittenChapter {
         let chapterRequest = MaterialNoteRequest(members: [chapter.member], expressionDate: request.expressionDate,
                                                  actions: request.actions, claims: request.claims)
-        let points = try await sourceInventory(chapterRequest)
+        let points = try await sourceInventory(chapterRequest, chapter: chapter)
         let context = NoteSourceChapter.Context(before: chapter.before, after: chapter.after,
             relatedTrack: chapter.relatedTrack, points: points)
         let draft = try await writeDraft(chapterRequest, chapterContext: context, onDraft: onDraft)
-        let note = try await reviewSourceCoverage(draft, request: chapterRequest, sourcePoints: points, includeLearning: false)
+        let note = try await reviewSourceCoverage(draft, request: chapterRequest, sourcePoints: points, chapter: chapter)
         return .init(ordinal: ordinal, note: MaterialNoteAnchoring.anchored(note, members: [chapter.member]),
                      points: points)
     }
 
     private func chapterBlocks(_ chapter: WrittenChapter) -> [NoteBlock] {
         let prefix = "chapter-\(chapter.ordinal)-"
-        let blocks = NoteBoardAdapting.blocks(for: chapter.note).filter { $0.kind != "insight" }
+        func prefixed(_ value: MaterialNote.Annotation) -> MaterialNote.Annotation {
+            .init(id: prefix + value.id, kind: value.kind, text: value.text, quote: value.quote, title: value.title,
+                  startsFrom: value.startsFrom, voice: value.voice, source: value.source, confidence: value.confidence)
+        }
+        let blocks = NoteBoardAdapting.blocks(for: chapter.note)
         let first = blocks.firstIndex { $0.kind == "text" }
         return blocks.enumerated().map { index, block in
             let paragraphs = block.paragraphs?.map { paragraph in
                 MaterialNote.Paragraph(text: paragraph.text, anchors: paragraph.anchors, inferred: paragraph.inferred,
-                    marks: paragraph.marks?.map {
+                    annotations: paragraph.annotations?.map(prefixed), marks: paragraph.marks?.map {
                         .init(id: prefix + $0.id, text: $0.text, style: $0.style, tone: $0.tone)
                     })
             }
             return NoteBlock(id: prefix + block.id, kind: block.kind,
                 heading: index == first ? block.heading ?? chapter.note.title : block.heading,
-                paragraphs: paragraphs, actionID: block.actionID, claimID: block.claimID,
+                paragraphs: paragraphs, annotation: block.annotation.map(prefixed), actionID: block.actionID, claimID: block.claimID,
                 sourceID: block.sourceID, spanID: block.spanID, quote: block.quote,
                 text: block.text, tone: block.tone, titleOverride: block.titleOverride)
         }

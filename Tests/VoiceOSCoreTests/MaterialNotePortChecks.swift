@@ -206,11 +206,10 @@ final class MaterialNotePortChecks: XCTestCase {
         let note = try await port.writeNote(.init(members: [source]))
         let paragraphs = try XCTUnwrap(note.blocks?.first?.paragraphs)
         XCTAssertEqual(paragraphs.map(\.text), ["我想先做好产品。", "下次会先请同事试用。", "方向仍由我决定。"])
-        XCTAssertEqual(paragraphs[1].anchors.last?.spanID, "s3")
-        XCTAssertEqual(paragraphs[1].anchors.first?.transcriptVersionID, "v1")
+        XCTAssertTrue(paragraphs[1].anchors.isEmpty)
     }
 
-    func testNoteCanImproveLearningInsightWithoutRewritingAuthorParagraphs() async throws {
+    func testNoteDevelopsTheIdeaInBodyAndKeepsOptionalAnnotations() async throws {
         let source = member("a", "录音", version: "v1",
                             transcript: "愿望是不上班也有收入。完成前不能公开。下次先请同事试用。",
                             spans: [("s3", "下次先请同事试用。")])
@@ -219,12 +218,12 @@ final class MaterialNotePortChecks: XCTestCase {
                                                 transport: SourceReviewTransport(learningOnly: true))
         let note = try await port.writeNote(.init(members: [source]))
         let blocks = try XCTUnwrap(note.blocks)
-        XCTAssertEqual(blocks.map(\.kind), ["text", "insight"])
-        XCTAssertEqual(blocks[0].paragraphs?.map(\.text), ["我想先做好产品。", "方向仍由我决定。"])
-        XCTAssertTrue((blocks[0].paragraphs?.first?.annotations ?? []).isEmpty)
-        XCTAssertEqual(blocks[0].paragraphs?.last?.annotations?.first?.text, "先想清什么决定该由自己做。")
-        XCTAssertEqual(blocks[1].annotation?.quote, "下次先请同事试用。")
-        XCTAssertEqual(blocks[1].annotation?.text, "把同事试用当成检验假设的办法。")
+        XCTAssertEqual(blocks.map(\.kind), ["text"])
+        let paragraphs = try XCTUnwrap(blocks[0].paragraphs)
+        XCTAssertEqual(paragraphs.map(\.text), ["我想先做好产品。", "把同事试用当成检验假设的办法。", "方向仍由我决定。"])
+        XCTAssertTrue(paragraphs.allSatisfy { $0.anchors.isEmpty })
+        XCTAssertEqual(paragraphs.first?.annotations?.first?.text, "把产品做好。")
+        XCTAssertEqual(paragraphs.last?.annotations?.first?.text, "先想清什么决定该由自己做。")
     }
 
     func testLongNoteKeepsSourceOrderAndRejectsAnchorsOutsideTheirChapter() async throws {
@@ -276,8 +275,8 @@ final class MaterialNotePortChecks: XCTestCase {
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v13")
-        XCTAssertEqual(port.identity.schemaVersion, "note-v5")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v14")
+        XCTAssertEqual(port.identity.schemaVersion, "note-v6")
     }
 }
 
@@ -296,8 +295,8 @@ private actor SourceReviewTransport: ModelHTTPTransport {
             let repeatNotes = learningOnly ? [["kind": "reflection", "text": "把产品做好。"]] : []
             let otherNotes = learningOnly ? [["kind": "reflection", "text": "先想清什么决定该由自己做。"]] : []
             body = ["title": "产品方向", "blocks": [["kind": "text", "paragraphs": [
-                ["text": "我想先做好产品。", "quotes": [], "annotations": repeatNotes],
-                ["text": "方向仍由我决定。", "quotes": [], "annotations": otherNotes]
+                ["text": "我想先做好产品。", "annotations": repeatNotes],
+                ["text": "方向仍由我决定。", "annotations": otherNotes]
             ]]]]
         case "voiceos_note_source_inventory":
             let inputs = try XCTUnwrap(payload["input"] as? [[String: String]])
@@ -324,14 +323,13 @@ private actor SourceReviewTransport: ModelHTTPTransport {
                 ["blockID": "b0", "afterParagraph": 0, "text": "完成前可以公开。",
                  "pointIndices": [2]]
             ]]
-        case "voiceos_note_learning_review":
+        case "voiceos_note_development":
             if learningOnly {
-                body = ["learningEdit": [
-                    "blockID": "b0", "replaces": ["b0p0a0"], "title": "用小范围试用检验假设",
-                    "text": "把同事试用当成检验假设的办法。", "pointIndices": [1]
-                ]]
+                body = ["additions": [[
+                    "blockID": "b0", "afterParagraph": 0, "text": "把同事试用当成检验假设的办法。"
+                ]]]
             } else {
-                body = ["learningEdit": "invalid optional model output"]
+                body = ["additions": "invalid optional model output"]
             }
         case "voiceos_note_source_verification":
             XCTAssertFalse(learningOnly)
