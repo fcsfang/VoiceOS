@@ -51,24 +51,29 @@ struct PlaybackChapterMarkers: View {
         GeometryReader { proxy in
             let inset: CGFloat = 7
             let width = max(1, proxy.size.width - inset * 2)
-            let fractions = marks.map { CGFloat(Double($0.startMS) / (duration * 1000)) }
             ZStack(alignment: .leading) {
                 Capsule().fill(palette.border).frame(height: 2)
+                    .accessibilityHidden(true)
                 ForEach(marks.indices, id: \.self) { index in
-                    Circle().fill(current == index ? palette.action : palette.secondaryText)
-                        .frame(width: current == index ? 8 : 6)
-                        .position(x: inset + fractions[index] * width, y: proxy.size.height / 2)
+                    let mark = marks[index]
+                    let fraction = CGFloat(Double(mark.startMS) / (duration * 1000))
+                    Button { seek(mark) } label: {
+                        Circle().fill(current == index ? palette.action : palette.secondaryText)
+                            .frame(width: current == index ? 8 : 6)
+                            .frame(width: 14, height: proxy.size.height)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(mark.timeLabel) · \(mark.title)")
+                    .accessibilityAddTraits(current == index ? .isSelected : [])
+                    .accessibilityIdentifier("material.playback.marker.\(index)")
+                    .help("\(mark.timeLabel) · \(mark.title)")
+                    .position(x: inset + fraction * width, y: proxy.size.height / 2)
                 }
             }
             .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture { location in
-                let fraction = (location.x - inset) / width
-                if let index = fractions.indices.min(by: { abs(fractions[$0] - fraction) < abs(fractions[$1] - fraction) }) {
-                    seek(marks[index])
-                }
-            }
-            .accessibilityHidden(true)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("章节标记")
         }
     }
 }
