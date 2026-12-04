@@ -3,13 +3,20 @@ import XCTest
 
 private struct NoteResponseTransport: ModelHTTPTransport {
     let body: [String: Any]
+    var allowsSourceInventory = true
     var checkRequest: (@Sendable (URLRequest) throws -> Void)? = nil
     func send(_ request: URLRequest) async throws -> ModelHTTPReply {
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
         let name = (payload["text"] as? [String: Any])?["format"] as? [String: Any]
-        let isReview = name?["name"] as? String == "voiceos_note_source_inventory"
-        if !isReview { try checkRequest?(request) }
-        let result = isReview ? ["points": []] : body
+        let operation = name?["name"] as? String
+        let result: [String: Any]
+        if operation == "voiceos_note_source_inventory" {
+            XCTAssertTrue(allowsSourceInventory, "长稿应直接写章稿")
+            result = ["points": []]
+        } else {
+            try checkRequest?(request)
+            result = operation == "voiceos_note_development" ? ["additions": []] : body
+        }
         let text = String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self)
         let envelope: [String: Any] = ["status": "completed", "id": "note-response-1",
             "output": [["type": "message", "role": "assistant", "status": "completed",
@@ -249,7 +256,24 @@ final class MaterialNotePortChecks: XCTestCase {
                 ["sourceID": "a", "quote": "仅末章原话。"]
             ]]]
         ]]]
-        let note = try await port(body).writeNote(request)
+        let finalReview = expectation(description: "通读收到按顺序拼好的章稿")
+        let transport = NoteResponseTransport(body: body, allowsSourceInventory: false) { request in
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            let format = (payload["text"] as? [String: Any])?["format"] as? [String: Any]
+            guard format?["name"] as? String == "voiceos_note_development" else { return }
+            let messages = try XCTUnwrap(payload["input"] as? [[String: String]])
+            let input = try XCTUnwrap(messages.first?["content"])
+            let review = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
+            let draft = try XCTUnwrap(review["draft"] as? [String: Any])
+            let chapters = try XCTUnwrap(draft["blocks"] as? [[String: Any]])
+            XCTAssertEqual(chapters.compactMap { $0["id"] as? String }, ["chapter-0-b0", "chapter-1-b0"])
+            XCTAssertEqual((review["sourcePoints"] as? [Any])?.count, 0)
+            finalReview.fulfill()
+        }
+        let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
+                                                 apiKey: "fixture", model: "fixture-model", transport: transport)
+        let note = try await port.writeNote(request)
+        await fulfillment(of: [finalReview], timeout: 1)
         let blocks = try XCTUnwrap(note.blocks)
         XCTAssertEqual(blocks.map(\.id), ["chapter-0-b0", "chapter-1-b0"])
         XCTAssertEqual(blocks.map { $0.paragraphs?.first?.anchors.compactMap(\.spanID) }, [["first", "first"], ["last", "last"]])
@@ -275,7 +299,7 @@ final class MaterialNotePortChecks: XCTestCase {
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v14")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v15")
         XCTAssertEqual(port.identity.schemaVersion, "note-v6")
     }
 }

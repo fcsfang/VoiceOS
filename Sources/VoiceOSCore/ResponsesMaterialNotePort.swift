@@ -6,7 +6,7 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
     private let transport: any ModelHTTPTransport
     private let deadline: TimeInterval
     private let effort: String
-    static let promptVersion = "material-note-v14"
+    static let promptVersion = "material-note-v15"
     static let schemaVersion = "note-v6"
     static let outputTokens = 32768
     static let instructions = """
@@ -106,7 +106,7 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
             instructions += """
 
 
-            \(NoteSourceChapter.scope) chapterContext 中的前后文和同次录制的另一轨只供理解语境。用 points 保住本章值得写的观点和细节。全篇标题和导语会在组装后统一处理。
+            \(NoteSourceChapter.scope) chapterContext 中的前后文和同次录制的另一轨只供理解语境。全篇标题和导语会在组装后统一处理。
             """
             if chapterContext?.relatedTrack != nil && request.members.first?.origin == "external" {
                 instructions += "\n这一轨是同次录制里对方的发言。沿作者的视角写出这些发言带来的理解；讲到对方的经历、答复或承诺时，自然交代是谁说的。"

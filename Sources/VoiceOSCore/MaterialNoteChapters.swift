@@ -7,7 +7,6 @@ struct NoteSourceChapter: Sendable {
         let before: String
         let after: String
         let relatedTrack: MaterialNoteMemberContext?
-        let points: [ResponsesMaterialNotePort.SourcePoint]
     }
 
     struct MaterialNoteMemberContext: Encodable, Sendable {
@@ -106,7 +105,6 @@ extension ResponsesMaterialNotePort {
     private struct WrittenChapter: Sendable {
         let ordinal: Int
         let note: MaterialNote
-        let points: [SourcePoint]
     }
 
     private struct ChapterOutline: Decodable {
@@ -149,7 +147,7 @@ extension ResponsesMaterialNotePort {
         guard let first = completed.first, !blocks.isEmpty else { throw VoiceOSError("章节笔记没有可用正文，未保存") }
         let draft = MaterialNote(title: first.note.title, sections: [], blocks: blocks)
         async let outline = chapterOutline(completed)
-        var note = try await developNote(draft, request: request, sourcePoints: completed.flatMap(\.points))
+        var note = try await developNote(draft, request: request, sourcePoints: [])
         if let framing = try await outline {
             note.title = framing.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? note.title : framing.title
             note.lead = framing.lead
@@ -162,13 +160,10 @@ extension ResponsesMaterialNotePort {
                               onDraft: (@Sendable ([String]) async -> Void)?) async throws -> WrittenChapter {
         let chapterRequest = MaterialNoteRequest(members: [chapter.member], expressionDate: request.expressionDate,
                                                  actions: request.actions, claims: request.claims)
-        let points = try await sourceInventory(chapterRequest, chapter: chapter)
         let context = NoteSourceChapter.Context(before: chapter.before, after: chapter.after,
-            relatedTrack: chapter.relatedTrack, points: points)
+                                                relatedTrack: chapter.relatedTrack)
         let draft = try await writeDraft(chapterRequest, chapterContext: context, onDraft: onDraft)
-        let note = try await reviewSourceCoverage(draft, request: chapterRequest, sourcePoints: points, chapter: chapter)
-        return .init(ordinal: ordinal, note: MaterialNoteAnchoring.anchored(note, members: [chapter.member]),
-                     points: points)
+        return .init(ordinal: ordinal, note: MaterialNoteAnchoring.anchored(draft, members: [chapter.member]))
     }
 
     private func chapterBlocks(_ chapter: WrittenChapter) -> [NoteBlock] {

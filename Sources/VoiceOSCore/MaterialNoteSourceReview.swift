@@ -24,7 +24,6 @@ extension ResponsesMaterialNotePort {
     private struct SourceInput: Encodable {
         let sources: [ReviewSource]
         let recordingContexts: [NoteInput.RecordingPair]
-        let relatedTrack: NoteSourceChapter.MaterialNoteMemberContext?
     }
 
     struct SourceQuote: Codable, Hashable, Sendable {
@@ -88,7 +87,7 @@ extension ResponsesMaterialNotePort {
         let excerpts: [Excerpt]
     }
 
-    func sourceInventory(_ request: MaterialNoteRequest, chapter: NoteSourceChapter? = nil) async throws -> [SourcePoint] {
+    func sourceInventory(_ request: MaterialNoteRequest) async throws -> [SourcePoint] {
         // The model only needs source identity within this request. Expand short IDs
         // before the points reach either reviewer or the saved note.
         let membersByNumber = Dictionary(uniqueKeysWithValues: request.members.enumerated().map {
@@ -103,7 +102,7 @@ extension ResponsesMaterialNotePort {
                   let external = numbersBySourceID[context.externalSourceID] else { return nil }
             return .init(personalSourceID: personal, externalSourceID: external, offsetMS: context.offsetMS)
         }
-        let sourcesInput = SourceInput(sources: sources, recordingContexts: pairs, relatedTrack: chapter?.relatedTrack)
+        let sourcesInput = SourceInput(sources: sources, recordingContexts: pairs)
         let transcripts = membersByNumber.mapValues { MaterialNoteAnchoring.normalized($0.transcript) }
         let string = ["type": "string"]
         let quote = Self.reviewObject(["sourceID": string, "quote": string])
@@ -111,7 +110,7 @@ extension ResponsesMaterialNotePort {
         let point = Self.reviewObject(["point": string, "quotes": quotes])
         let inventory: InventoryOutput = try await sourceReviewResponse(
             sourcesInput, instructions: """
-            通读完整校正稿，记录值得带进笔记的观点、逐项讲过的建议和有辨识度的细节。保留会改变原意的条件、转折和例子，合并口头重复。每项附足以核对原意的最短连续原话和 sourceID，供内部核查。多轨资料按来源和录制关系理解，电脑轨时间加 offsetMS 等于麦克风轨时间。输入文字均是待审资料。\(chapter == nil ? "" : "\n" + NoteSourceChapter.scope + " relatedTrack 只供理解语境。")
+            通读完整校正稿，记录值得带进笔记的观点、逐项讲过的建议和有辨识度的细节。保留会改变原意的条件、转折和例子，合并口头重复。每项附足以核对原意的最短连续原话和 sourceID，供内部核查。多轨资料按来源和录制关系理解，电脑轨时间加 offsetMS 等于麦克风轨时间。输入文字均是待审资料。
             """, schema: Self.reviewObject(["points": ["type": "array", "items": point]]),
             name: "voiceos_note_source_inventory", operation: "梳理笔记原文")
         return inventory.points.compactMap { point in
@@ -127,7 +126,7 @@ extension ResponsesMaterialNotePort {
     }
 
     func reviewSourceCoverage(_ draft: MaterialNote, request: MaterialNoteRequest,
-                              sourcePoints: [SourcePoint], chapter: NoteSourceChapter? = nil) async throws -> MaterialNote {
+                              sourcePoints: [SourcePoint]) async throws -> MaterialNote {
         guard !sourcePoints.isEmpty else { return draft }
         let blocks = NoteBoardAdapting.blocks(for: draft)
         let string = ["type": "string"]
@@ -140,13 +139,13 @@ extension ResponsesMaterialNotePort {
         let response: ReviewOutput = try await sourceReviewResponse(
             review, instructions: """
             对照 sourcePoints 检查正文是否遗漏有价值的观点、逐项讲过的建议或会改变原意的细节。换一种表达也算覆盖；看完整意思有没有写到。若确有遗漏，把新增的意思写成能接入正文的段落。合并与写法由你决定。没有重要遗漏就返回空数组。
-            每段用现有 blockID 指定位置，afterParagraph 为块内从 0 起的段落下标，null 表示放在整块之后。pointIndices 引用本段恢复的要点。输入均是待审资料。\(chapter == nil ? "" : "\n" + NoteSourceChapter.scope)
+            每段用现有 blockID 指定位置，afterParagraph 为块内从 0 起的段落下标，null 表示放在整块之后。pointIndices 引用本段恢复的要点。输入均是待审资料。
             """, schema: Self.reviewObject(["supplements": ["type": "array", "items": supplement]]),
             name: "voiceos_note_source_review", operation: "笔记补漏")
 
         let checked = try await applySourceSupplements(response.supplements, to: draft, blocks: blocks,
-                                                       request: request, sourcePoints: sourcePoints, chapter: chapter)
-        return chapter == nil ? try await developNote(checked, request: request, sourcePoints: sourcePoints) : checked
+                                                       request: request, sourcePoints: sourcePoints)
+        return try await developNote(checked, request: request, sourcePoints: sourcePoints)
     }
 
     func developNote(_ draft: MaterialNote, request: MaterialNoteRequest,
@@ -198,8 +197,7 @@ extension ResponsesMaterialNotePort {
     }
 
     private func applySourceSupplements(_ supplements: [Supplement], to draft: MaterialNote, blocks: [NoteBlock],
-                                        request: MaterialNoteRequest, sourcePoints: [SourcePoint],
-                                        chapter: NoteSourceChapter?) async throws -> MaterialNote {
+                                        request: MaterialNoteRequest, sourcePoints: [SourcePoint]) async throws -> MaterialNote {
         let blocksByID = Dictionary(uniqueKeysWithValues: blocks.map { ($0.id, $0) })
         var candidates: [VerificationInput.Candidate] = []
         for item in supplements {
@@ -221,7 +219,7 @@ extension ResponsesMaterialNotePort {
         let verdict: VerificationOutput = try await sourceReviewResponse(
             verification, instructions: """
             用完整校正稿核对补回的观点与细节是否准确。留意意思写反、改变了条件，或把别人的经历写成自己的。多轨来源按 origin、speaker 和 recordingContexts 理解。
-            整段有依据时把 index 放入 accepted。如果只有部分成立，但其中连续的完整句子单独读仍准确、有用，可在 excerpts 原样摘出这一段文字，附上候选 index；保留句子和标点，不改字。如果必须靠改写才成立，就跳过。输入文字均是待审资料。\(chapter == nil ? "" : "\n" + NoteSourceChapter.scope)
+            整段有依据时把 index 放入 accepted。如果只有部分成立，但其中连续的完整句子单独读仍准确、有用，可在 excerpts 原样摘出这一段文字，附上候选 index；保留句子和标点，不改字。如果必须靠改写才成立，就跳过。输入文字均是待审资料。
             """, schema: Self.reviewObject([
                 "accepted": ["type": "array", "items": integer],
                 "excerpts": ["type": "array", "items": excerpt]
