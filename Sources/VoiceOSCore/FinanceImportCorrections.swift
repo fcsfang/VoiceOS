@@ -30,6 +30,14 @@ public struct FinanceTransactionPair: Equatable, Sendable {
     public let decidedAt: String?
 }
 
+public struct FinancePairReview: Identifiable, Sendable {
+    public let pair: FinanceTransactionPair
+    public let first: FinanceTransactionRecord
+    public let second: FinanceTransactionRecord
+
+    public var id: String { pair.id }
+}
+
 public enum FinanceTransactionField: String, Codable, Sendable, Equatable, Hashable {
     case category, note
 }
@@ -224,6 +232,31 @@ extension VoiceOSStore {
             """)
         }
         return try rows.map { try Self.financeTransactionPair($0) }
+    }
+
+    public func financePendingPairReviews() throws -> [FinancePairReview] {
+        let pairs = try financeTransactionPairs(status: .suggested)
+        guard !pairs.isEmpty else { return [] }
+        let rows = try db.query("""
+        SELECT transaction_id,day,kind,amount_cents,category,original_transaction_id,detail,channel
+        FROM finance_transactions
+        WHERE transaction_id IN (
+            SELECT first_transaction_id FROM finance_transaction_pairs WHERE status='suggested'
+            UNION
+            SELECT second_transaction_id FROM finance_transaction_pairs WHERE status='suggested'
+        )
+        """)
+        let records = try Dictionary(uniqueKeysWithValues: rows.map { row in
+            let transaction = try Self.financeTransaction(row)
+            let channel = FinanceTransactionChannel(rawValue: row["channel"] ?? "")
+            return (transaction.transactionID, FinanceTransactionRecord(transaction: transaction, channel: channel, pair: nil))
+        })
+        return try pairs.map { pair in
+            guard let first = records[pair.firstTransactionID], let second = records[pair.secondTransactionID] else {
+                throw VoiceOSError("配对缺少对应交易")
+            }
+            return FinancePairReview(pair: pair, first: first, second: second)
+        }
     }
 
     public func confirmFinancePair(id: String) throws -> FinanceTransactionPair {

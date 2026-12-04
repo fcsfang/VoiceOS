@@ -206,6 +206,15 @@ public enum FinanceLedger {
 private struct StoredFinanceRecord {
     let transaction: FinanceTransaction
     let channel: String
+    let confirmedOwnTransfer: Bool
+
+    func matchesImportedKind(_ kind: FinanceTransactionKind) -> Bool {
+        if transaction.kind == kind { return true }
+        // Confirmation turns both legs into transfers. Preserve the imported
+        // signed amount and day checks while accepting the original CSV kind.
+        return confirmedOwnTransfer && transaction.kind == .transfer
+            && (kind == .expense || kind == .income)
+    }
 }
 
 private struct FinanceImportPlan {
@@ -343,7 +352,7 @@ extension VoiceOSStore {
         for transaction in candidates {
             if let existing = stored[transaction.transactionID] {
                 guard existing.transaction.day == transaction.day,
-                      existing.transaction.kind == transaction.kind,
+                      existing.matchesImportedKind(transaction.kind),
                       existing.transaction.amountCents == transaction.amountCents else {
                     return FinanceImportPlan(preflight: FinanceImportPreflight(importableCount: 0,
                                                                                duplicateCount: batchDuplicates + storedDuplicates,
@@ -379,9 +388,19 @@ extension VoiceOSStore {
         for start in stride(from: 0, to: ids.count, by: 400) {
             let chunk = Array(ids[start..<min(start + 400, ids.count)])
             let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
-            for row in try db.query("SELECT transaction_id,day,kind,amount_cents,category,original_transaction_id,detail,channel FROM finance_transactions WHERE transaction_id IN (\(placeholders))", chunk) {
-                stored[row["transaction_id"]!] = StoredFinanceRecord(transaction: try Self.financeTransaction(row),
-                                                                    channel: row["channel"] ?? "")
+            let rows = try db.query("""
+            SELECT transaction_id,day,kind,amount_cents,category,original_transaction_id,detail,channel,
+                   EXISTS (
+                     SELECT 1 FROM finance_transaction_pairs pair
+                     WHERE pair.status='confirmed' AND pair.kind='ownTransfer'
+                       AND entry.transaction_id IN (pair.first_transaction_id,pair.second_transaction_id)
+                   ) AS confirmed_own_transfer
+            FROM finance_transactions entry WHERE transaction_id IN (\(placeholders))
+            """, chunk)
+            for row in rows {
+                stored[row["transaction_id"]!] = StoredFinanceRecord(
+                    transaction: try Self.financeTransaction(row), channel: row["channel"] ?? "",
+                    confirmedOwnTransfer: row["confirmed_own_transfer"] == "1")
             }
         }
         return stored
