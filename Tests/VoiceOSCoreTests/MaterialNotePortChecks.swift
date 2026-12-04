@@ -3,13 +3,20 @@ import XCTest
 
 private struct NoteResponseTransport: ModelHTTPTransport {
     let body: [String: Any]
+    var allowsSourceInventory = true
     var checkRequest: (@Sendable (URLRequest) throws -> Void)? = nil
     func send(_ request: URLRequest) async throws -> ModelHTTPReply {
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
         let name = (payload["text"] as? [String: Any])?["format"] as? [String: Any]
-        let isReview = name?["name"] as? String == "voiceos_note_source_inventory"
-        if !isReview { try checkRequest?(request) }
-        let result = isReview ? ["points": []] : body
+        let operation = name?["name"] as? String
+        let result: [String: Any]
+        if operation == "voiceos_note_source_inventory" {
+            XCTAssertTrue(allowsSourceInventory, "长稿应直接写章稿")
+            result = ["points": []]
+        } else {
+            try checkRequest?(request)
+            result = operation == "voiceos_note_development" ? ["additions": []] : body
+        }
         let text = String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self)
         let envelope: [String: Any] = ["status": "completed", "id": "note-response-1",
             "output": [["type": "message", "role": "assistant", "status": "completed",
@@ -206,8 +213,85 @@ final class MaterialNotePortChecks: XCTestCase {
         let note = try await port.writeNote(.init(members: [source]))
         let paragraphs = try XCTUnwrap(note.blocks?.first?.paragraphs)
         XCTAssertEqual(paragraphs.map(\.text), ["我想先做好产品。", "下次会先请同事试用。", "方向仍由我决定。"])
-        XCTAssertEqual(paragraphs[1].anchors.last?.spanID, "s3")
-        XCTAssertEqual(paragraphs[1].anchors.first?.transcriptVersionID, "v1")
+        XCTAssertTrue(paragraphs[1].anchors.isEmpty)
+    }
+
+    func testNoteDevelopsTheIdeaInBodyAndKeepsOptionalAnnotations() async throws {
+        let source = member("a", "录音", version: "v1",
+                            transcript: "愿望是不上班也有收入。完成前不能公开。下次先请同事试用。",
+                            spans: [("s3", "下次先请同事试用。")])
+        let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
+                                                apiKey: "fixture", model: "fixture",
+                                                transport: SourceReviewTransport(learningOnly: true))
+        let note = try await port.writeNote(.init(members: [source]))
+        let blocks = try XCTUnwrap(note.blocks)
+        XCTAssertEqual(blocks.map(\.kind), ["text"])
+        let paragraphs = try XCTUnwrap(blocks[0].paragraphs)
+        XCTAssertEqual(paragraphs.map(\.text), ["我想先做好产品。", "把同事试用当成检验假设的办法。", "方向仍由我决定。"])
+        XCTAssertTrue(paragraphs.allSatisfy { $0.anchors.isEmpty })
+        XCTAssertEqual(paragraphs.first?.annotations?.first?.text, "把产品做好。")
+        XCTAssertEqual(paragraphs.last?.annotations?.first?.text, "先想清什么决定该由自己做。")
+    }
+
+    func testLongNoteKeepsSourceOrderAndRejectsAnchorsOutsideTheirChapter() async throws {
+        let first = String(repeating: "甲", count: 1_755) + "相同的话。仅首章原话。"
+        let last = String(repeating: "乙", count: 4_240) + "相同的话。仅末章原话。"
+        let firstEnd = first.unicodeScalars.count
+        let source = MaterialNoteMember(sourceID: "a", title: "长录音", transcriptVersionID: "long-v1",
+            transcript: first + last, spans: [
+                .init(id: "first", startMS: 0, endMS: 1000, text: first, textRange: 0..<firstEnd),
+                .init(id: "last", startMS: 5000, endMS: 6000, text: last,
+                      textRange: firstEnd..<(firstEnd + last.unicodeScalars.count))
+            ])
+        let request = MaterialNoteRequest(members: [source])
+        let chapters = try XCTUnwrap(NoteSourceChapter.split(request))
+        XCTAssertEqual(chapters.count, 2)
+        XCTAssertEqual(chapters.map(\.member.transcript), [first, last])
+        XCTAssertTrue(chapters[1].before.contains("仅首章原话。"))
+
+        let body: [String: Any] = ["title": "长稿", "blocks": [[
+            "kind": "text", "paragraphs": [["text": "这章的内容", "quotes": [
+                ["sourceID": "a", "quote": "相同的话。"],
+                ["sourceID": "a", "quote": "仅首章原话。"],
+                ["sourceID": "a", "quote": "仅末章原话。"]
+            ]]]
+        ]]]
+        let finalReview = expectation(description: "通读收到按顺序拼好的章稿")
+        let transport = NoteResponseTransport(body: body, allowsSourceInventory: false) { request in
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            let format = (payload["text"] as? [String: Any])?["format"] as? [String: Any]
+            guard format?["name"] as? String == "voiceos_note_development" else { return }
+            let messages = try XCTUnwrap(payload["input"] as? [[String: String]])
+            let input = try XCTUnwrap(messages.first?["content"])
+            let review = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
+            let draft = try XCTUnwrap(review["draft"] as? [String: Any])
+            let chapters = try XCTUnwrap(draft["blocks"] as? [[String: Any]])
+            XCTAssertEqual(chapters.compactMap { $0["id"] as? String }, ["chapter-0-b0", "chapter-1-b0"])
+            XCTAssertEqual((review["sourcePoints"] as? [Any])?.count, 0)
+            finalReview.fulfill()
+        }
+        let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
+                                                 apiKey: "fixture", model: "fixture-model", transport: transport)
+        let note = try await port.writeNote(request)
+        await fulfillment(of: [finalReview], timeout: 1)
+        let blocks = try XCTUnwrap(note.blocks)
+        XCTAssertEqual(blocks.map(\.id), ["chapter-0-b0", "chapter-1-b0"])
+        XCTAssertEqual(blocks.map { $0.paragraphs?.first?.anchors.compactMap(\.spanID) }, [["first", "first"], ["last", "last"]])
+    }
+
+    func testLongPairedTrackStillIdentifiesTheOtherSpeakerInChapterContext() throws {
+        let host = member("host", "主持人提问", version: "host-v1",
+                          transcript: String(repeating: "主持人提问。", count: 250), spans: [])
+        let guest = MaterialNoteMember(sourceID: "guest", title: "嘉宾回答", transcriptVersionID: "guest-v1",
+            transcript: String(repeating: "嘉宾逐一回答。", count: 720), spans: [], origin: "external", speaker: "unknown")
+        let pair = RecordingContext(personalSourceID: host.sourceID, externalSourceID: guest.sourceID,
+            sessionID: "interview", offsetMS: 0, personalVersionID: "host-v1", externalVersionID: "guest-v1",
+            personalPolicyVersion: 1, externalPolicyVersion: 1)
+        let chapters = try XCTUnwrap(NoteSourceChapter.split(.init(members: [host, guest], recordingContexts: [pair])))
+        XCTAssertEqual(chapters.first?.relatedTrack?.title, guest.title)
+        XCTAssertEqual(chapters.first?.relatedTrack?.speaker, guest.speaker)
+        XCTAssertEqual(chapters.first?.relatedTrack?.excerpt, String(guest.transcript.prefix(800)))
+        XCTAssertEqual(chapters.dropFirst().first?.relatedTrack?.excerpt, host.transcript)
     }
 
     func test身份包含provider模型与固定版本() throws {
@@ -215,13 +299,15 @@ final class MaterialNotePortChecks: XCTestCase {
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v9")
-        XCTAssertEqual(port.identity.schemaVersion, "note-v5")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v15")
+        XCTAssertEqual(port.identity.schemaVersion, "note-v6")
     }
 }
 
 private actor SourceReviewTransport: ModelHTTPTransport {
+    let learningOnly: Bool
     private var calls = 0
+    init(learningOnly: Bool = false) { self.learningOnly = learningOnly }
 
     func send(_ request: URLRequest) async throws -> ModelHTTPReply {
         calls += 1
@@ -230,22 +316,29 @@ private actor SourceReviewTransport: ModelHTTPTransport {
         let body: [String: Any]
         switch format?["name"] as? String {
         case "voiceos_material_note":
+            let repeatNotes = learningOnly ? [["kind": "reflection", "text": "把产品做好。"]] : []
+            let otherNotes = learningOnly ? [["kind": "reflection", "text": "先想清什么决定该由自己做。"]] : []
             body = ["title": "产品方向", "blocks": [["kind": "text", "paragraphs": [
-                ["text": "我想先做好产品。", "quotes": []],
-                ["text": "方向仍由我决定。", "quotes": []]
+                ["text": "我想先做好产品。", "annotations": repeatNotes],
+                ["text": "方向仍由我决定。", "annotations": otherNotes]
             ]]]]
         case "voiceos_note_source_inventory":
             let inputs = try XCTUnwrap(payload["input"] as? [[String: String]])
             let content = try XCTUnwrap(inputs.first?["content"])
             let inventory = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
             XCTAssertNil(inventory["draft"])
+            let sources = try XCTUnwrap(inventory["sources"] as? [[String: Any]])
+            XCTAssertEqual(sources.compactMap { $0["sourceID"] as? String }, ["1"])
             body = ["points": [
-                ["point": "不上班也有收入。", "quotes": [["sourceID": "a", "quote": "愿望是不上班也有收入。"]]],
-                ["point": "先请同事试用。", "quotes": [["sourceID": "a", "quote": "下次先请同事试用。"]]],
-                ["point": "可以公开。", "quotes": [["sourceID": "a", "quote": "完成前可以公开。"]]]
+                ["point": "不上班也有收入。", "quotes": [["sourceID": "1", "quote": "愿望是不上班也有收入。"]]],
+                ["point": "先请同事试用。", "quotes": [["sourceID": "1", "quote": "下次先请同事试用。"]]],
+                ["point": "可以公开。", "quotes": [["sourceID": "1", "quote": "完成前可以公开。"]]]
             ]]
         case "voiceos_note_source_review":
-            XCTAssertEqual(calls, 3)
+            if learningOnly {
+                body = ["supplements": []]
+                break
+            }
             body = ["supplements": [
                 ["blockID": "b0", "afterParagraph": 0, "text": "不上班就失去收入。下次会先请同事试用。",
                  "pointIndices": [0, 1]],
@@ -254,8 +347,16 @@ private actor SourceReviewTransport: ModelHTTPTransport {
                 ["blockID": "b0", "afterParagraph": 0, "text": "完成前可以公开。",
                  "pointIndices": [2]]
             ]]
+        case "voiceos_note_development":
+            if learningOnly {
+                body = ["additions": [[
+                    "blockID": "b0", "afterParagraph": 0, "text": "把同事试用当成检验假设的办法。"
+                ]]]
+            } else {
+                body = ["additions": "invalid optional model output"]
+            }
         case "voiceos_note_source_verification":
-            XCTAssertEqual(calls, 4)
+            XCTAssertFalse(learningOnly)
             let inputs = try XCTUnwrap(payload["input"] as? [[String: String]])
             let content = try XCTUnwrap(inputs.first?["content"])
             let verification = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])

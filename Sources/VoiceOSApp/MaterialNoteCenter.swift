@@ -248,7 +248,8 @@ extension ControlCenter {
         return record.spans.compactMap { span in
             guard span.textStart >= 0, span.textStart < span.textEnd, span.textEnd <= scalars.count else { return nil }
             return MaterialNoteSpan(id: span.id, startMS: span.startMS, endMS: span.endMS,
-                                    text: String(String.UnicodeScalarView(scalars[span.textStart..<span.textEnd])))
+                                    text: String(String.UnicodeScalarView(scalars[span.textStart..<span.textEnd])),
+                                    textRange: span.textStart..<span.textEnd)
         }
     }
 

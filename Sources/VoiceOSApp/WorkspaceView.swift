@@ -845,7 +845,8 @@ struct WorkspaceView: View {
     @ViewBuilder private func noteReadingPage(_ id: String) -> some View {
         if let source = model.sourcePageIndex.recordsByID[id] {
             MaterialNoteReadingView(model: model, source: source,
-                openSource: { id in openSourceOriginal(id) }, openTask: { go(.task($0)) },
+                openSource: { id in openSourceOriginal(id) }, openSourceAnchor: openNoteSourceAnchor,
+                openTask: { go(.task($0)) },
                 openDiscussion: { conv in Task { await openSavedDiscussion(conv) } },
                 openHistoryNote: { go(.note($0)) }, backToNotes: { back() },
                 hasNote: $notePageHasNote,
@@ -1087,7 +1088,7 @@ struct WorkspaceView: View {
                     if let source=model.sourcePageIndex.recordsByID[id] {
                         if source.isTrashed { TrashedMaterialView(model:model,source:source) }
                         else {
-                            WorkspaceSourceView(model:model,source:source,openTask:{ go(.task($0)) },openDelivery:{ go(.delivery($0)) },openDiscussion:{ id in Task { await openSavedDiscussion(id) } },openSource:{ go(.source($0)) },openInitiation:{ id in
+                            WorkspaceSourceView(model:model,source:source,openTask:{ go(.task($0)) },openDelivery:{ go(.delivery($0)) },openDiscussion:{ id in Task { await openSavedDiscussion(id) } },openSource:{ go(.source($0)) },openSourceAnchor:openNoteSourceAnchor,openInitiation:{ id in
                                 model.initiationSourceID = id
                                 model.initiationText = model.sourcePageIndex.recordsByID[id]?.transcript ?? ""
                                 go(.initiate)
@@ -2378,6 +2379,13 @@ struct WorkspaceView: View {
     private func openClaimSource(_ claim: CandidateClaim) {
         guard let reference = claim.references.first else { return }
         openSourceOriginal(reference.sourceID, spanID: reference.spanID)
+    }
+
+    private func openNoteSourceAnchor(_ anchor: MaterialNote.Anchor) {
+        guard let source = model.sourcePageIndex.recordsByID[anchor.sourceID],
+              source.state == "saved" else { return }
+        let currentSpan = anchor.transcriptVersionID == source.transcriptVersionID ? anchor.spanID : nil
+        openSourceOriginal(anchor.sourceID, spanID: currentSpan)
     }
 
     private func openSourceOriginal(_ sourceID: String, spanID: String? = nil) {
