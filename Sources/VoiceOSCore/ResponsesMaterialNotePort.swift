@@ -257,19 +257,38 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
         let data = try JSONSerialization.data(withJSONObject: payload)
         let request = endpoint.request(body: data, timeout: deadline)
         let transport = self.transport
-        let response = try await withModelDeadline(seconds: deadline, operation: operation) {
-            if let streaming = transport as? DirectStreamingModelHTTPTransport {
-                return try await streaming.send(request, onTextDelta: onTextDelta)
+        return try await withModelDeadline(seconds: deadline, operation: operation) {
+            for attempt in 0...1 {
+                try Task.checkCancellation()
+                let response: ModelHTTPReply
+                if let streaming = transport as? DirectStreamingModelHTTPTransport {
+                    // A retry must not append its new JSON to the failed attempt's preview parser.
+                    response = try await streaming.send(request, onTextDelta: attempt == 0 ? onTextDelta : nil)
+                } else {
+                    response = try await transport.send(request)
+                }
+                guard response.status == 200 else {
+                    throw VoiceOSError(operation + " HTTP \(response.status)，可重试；原资料保留")
+                }
+                let envelope: ResponsesEnvelope
+                do {
+                    envelope = try ResponsesEnvelope.parse(response.body, terminalFailureDelivery: .typed)
+                } catch ResponsesTerminalFailure.failed(let summary, let code, let inputTokens, let outputTokens) {
+                    guard attempt == 0, code == "server_error" else {
+                        throw ModelPortFailure.rejected(summary, inputTokens: inputTokens, outputTokens: outputTokens)
+                    }
+                    // The service explicitly ended this request. Retry just this stage, not the note.
+                    try await Task.sleep(for: .seconds(5))
+                    continue
+                }
+                guard let body = try JSONSerialization.jsonObject(with: response.body) as? [String: Any],
+                      let id = body["id"] as? String, !id.isEmpty else {
+                    throw VoiceOSError(operation + "没有完整返回，未保存")
+                }
+                return envelope
             }
-            return try await transport.send(request)
-        }
-        guard response.status == 200 else { throw VoiceOSError(operation + " HTTP \(response.status)，可重试；原资料保留") }
-        let envelope = try ResponsesEnvelope.parse(response.body)
-        guard let body = try JSONSerialization.jsonObject(with: response.body) as? [String: Any],
-              let id = body["id"] as? String, !id.isEmpty else {
             throw VoiceOSError(operation + "没有完整返回，未保存")
         }
-        return envelope
     }
 }
 
