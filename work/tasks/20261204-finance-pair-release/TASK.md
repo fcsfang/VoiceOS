@@ -1,10 +1,10 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-04
 updated: 2026-12-04
 branch: codex/finance-review-release-20261204
 parent: origin/main@17c7f774
-pr: -
+pr: 287
 owner: codex
 ---
 
