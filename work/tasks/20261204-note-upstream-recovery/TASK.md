@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-04
 updated: 2026-12-04
-branch: codex/note-upstream-recovery-20261204
-pr: -
+branch: codex/note-retry-release-20261204
+pr: 288
 owner: dot
 ---
 # 自动笔记遇到服务端临时失败时接着完成
