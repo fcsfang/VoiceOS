@@ -115,18 +115,21 @@ extension ControlCenter {
             let recordingContexts = memberIDs.compactMap {
                 MaterialNoteGating.recordingContext(sourceID: $0, catalog: catalog)
             }.filter { memberSet.contains($0.externalSourceID) }
-            let note = try await port.writeNote(MaterialNoteRequest(members: noteMembers,
-                recordingContexts: recordingContexts, actions: actionRefs, claims: claimRefs)) { [weak self] paragraphs in
-                    await self?.showNoteDraft(paragraphs, runKey: runKey, token: token)
-                }
-            try Task.checkCancellation()
-            let identity = port.identity
-            // 快照比对与保存同在一个 actor 回合内，校验后到落库之间不会再有
-            // 转写或许可变化挤进来。
-            let saved = try await store.saveMaterialNote(
-                memberSourceIDs: memberIDs, note: note, transcriptVersions: versions,
-                modelIdentity: identity.provider + " / " + identity.model + " / " + identity.promptVersion + " / " + identity.schemaVersion,
-                ifMembersStillMatch: snapshots, replacing: base?.id)
+            let saved = try await measureProcessing(.note, sourceIDs: memberIDs,
+                                                       outcome: { $0 == nil ? .failed : .completed }) {
+                let note = try await port.writeNote(MaterialNoteRequest(members: noteMembers,
+                    recordingContexts: recordingContexts, actions: actionRefs, claims: claimRefs)) { [weak self] paragraphs in
+                        await self?.showNoteDraft(paragraphs, runKey: runKey, token: token)
+                    }
+                try Task.checkCancellation()
+                let identity = port.identity
+                // 快照比对与保存同在一个 actor 回合内，校验后到落库之间不会再有
+                // 转写或许可变化挤进来。
+                return try await store.saveMaterialNote(
+                    memberSourceIDs: memberIDs, note: note, transcriptVersions: versions,
+                    modelIdentity: identity.provider + " / " + identity.model + " / " + identity.promptVersion + " / " + identity.schemaVersion,
+                    ifMembersStillMatch: snapshots, replacing: base?.id)
+            }
             // 新笔记立刻进入首页缓存，生成后第一次返回首页就能用笔记标题渲染。
             if let saved { materialNoteRows[VoiceOSStore.materialNoteExpressionKey(memberIDs)] = saved }
             if saved != nil { materialNotePresence[sourceID] = true }

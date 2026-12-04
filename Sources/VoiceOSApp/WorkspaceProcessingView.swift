@@ -114,8 +114,11 @@ extension ControlCenter {
     var workspaceProcessingHasScheduledRetry: Bool {
         workspaceFailedFollowups.contains { $0.retryAt != nil }
     }
+    var workspaceMaterialProcessingCount: Int {
+        processingTraces.values.count { $0.values.contains { $0.status == .running } }
+    }
     var workspaceProcessingBarVisible: Bool {
-        workspaceProcessingTitle != nil || workspaceProcessingHasScheduledRetry
+        workspaceProcessingTitle != nil || workspaceMaterialProcessingCount > 0 || workspaceProcessingHasScheduledRetry
     }
     var workspaceProcessingSourceID: String? { pausedActionBatch?.currentSourceID ?? transcriptReviewSourceID ?? processingActivity?.sourceID ?? understandingSource ?? fullRecordingSourceID }
     var workspaceUnfinishedIntents: [ExpressionProcessingIntentRecord] {
@@ -213,6 +216,7 @@ struct WorkspaceProcessingBar: View {
     @State private var confirmingDiscard = false
     var body: some View {
         let status = model.workspaceProcessingStatus
+        let activeMaterials = model.workspaceMaterialProcessingCount
         HStack(spacing:12) {
             if let title = model.workspaceProcessingTitle {
                 ProgressView().controlSize(.small)
@@ -220,6 +224,9 @@ struct WorkspaceProcessingBar: View {
                     Text(title).vosFont(WorkspaceText.rowTitle).lineLimit(1)
                     if let id=model.workspaceProcessingSourceID,let source=model.sourcePageIndex.recordsByID[id] { Text(source.displayTitle).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).lineLimit(1) }
                 }
+            } else if activeMaterials > 0 {
+                ProgressView().controlSize(.small)
+                Text("正在处理 \(activeMaterials) 份材料").vosFont(WorkspaceText.rowTitle)
             } else if model.workspaceProcessingHasScheduledRetry {
                 WorkspaceBadge(text:"等待自动重试", tone:.warning)
             } else { Text(status.title).foregroundStyle(palette.secondaryText).lineLimit(1) }
@@ -290,6 +297,9 @@ struct WorkspaceProcessingView: View {
                 let showInbox = !inbox.folders.isEmpty || !inbox.pendingItems.isEmpty || !inbox.folderErrors.isEmpty
                 let showModelStatus=model.initialized
                 WorkspacePageHeading(eyebrow:"后台处理",title:"进度与需要查看的事项",subtitle:"保持应用运行即可继续处理；原文、处理结果与历史分别保留。")
+                MaterialProcessingTimeline(model: model, intents: attention.unfinishedIntents, requests: waiting,
+                                           reviewSources: reviewSources, failedSources: failedSources,
+                                           openSource: openSource)
                 ReverifyControls(model:model)
                 if let title = model.workspaceProcessingTitle {
                     WorkspaceCard {
@@ -305,7 +315,7 @@ struct WorkspaceProcessingView: View {
                             }
                         }
                     }
-                } else {
+                } else if model.workspaceMaterialProcessingCount == 0 {
                     WorkspaceBadge(text:WorkspaceProcessingStatus.idleTitle, tone:.neutral)
                 }
                 if !quarantinedSources.isEmpty {

@@ -73,7 +73,7 @@ extension VoiceOSStore {
     @discardableResult
     public func cancelRecordingProcessingRequest(id: String) throws -> Bool {
         guard let row = try db.query("SELECT * FROM recording_processing_requests WHERE id=?", [id]).first else { throw VoiceOSError("录音处理请求不存在") }
-        guard ["waiting","enqueued"].contains(row["state"] ?? "") else { return false }
+        guard ["waiting","blocked","enqueued"].contains(row["state"] ?? "") else { return false }
         if let batchID=try db.query("SELECT batch_id FROM recording_segment_plans WHERE id=?",[id]).first?["batch_id"] ?? db.query("SELECT id FROM segmented_processing_batches WHERE command_id=?",["record-segment:"+id]).first?["id"] {
             let batch=try segmentedProcessingBatch(id:batchID)
             guard batch.state == .queued,try db.query("SELECT association_state FROM recording_segment_plans WHERE id=?",[id]).first?["association_state"] == nil else { return false }

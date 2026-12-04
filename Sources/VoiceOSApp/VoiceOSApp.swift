@@ -579,6 +579,7 @@ final class ControlCenter: ObservableObject {
     @Published var attempts: [String: [ModelAttemptRecord]] = [:]
     @Published var processingIntents: [ExpressionProcessingIntentRecord] = []
     @Published var processingActivity: WorkspaceProcessingActivity?
+    @Published var processingTraces: [String: [MaterialProcessingStage: MaterialStageTrace]] = [:]
     @Published var recordingRequests: [RecordingProcessingRequest] = []
     @Published var segmentationPlan: TranscriptSegmentationPlan?
     @Published var segmentationStatus = ""
@@ -2077,7 +2078,7 @@ final class ControlCenter: ObservableObject {
         if try await store.sourceRecord(id:externalID)?.jobState == "failed" {
             try await store.retryTranscription(sourceID:externalID)
         }
-        try await store.processTranscriptions(using:externalSpeech,sourceIDs:[externalID])
+        try await processSourceTranscription(externalID, using: externalSpeech, store: store)
         try Task.checkCancellation()
         guard let external=try await store.sourceRecord(id: externalID) else { throw VoiceOSError("节目音轨尚未保存") }
         if reportsProgress() { fullRecordingLog=nil }
@@ -2257,7 +2258,7 @@ final class ControlCenter: ObservableObject {
         if try await store.sourceRecord(id:id)?.jobState == "failed" {
             try await store.retryTranscription(sourceID:id)
         }
-        try await store.processTranscriptions(using:speech,sourceIDs:[id])
+        try await processSourceTranscription(id, using: speech, store: store)
         try Task.checkCancellation()
         guard let record=try await store.sourceRecord(id: id) else { throw VoiceOSError("本人音轨尚未保存") }
         guard record.jobState == "completed",let version=record.transcriptVersionID else { throw VoiceOSError(record.error ?? "完整录音转写尚未完成") }
@@ -2266,8 +2267,10 @@ final class ControlCenter: ObservableObject {
             let folder=staging.appendingPathComponent(version).appendingPathComponent(id)
             _ = try await store.writeOrganizingInput(sourceID:id,to:folder)
             if reportsProgress() { setFullRecordingStatus("正在校正完整转写，保留每段原音与时间…") }
-            try await FullRecordingOrganizer.organize(folder:folder,script:script,python:speech.pythonExecutable,modelEnvironment:configuration,log:log,reviewTranscriptOnly:true)
-            _ = try await store.applyTranscriptQualityResult(sourceID:id,expectedVersionID:version,from:folder)
+            try await measureProcessing(.correction, sourceIDs: [id]) {
+                try await FullRecordingOrganizer.organize(folder:folder,script:script,python:speech.pythonExecutable,modelEnvironment:configuration,log:log,reviewTranscriptOnly:true)
+                _ = try await store.applyTranscriptQualityResult(sourceID:id,expectedVersionID:version,from:folder)
+            }
             try? await store.clearTranscriptionReviewFailure(sourceID: id)
         }
         try await prepareRecordingContext(input:entry.url,media:media,personalSourceID:id,personalTrack:track,staging:staging,speech:speech,reportsProgress:reportsProgress)
@@ -2398,21 +2401,24 @@ final class ControlCenter: ObservableObject {
             if try await store.completeUnchangedSingleRecording(expression) { return }
             try Task.checkCancellation()
             fullRecordingSourceID=expression.sourceIDs.first
-            let digest=expression.digest
-            let base=root.appendingPathComponent("整理/连续表达/"+expression.id+"/"+digest)
-            var folders:[URL]=[]
-            for (index,id) in expression.sourceIDs.enumerated() {
-                let folder=base.appendingPathComponent(String(format:"%03d-",index+1)+id)
-                _ = try await store.writeOrganizingInput(sourceID:id,to:folder)
-                folders.append(folder)
+            let base = try await measureProcessing(.understanding, sourceIDs: expression.sourceIDs) {
+                let digest=expression.digest
+                let base=root.appendingPathComponent("整理/连续表达/"+expression.id+"/"+digest)
+                var folders:[URL]=[]
+                for (index,id) in expression.sourceIDs.enumerated() {
+                    let folder=base.appendingPathComponent(String(format:"%03d-",index+1)+id)
+                    _ = try await store.writeOrganizingInput(sourceID:id,to:folder)
+                    folders.append(folder)
+                }
+                _ = try await store.writeExistingTaskInput(to:base.appendingPathComponent("已有任务.json"),excludingSourceIDs:expression.sourceIDs)
+                try JSONEncoder().encode(expression).write(to:base.appendingPathComponent("连续表达.json"),options:.atomic)
+                let log=base.appendingPathComponent("处理日志.txt");fullRecordingLog=log
+                setFullRecordingStatus("正在整体理解“"+expression.title+"”的 \(folders.count) 段录音…")
+                try await FullRecordingOrganizer.organize(folders:folders,script:script,python:speech.pythonExecutable,modelEnvironment:modelEnvironment,log:log)
+                _ = try await store.ingestOrganizedPodcast(at:base,allowReminderWrites:false,requireAPIReview:true)
+                try await store.finishRecordingExpression(expression,using:grouping)
+                return base
             }
-            _ = try await store.writeExistingTaskInput(to:base.appendingPathComponent("已有任务.json"),excludingSourceIDs:expression.sourceIDs)
-            try JSONEncoder().encode(expression).write(to:base.appendingPathComponent("连续表达.json"),options:.atomic)
-            let log=base.appendingPathComponent("处理日志.txt");fullRecordingLog=log
-            setFullRecordingStatus("正在整体理解“"+expression.title+"”的 \(folders.count) 段录音…")
-            try await FullRecordingOrganizer.organize(folders:folders,script:script,python:speech.pythonExecutable,modelEnvironment:modelEnvironment,log:log)
-            _ = try await store.ingestOrganizedPodcast(at:base,allowReminderWrites:false,requireAPIReview:true)
-            try await store.finishRecordingExpression(expression,using:grouping)
             fullRecordingOutput=base
             for id in expression.sourceIDs {
                 _ = try await store.enqueueRecordingFollowup(sourceID:id)
@@ -2518,7 +2524,7 @@ final class ControlCenter: ObservableObject {
                     try await store.retryTranscription(sourceID: id)
                     speech.progressLog = log
                     setFullRecordingStatus("Qwen 正在本地转写完整音轨…")
-                    try await store.processTranscriptions(using: speech, sourceIDs: [id])
+                    try await processSourceTranscription(id, using: speech, store: store)
                     if let failed = try await store.sourceRecord(id: id), failed.jobState == "failed" {
                         throw VoiceOSError(failed.error ?? "本地转写未完成；已保存的分段进度保留")
                     }
@@ -2639,7 +2645,7 @@ final class ControlCenter: ObservableObject {
             let log = folder.appendingPathComponent("Qwen转写日志.txt")
             speech.progressLog = log; fullRecordingLog = log
             setFullRecordingStatus("Qwen 正在本地转写整段口述…")
-            try await store.processTranscriptions(using: speech, sourceIDs: [sourceID])
+            try await processSourceTranscription(sourceID, using: speech, store: store)
             if let failed = try await store.sourceRecord(id: sourceID), failed.jobState == "failed" {
                 throw VoiceOSError(failed.error ?? "本地转写未完成；已保存的分段进度保留")
             }
@@ -2669,15 +2675,19 @@ final class ControlCenter: ObservableObject {
         _ = try await store.writeExistingTaskInput(to: base.appendingPathComponent("已有任务.json"), excludingSourceIDs: [sourceID])
         let log = base.appendingPathComponent("处理日志.txt"); fullRecordingLog = log
         setFullRecordingStatus("AI 正在直接校正完整逐字稿…")
-        try await FullRecordingOrganizer.organize(folder: folder, script: script, python: speech.pythonExecutable, modelEnvironment: modelEnvironment, log: log, reviewTranscriptOnly: true)
-        try Task.checkCancellation()
-        _ = try await store.applyTranscriptQualityResult(sourceID: sourceID, expectedVersionID: version, from: folder)
+        try await measureProcessing(.correction, sourceIDs: [sourceID]) {
+            try await FullRecordingOrganizer.organize(folder: folder, script: script, python: speech.pythonExecutable, modelEnvironment: modelEnvironment, log: log, reviewTranscriptOnly: true)
+            try Task.checkCancellation()
+            _ = try await store.applyTranscriptQualityResult(sourceID: sourceID, expectedVersionID: version, from: folder)
+        }
         try? await store.clearTranscriptionReviewFailure(sourceID: sourceID)
         await refresh()
         setFullRecordingStatus("全文校正已保存，正在整理观点、任务与已有任务的接续…")
-        try await FullRecordingOrganizer.organize(folder: folder, script: script, python: speech.pythonExecutable, modelEnvironment: modelEnvironment, log: log)
-        try Task.checkCancellation()
-        let count = try await store.ingestOrganizedPodcast(at: base, allowReminderWrites: reminderAccess?.enabled == true && reminderAccess?.title == "VoiceOS", requireAPIReview: true)
+        let count = try await measureProcessing(.understanding, sourceIDs: [sourceID]) {
+            try await FullRecordingOrganizer.organize(folder: folder, script: script, python: speech.pythonExecutable, modelEnvironment: modelEnvironment, log: log)
+            try Task.checkCancellation()
+            return try await store.ingestOrganizedPodcast(at: base, allowReminderWrites: reminderAccess?.enabled == true && reminderAccess?.title == "VoiceOS", requireAPIReview: true)
+        }
         fullRecordingCount = count
         fullRecordingOutput = base
         fullRecordingCompletedSourceID = sourceID
@@ -2854,7 +2864,10 @@ final class ControlCenter: ObservableObject {
                     status = intent.state == .queued ? "个人表达已排队 · 原始录音仍在本机" : "已有处理回执：\(workspaceStateLabel(intent.state.rawValue))；未重复排队"
                     scheduleProcessing()
                 } else {
-                    let result = try await store.continueSourceUnderstanding(sourceID: record.id, using: port)
+                    let result = try await measureProcessing(.understanding, sourceIDs: [record.id],
+                                                             outcome: { Self.sourceUnderstandingOutcome($0) }) {
+                        try await store.continueSourceUnderstanding(sourceID: record.id, using: port)
+                    }
                     await applyUnderstandingContinuation(result, sourceID: record.id)
                 }
             } catch { status = error.localizedDescription }
@@ -2883,7 +2896,10 @@ final class ControlCenter: ObservableObject {
                     batch=try await store.enqueueSegmentedProcessingBatch(scope,commandID:"segmented-understand:"+record.id+":"+scope.contentDigest,extraction:extraction.configuration,aggregation:aggregation.configuration)
                 }
                 segmentedBatches=try await store.segmentedProcessingBatches()
-                let result=try await store.processSegmentedCognition(batchID:batch.id,extraction:extraction,aggregation:aggregation)
+                let result = try await measureProcessing(.understanding, sourceIDs: [record.id],
+                                                         outcome: { $0.claimIDs == nil ? Self.processingBatchOutcome($0.state) : .completed }) {
+                    try await store.processSegmentedCognition(batchID:batch.id,extraction:extraction,aggregation:aggregation)
+                }
                 if let ids=result.claimIDs {
                     status="长表达认知已保存 · \(ids.count) 条候选；正在核对历史关联"
                     await associateUnderstoodExpression(record.id,segmentedBatchID:batch.id)
@@ -2910,7 +2926,10 @@ final class ControlCenter: ObservableObject {
             do {
                 let fresh=try await store.retryRejectedSegmentedBatch(id:batch.id,extraction:extraction.configuration,aggregation:aggregation.configuration)
                 segmentedBatches=try await store.segmentedProcessingBatches()
-                let result=try await store.processSegmentedCognition(batchID:fresh.id,extraction:extraction,aggregation:aggregation)
+                let result = try await measureProcessing(.understanding, sourceIDs: [sourceID],
+                                                         outcome: { $0.claimIDs == nil ? Self.processingBatchOutcome($0.state) : .completed }) {
+                    try await store.processSegmentedCognition(batchID:fresh.id,extraction:extraction,aggregation:aggregation)
+                }
                 if let ids=result.claimIDs {
                     status="长表达认知已保存 · \(ids.count) 条候选；正在核对历史关联"
                     await associateUnderstoodExpression(sourceID,segmentedBatchID:fresh.id)
@@ -3489,7 +3508,7 @@ final class ControlCenter: ObservableObject {
         if let selectedSpeech = speechPort {
             for sourceID in (try? await store.queuedTranscriptionSourceIDs()) ?? [] {
                 processingActivity = .init(sourceID: sourceID, label: "正在本地转写")
-                do { try await store.processTranscriptions(using: selectedSpeech, sourceIDs: [sourceID]) }
+                do { try await processSourceTranscription(sourceID, using: selectedSpeech, store: store) }
                 catch { status = error.localizedDescription }
                 await refresh()
             }
@@ -3518,7 +3537,12 @@ final class ControlCenter: ObservableObject {
                     guard let batchID=request.segmentedBatchID,try await store.segmentedProcessingBatch(id:batchID).state == .queued else { continue }
                     processingActivity = .init(sourceID: request.sourceID, label: "正在分段理解与核对关联")
                     await refresh() // Publish the durable batch before the first model await.
-                    try await store.processRecordingSegmentPlan(requestID:request.id,extraction:extraction,aggregation:aggregation,retrieval:semanticRetrieval ?? retrieval,semantic:semanticRetrieval != nil,association:textModels?.association)
+                    _ = try await measureProcessing(.understanding, sourceIDs: [request.sourceID],
+                                                      outcome: { $0 }) {
+                        try await store.processRecordingSegmentPlan(requestID:request.id,extraction:extraction,aggregation:aggregation,retrieval:semanticRetrieval ?? retrieval,semantic:semanticRetrieval != nil,association:textModels?.association)
+                        if try await store.segmentedCognitiveClaimIDs(batchID: batchID) != nil { return .completed }
+                        return Self.processingBatchOutcome(try await store.segmentedProcessingBatch(id: batchID).state)
+                    }
                     requestReminderRefresh()
                 }
             } catch { status=error.localizedDescription }
@@ -3536,7 +3560,10 @@ final class ControlCenter: ObservableObject {
         while let intent = try? await store.processingIntents().first(where: { $0.state == .queued }) {
             processingActivity = .init(sourceID: intent.sourceID, label: "正在理解与关联")
             do {
-                let result = try await store.runExpressionProcessingIntent(id: intent.id, retrieval: local, cognitionPort: cognition, associationPort: association, semantic: semanticRetrieval != nil)
+                let result = try await measureProcessing(.understanding, sourceIDs: [intent.sourceID],
+                                                         outcome: { Self.processingIntentOutcome($0.state) }) {
+                    try await store.runExpressionProcessingIntent(id: intent.id, retrieval: local, cognitionPort: cognition, associationPort: association, semantic: semanticRetrieval != nil)
+                }
                 if result.state == .completed {
                     if result.associationAttemptID == nil {
                         status = "理解已完成 · 本机未召回可用关联候选，本次未发送关联判断"
@@ -5890,15 +5917,17 @@ extension ControlCenter {
         transcriptReviewSourceID = sourceID
         transcriptReviewStatus = "AI 正在直接校正完整逐字稿，完成后自动采用校正稿。"
         let work = Task {
-            let root = await store.root
-            let folder = root.appendingPathComponent("整理/转写校正/" + sourceID + "/" + version + "-" + String(source.policyVersion))
-            _ = try await store.writeOrganizingInput(sourceID: sourceID, to: folder, reviewTranscriptOnly: true)
-            try await FullRecordingOrganizer.organize(folder: folder, script: script, python: speech.pythonExecutable,
-                modelEnvironment: configuration, log: folder.appendingPathComponent("校正日志.txt"), reviewTranscriptOnly: true)
-            try Task.checkCancellation()
-            let policy = try await store.sourcePolicy(sourceID: sourceID)
-            guard policy.version == source.policyVersion, !policy.localOnly else { throw VoiceOSError("校正期间文字许可已变化，未接纳旧结果") }
-            _ = try await store.applyTranscriptQualityResult(sourceID: sourceID, expectedVersionID: version, from: folder)
+            try await measureProcessing(.correction, sourceIDs: [sourceID]) {
+                let root = await store.root
+                let folder = root.appendingPathComponent("整理/转写校正/" + sourceID + "/" + version + "-" + String(source.policyVersion))
+                _ = try await store.writeOrganizingInput(sourceID: sourceID, to: folder, reviewTranscriptOnly: true)
+                try await FullRecordingOrganizer.organize(folder: folder, script: script, python: speech.pythonExecutable,
+                    modelEnvironment: configuration, log: folder.appendingPathComponent("校正日志.txt"), reviewTranscriptOnly: true)
+                try Task.checkCancellation()
+                let policy = try await store.sourcePolicy(sourceID: sourceID)
+                guard policy.version == source.policyVersion, !policy.localOnly else { throw VoiceOSError("校正期间文字许可已变化，未接纳旧结果") }
+                _ = try await store.applyTranscriptQualityResult(sourceID: sourceID, expectedVersionID: version, from: folder)
+            }
         }
         transcriptReviewWorker = work
         defer { transcriptReviewWorker = nil; transcriptReviewSourceID = nil }
