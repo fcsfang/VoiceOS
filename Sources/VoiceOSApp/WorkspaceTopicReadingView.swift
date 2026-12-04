@@ -6,6 +6,8 @@ import VoiceOSCore
 struct TopicReadingUIState: Equatable {
     var selectedSection: String?
     var showingAllSections = false
+    var showingRelationships = false
+    var relationshipSectionID: String?
     var localFilter = ""
     var keyboardCardID: String?
 }
@@ -159,7 +161,14 @@ struct WorkspaceTopicReadingView: View {
                             }
                         }
                     } else { structure }
-                    if mode == "概览" { overviewReadingCards } else { readingCards }
+                    if mode == "概览" {
+                        TopicRelationshipsView(showingRelationships: $uiState.showingRelationships,
+                                               selectedID: $uiState.relationshipSectionID,
+                                               sections: filteredSections, reading: reading,
+                                               records: model.sourcePageIndex.recordsByID,
+                                               openSource: openSource, openTask: openTask)
+                        overviewReadingCards
+                    } else { readingCards }
                 }
                 adjacentTopicsSection
                 connectionsSection
