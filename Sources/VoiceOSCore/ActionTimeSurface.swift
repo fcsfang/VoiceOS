@@ -13,7 +13,14 @@ public struct ActionTimeEntry: Identifiable, Sendable {
     public var id: String { action.id }
 }
 
+public struct ActionDueDay: Identifiable, Sendable {
+    public let date: Date
+    public let entries: [ActionTimeEntry]
+    public var id: Date { date }
+}
+
 public struct ActionTimeSurface: Sendable {
+    public let dueWeek: [ActionDueDay]
     public let today: [ActionTimeEntry]
     public let soon: [ActionTimeEntry]
     public let anytime: [ActionTimeEntry]
@@ -67,7 +74,12 @@ extension ActionTimeSurface {
         let todayRows = rows.filter { $0.day.map { $0 <= today } ?? false }
         let soonRows = rows.filter { $0.day.map { $0 > today && $0 <= soonEnd } ?? false }
         let anytimeRows = rows.filter { $0.day.map { $0 > soonEnd } ?? true }
-        return .init(today: ordered(todayRows), soon: ordered(soonRows), anytime: ordered(anytimeRows))
+        let upcoming = Dictionary(grouping: (todayRows + soonRows).filter { !$0.entry.isOverdue }, by: \.day)
+        let dueWeek = (0..<7).compactMap { offset -> ActionDueDay? in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: today) else { return nil }
+            return ActionDueDay(date: date, entries: ordered(upcoming[date] ?? []))
+        }
+        return .init(dueWeek: dueWeek, today: ordered(todayRows), soon: ordered(soonRows), anytime: ordered(anytimeRows))
     }
 
     private static func meaningful(_ due: ReminderDueDate?) -> ReminderDueDate? {

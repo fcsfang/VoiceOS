@@ -420,6 +420,7 @@ struct WorkspaceView: View {
     @State private var showingOutcome = false
     @State private var materialFilter: MaterialReadingFilter = .daily
     @State private var actionFilter: ActionFilter = .todo
+    @State private var actionDueSelection: ActionDueSelection?
     @State private var savedViews: [SavedWorkspaceView] = []
     @State private var showingSaveView = false
     @State private var savingView = false
@@ -667,6 +668,7 @@ struct WorkspaceView: View {
             }
             .onChange(of:page) { _, next in if next != .actions { exitActionSelection() } }
             .onChange(of:actionFilter) { _, filter in actionKeyboardHighlightID=nil;if !filter.usesTodoList { exitActionSelection() } }
+            .onChange(of: actionDueSelection) { actionKeyboardHighlightID = nil }
             .onChange(of:materialFilter) { _, _ in materialKeyboardFocus.id=nil }
             .onOpenURL { url in if model.initialized { routeExternalURL(url) } else { pendingURL=url } }
             .onChange(of:model.initialized) { _, ready in if ready,let url=pendingURL { pendingURL=nil;routeExternalURL(url) } }
@@ -1742,6 +1744,11 @@ struct WorkspaceView: View {
         let nextStepCounts = actionPageCache.nextStepCounts
         let listGroup:ActionRowGroup=actionFilter == .completed ? .completed : actionFilter == .history ? .history : actionFilter == .needsReview ? .needsReview : .active
         let timeSurface = actionPageTimeSurface(todoActions)
+        let dueSelection = timeSurface.flatMap { surface in
+            actionDueSelection.flatMap { selection in
+                selection.entries(in: surface).map { (selection, $0) }
+            }
+        }
         return LazyVStack(alignment:.leading,spacing: WorkspaceMetrics.sectionGap) {
             WorkspacePageHeading(title:"行动") {
                 HStack(spacing:8) {
@@ -1780,6 +1787,7 @@ struct WorkspaceView: View {
                     Text(filter.menuTitle).tag(filter)
                 }
             }.pickerStyle(.menu).fixedSize().accessibilityIdentifier("actions.view")
+                .onChange(of: actionFilter) { actionDueSelection = nil }
             if let offer = localCompletionOffer {
                 HStack(spacing:12) {
                     WorkspaceNoticeText(message: model.status.isEmpty ? "提醒事项不可用；可以先本地完成，稍后核对。" : model.status, severity:.warning)
@@ -1801,12 +1809,29 @@ struct WorkspaceView: View {
                     .workspaceFocusRing(summaryPendingFocus, radius: WorkspaceMetrics.controlRadius)
                     .accessibilityLabel("本地完成待同步 \(model.pendingReminderSyncs.count) 项，打开核对")
             }
-            if actionFilter == .all, let surface = timeSurface {
+            if let surface = timeSurface, !todoActions.isEmpty {
+                ActionDueWeekView(surface: surface, selection: $actionDueSelection)
+            }
+            if let (selection, entries) = dueSelection {
+                WorkspaceListSection(title: selection.title, count: entries.count) {
+                    if entries.isEmpty {
+                        Text("没有到期事项").foregroundStyle(palette.secondaryText)
+                    } else {
+                        ActionCardList {
+                            ForEach(entries) { entry in
+                                actionRow(entry.action, timeEntry:entry, nextStepCounts:nextStepCounts, reads:rowReads)
+                            }
+                        }
+                    }
+                }
+            }
+            if dueSelection == nil, actionFilter == .all, let surface = timeSurface {
                 let focusedTodayIDs = Set(focusedActions.map(\.id))
                 let overdue = surface.today.filter { $0.isOverdue && !focusedTodayIDs.contains($0.action.id) }
                 let dueToday = surface.today.filter { !$0.isOverdue && !focusedTodayIDs.contains($0.action.id) }
                 actionTodayFirstScreen(overdue: overdue, dueToday: dueToday, nextStepCounts: nextStepCounts, reads: rowReads)
             }
+            let executions = model.sortedAssistantDeliveries(model.assistantExecutions.filter { $0.state != "cancelled" })
             if actionFilter == .goals, !model.stalledOutcomes.isEmpty { stalledBanner }
             let visible = actionFilter.usesTodoList ? todoActions : visibleActions
             let focusedIDs = Set(focusedActions.map(\.id))
@@ -1817,16 +1842,14 @@ struct WorkspaceView: View {
             let timeEntries: [String: ActionTimeEntry] = timeSurface.map { surface in
                 Dictionary(uniqueKeysWithValues: (surface.today + surface.soon + surface.anytime).map { ($0.id, $0) })
             } ?? [:]
-            let executions = model.sortedAssistantDeliveries(model.assistantExecutions.filter { $0.state != "cancelled" })
-            let paused = model.workspacePausedTasks
-            if actionFilter.usesTodoList, !focusedActions.isEmpty {
+            if dueSelection == nil, actionFilter.usesTodoList, !focusedActions.isEmpty {
                 WorkspaceListSection(title:"专注",count:focusedActions.count) {
                     ActionCardList {
                         ForEach(focusedActions) { action in actionRow(action,nextStepCounts:nextStepCounts,reads:rowReads) }
                     }
                 }
             }
-            if actionFilter == .todo, !visible.isEmpty, let surface = timeSurface {
+            if dueSelection == nil, actionFilter == .todo, !visible.isEmpty, let surface = timeSurface {
                 let overdue = surface.today.filter(\.isOverdue)
                 let dueToday = surface.today.filter { !$0.isOverdue }
                 if !overdue.isEmpty {
@@ -1861,13 +1884,14 @@ struct WorkspaceView: View {
                 if !executions.isEmpty {
                     WorkspaceListSection(title:"AI 助理的工作",count:executions.count) { executionRows(executions) }
                 }
-            } else if !listed.isEmpty {
+            } else if dueSelection == nil, !listed.isEmpty {
                 WorkspaceListSection(title:actionFilter == .all ? ActionFilter.todo.rawValue : actionFilter.rawValue,count:listed.count) {
                     ActionCardList {
                         ForEach(listed) { action in actionRow(action,timeEntry:timeEntries[action.id],group:listGroup,nature:listNature,nextStepCounts:nextStepCounts,reads:rowReads) }
                     }
                 }
             }
+            let paused = model.workspacePausedTasks
             // Stalled goals are a standing backlog, not today's work; on the
             // overview they sit below the backlog as one quiet line.
             if actionFilter == .all, !model.stalledOutcomes.isEmpty { stalledBanner }
@@ -3522,19 +3546,23 @@ struct WorkspaceView: View {
         let surface: ActionTimeSurface? = timeFilters
             ? (cachedActionTimeSurface() ?? ActionTimeSurface.build(actions:visibleActions,schedules:model.scheduleIntents,links:model.reminderLinks,now:Date(),calendar:.current))
             : nil
-        // 键盘顺序与可见顺序一致：「全部」首屏先是今天，再是专注。
-        if actionFilter == .all, let surface {
-            add(surface.today.map(\.action))
-            add(focusedActions)
-        } else if timeFilters {
-            add(focusedActions)
-        }
-        if actionFilter == .todo, let surface {
-            add(surface.today.map(\.action))
-            add(surface.soon.map(\.action))
-            add(surface.anytime.map(\.action))
-        } else if actionFilter != .assistant {
-            add(visibleActions)
+        if let surface, let selected = actionDueSelection?.entries(in: surface) {
+            add(selected.map(\.action))
+        } else {
+            // 键盘顺序与可见顺序一致：「全部」首屏先是今天，再是专注。
+            if actionFilter == .all, let surface {
+                add(surface.today.map(\.action))
+                add(focusedActions)
+            } else if timeFilters {
+                add(focusedActions)
+            }
+            if actionFilter == .todo, let surface {
+                add(surface.today.map(\.action))
+                add(surface.soon.map(\.action))
+                add(surface.anytime.map(\.action))
+            } else if actionFilter != .assistant {
+                add(visibleActions)
+            }
         }
         if actionFilter == .all {
             add(model.workspacePausedTasks)
