@@ -490,6 +490,11 @@ struct MaterialNoteReadingView: View {
                     .frame(width: 28)
                 }
             }
+            if let visual = paragraph.visual {
+                NoteVisualView(visual: visual) {
+                    articlePosition.scrollTo(id: anchor, anchor: .top)
+                }
+            }
             if paragraph.inferred == true {
                 Text("整理时补充的关联")
                     .vosFont(WorkspaceText.caption)

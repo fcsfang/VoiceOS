@@ -133,7 +133,7 @@ public enum MaterialNoteAnchoring {
         }
         return MaterialNote.Paragraph(text: paragraph.text, anchors: anchors, inferred: paragraph.inferred,
                                       annotations: sanitizedAnnotations(paragraph.annotations, members: members),
-                                      marks: sanitizedMarks(paragraph.marks, in: paragraph.text))
+                                      marks: sanitizedMarks(paragraph.marks, in: paragraph.text), visual: paragraph.visual)
     }
 
     /// 行内标记必须逐字落在正文里；模型改写过的标记直接忽略，不破坏文字。
