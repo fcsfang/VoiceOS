@@ -1,10 +1,10 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-03
 updated: 2026-12-04
 branch: codex/note-learning-value-20261202
 parent: origin/main@17c7f774
-pr: -
+pr: 286
 owner: codex
 ---
 

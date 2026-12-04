@@ -1,10 +1,10 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-03
 updated: 2026-12-03
 branch: codex/chapter-boundary-validation-20261203
 parent: codex/note-learning-value-20261202@dce644d4
-pr: -
+pr: 286
 owner: dot
 ---
 

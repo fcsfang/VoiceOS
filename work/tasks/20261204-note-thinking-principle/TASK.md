@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-04
 updated: 2026-12-04
 branch: codex/note-thinking-principle-20261204
-pr: -
+pr: 286
 owner: dot
 ---
 # 笔记：用观点接续思考
