@@ -325,8 +325,8 @@ struct MaterialNoteReadingView: View {
         PositionRestoreKey(expressionKey: positionKey, ready: display != nil)
     }
 
-    // Geometry only reports crossings of the reading line. Coalesce crossings
-    // from the same scroll into a single position lookup and persistence write.
+    // Geometry only reports crossings of the reading line. Save once after
+    // scrolling settles to keep preferences updates out of active scrolling.
     @MainActor
     private final class NoteReadingProbeBox {
         var reached: Set<String> = []
@@ -344,9 +344,10 @@ struct MaterialNoteReadingView: View {
     }
 
     private func scheduleReadingPosition() {
-        guard hasRestored, probeBox.pendingSave == nil else { return }
+        guard hasRestored else { return }
+        probeBox.pendingSave?.cancel()
         probeBox.pendingSave = Task { @MainActor in
-            do { try await Task.sleep(for: .milliseconds(80)) }
+            do { try await Task.sleep(for: .milliseconds(350)) }
             catch { return }
             guard !Task.isCancelled else { return }
             probeBox.pendingSave = nil
