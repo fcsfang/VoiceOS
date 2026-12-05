@@ -166,6 +166,7 @@ final class NoteReadingTextView: NSTextView {
     var openSource: (() -> Void)?
     var discuss: (() -> Void)?
     private var trackingSelection = false
+    private var measuredHeights: [CGFloat: CGFloat] = [:]
     private lazy var sizingText: NSTextStorage = {
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
@@ -179,16 +180,22 @@ final class NoteReadingTextView: NSTextView {
     func setReadingText(_ text: NSAttributedString) {
         textStorage?.setAttributedString(text)
         sizingText.setAttributedString(text)
+        measuredHeights.removeAll(keepingCapacity: true)
     }
 
     func measuredHeight(for width: CGFloat) -> CGFloat {
+        if let height = measuredHeights[width] { return height }
         let layout = sizingText.layoutManagers[0]
         let container = layout.textContainers[0]
         // SwiftUI may ask about several different widths before choosing a
         // frame. Measuring must never change the container drawing the text.
         container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
         layout.ensureLayout(for: container)
-        return ceil(layout.usedRect(for: container).maxY)
+        let height = ceil(layout.usedRect(for: container).maxY)
+        // Bound storage while a live resize proposes continuously changing widths.
+        if measuredHeights.count == 8 { measuredHeights.removeAll(keepingCapacity: true) }
+        measuredHeights[width] = height
+        return height
     }
 
     func offset(at windowPoint: NSPoint) -> Int {
