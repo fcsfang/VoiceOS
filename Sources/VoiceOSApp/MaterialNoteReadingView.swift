@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 import VoiceOSCore
@@ -152,6 +153,7 @@ struct MaterialNoteReadingView: View {
     @State private var historyNotice: String?
     @State private var historySelection: String?
     private var historyPresented: Bool { sidebar?.wrappedValue == .history }
+    @State private var readingSelection = NoteReadingSelection()
     @State private var articlePosition = ScrollPosition(edge: .top)
 
     private var catalog: [String: SourceRecord] { model.sourcePageIndex.recordsByID }
@@ -270,8 +272,7 @@ struct MaterialNoteReadingView: View {
                         .vosFont(WorkspaceText.meta)
                         .foregroundStyle(palette.secondaryText)
                     ForEach(paragraphs.indices, id: \.self) { index in
-                        noteText(paragraphs[index])
-                            .textSelection(.enabled)
+                        articleProse(paragraphs[index])
                     }
                 }
                 .accessibilityIdentifier("note.live-draft")
@@ -302,7 +303,9 @@ struct MaterialNoteReadingView: View {
             }
         } message: { _ in Text("生成成功后，新笔记将成为阅读页显示的版本。") }
         .task(id: positionRestoreKey) { await restoreReadingPositionIfNeeded() }
+        .onChange(of: display?.note.id) { readingSelection.clear() }
         .onDisappear {
+            readingSelection.clear()
             probeBox.pendingSave?.cancel()
             probeBox.pendingSave = nil
             recordReadingPosition()
@@ -407,11 +410,7 @@ struct MaterialNoteReadingView: View {
                     }
                 }
                 if let lead = normalized(display.note.note.lead) {
-                    Text(lead)
-                        .vosFont(WorkspaceText.body)
-                        .foregroundStyle(palette.text)
-                        .lineSpacing(WorkspaceText.body.size * textScale * 0.45)
-                        .fixedSize(horizontal: false, vertical: true)
+                    articleProse(lead)
                 }
                 ForEach(display.blocks) { block in
                     blockView(block, noteID: display.note.id, markers: markers)
@@ -425,10 +424,8 @@ struct MaterialNoteReadingView: View {
     }
 
     private func noteHeading(_ note: MaterialNote) -> some View {
-        Text(articleTitle(note))
-            .vosFont(WorkspaceText.pageTitle)
-            .foregroundStyle(palette.text)
-            .fixedSize(horizontal: false, vertical: true)
+        articleProse(articleTitle(note), style: WorkspaceText.pageTitle)
+            .accessibilityLabel(articleTitle(note))
             .accessibilityAddTraits(.isHeader)
             .id("note.title")
     }
@@ -438,24 +435,12 @@ struct MaterialNoteReadingView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 let evidence = paragraph.anchors.first(where: { $0.spanID != nil }) ?? paragraph.anchors.first
-                Text(attributedParagraph(paragraph))
-                    .vosFont(WorkspaceText.body)
-                    .foregroundStyle(palette.text)
-                    .lineSpacing(WorkspaceText.body.size * textScale * 0.45)
-                    .fixedSize(horizontal: false, vertical: true)
+                NoteSelectableText(text: articleText(paragraph.text, marks: paragraph.marks ?? []),
+                                   selection: readingSelection,
+                                   sourceLabel: evidence.map { $0.spanID == nil ? "查看原文" : "查看这一段原文" },
+                                   openSource: evidence.flatMap { anchor in openSourceAnchor.map { open in { open(anchor) } } },
+                                   discuss: discussParagraph.map { discuss in { discuss(paragraph.text) } })
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .contextMenu {
-                        if let openSourceAnchor, let evidence {
-                            Button(evidence.spanID == nil ? "查看原文" : "查看这一段原文", systemImage: "text.quote") {
-                                openSourceAnchor(evidence)
-                            }
-                        }
-                        if let discussParagraph {
-                            Button("讨论这一段", systemImage: "bubble.left.and.bubble.right") {
-                                discussParagraph(paragraph.text)
-                            }
-                        }
-                    }
                     .modifier(NoteEvidenceControl(evidence: evidence, open: openSourceAnchor))
                     .background {
                         if selected {
@@ -522,12 +507,7 @@ struct MaterialNoteReadingView: View {
                         Text("· " + voice).vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
                     }
                 }
-                Text(annotation.text)
-                    .vosFont(WorkspaceText.meta)
-                    .foregroundStyle(palette.text)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                articleProse(annotation.text, style: WorkspaceText.noteAnnotation)
                 if let source = normalized(annotation.source) {
                     Text("来源：" + source)
                         .vosFont(WorkspaceText.caption)
@@ -547,7 +527,7 @@ struct MaterialNoteReadingView: View {
                 .padding(.leading, 10)
                 .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("AI 批注" + (Self.annotationKindLabel(annotation.kind).map { "，" + $0 } ?? ""))
     }
 
@@ -608,10 +588,7 @@ struct MaterialNoteReadingView: View {
                         .fill(palette.warning.opacity(0.4))
                         .frame(width: 3, height: 14 * vosLayoutScale(textScale))
                         .accessibilityHidden(true)
-                    Text(heading)
-                        .vosFont(WorkspaceText.sectionTitle)
-                        .foregroundStyle(palette.text)
-                        .fixedSize(horizontal: false, vertical: true)
+                    articleProse(heading, style: WorkspaceText.noteSectionTitle)
                         .accessibilityAddTraits(.isHeader)
                 }
             }
@@ -647,11 +624,8 @@ struct MaterialNoteReadingView: View {
                 .help(action.state == "completed" ? "已完成" : "勾选完成这件事")
                 .accessibilityLabel(action.state == "completed" ? "已完成" : "勾选完成")
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(action.title)
-                        .vosFont(WorkspaceText.body)
-                        .foregroundStyle(palette.text)
+                    articleProse(action.title)
                         .strikethrough(action.state == "completed", color: palette.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
                     if action.state == "completed" {
                         Text("已完成").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
                     }
@@ -667,28 +641,17 @@ struct MaterialNoteReadingView: View {
     @ViewBuilder
     private func claimBlockView(_ block: NoteBlock) -> some View {
         if let claimID = block.claimID, let claim = model.sourcePageIndex.claim(for: claimID), claim.validity == "current", claim.reviewState != "rejected" {
-            let reference = claim.references.first
-            Button {
-                if let reference { openSource(reference.sourceID) }
-            } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(claim.statement)
-                        .vosFont(WorkspaceText.body)
-                        .foregroundStyle(palette.text)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if reference != nil {
-                        Text("打开原话").vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
-                    }
+            VStack(alignment: .leading, spacing: 5) {
+                articleProse(claim.statement)
+                if let reference = claim.references.first {
+                    Button("打开原话") { openSource(reference.sourceID) }
+                        .buttonStyle(.workspaceQuietCompact)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(WorkspaceMetrics.containerPadding)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
-                .overlay { RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius).strokeBorder(palette.border, lineWidth: 1) }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .disabled(reference == nil)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(WorkspaceMetrics.containerPadding)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
+            .overlay { RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius).strokeBorder(palette.border, lineWidth: 1) }
         }
     }
 
@@ -700,12 +663,7 @@ struct MaterialNoteReadingView: View {
                     .fill(palette.secondaryText.opacity(0.25))
                     .frame(width: 2)
                     .accessibilityHidden(true)
-                Text(quote)
-                    .vosFont(WorkspaceText.body)
-                    .foregroundStyle(palette.secondaryText)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                articleProse(quote, color: palette.secondaryText)
             }
             .padding(.leading, 2)
         }
@@ -716,10 +674,7 @@ struct MaterialNoteReadingView: View {
         if annotationsVisible, let annotation = block.annotation {
             VStack(alignment: .leading, spacing: 6) {
                 if let title = normalized(annotation.title) ?? normalized(block.titleOverride) {
-                    Text(title)
-                        .vosFont(WorkspaceText.rowTitle)
-                        .foregroundStyle(palette.text)
-                        .fixedSize(horizontal: false, vertical: true)
+                    articleProse(title, style: WorkspaceText.sectionTitle)
                 }
                 annotationView(annotation)
             }
@@ -729,11 +684,7 @@ struct MaterialNoteReadingView: View {
     @ViewBuilder
     private func calloutBlockView(_ block: NoteBlock) -> some View {
         if let text = normalized(block.text) ?? normalized(block.titleOverride) {
-            Text(text)
-                .vosFont(WorkspaceText.body)
-                .foregroundStyle(palette.text)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
+            articleProse(text)
                 .padding(WorkspaceMetrics.containerPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(markTint(block.tone).fill, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
@@ -748,10 +699,7 @@ struct MaterialNoteReadingView: View {
                 if !block.kind.isEmpty {
                     Text("AI 的 " + block.kind).vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
                 }
-                Text(text)
-                    .vosFont(WorkspaceText.meta)
-                    .foregroundStyle(palette.text)
-                    .fixedSize(horizontal: false, vertical: true)
+                articleProse(text)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -759,37 +707,39 @@ struct MaterialNoteReadingView: View {
         }
     }
 
-    /// 行内标记渲染：正文永远是纯文本，样式是并列的一层数据。style/tone 都是
-    /// 自由字符串——已知值映射为背景、下划线、粗细、颜色，未知值按默认渲染；
-    /// 新增样式只改这里，数据结构与提示词无需变化。
-    private func attributedParagraph(_ paragraph: MaterialNote.Paragraph) -> AttributedString {
-        var attributed = AttributedString(paragraph.text)
-        guard let marks = paragraph.marks, !marks.isEmpty else { return attributed }
-        for mark in marks {
-            guard !mark.text.isEmpty else { continue }
-            var searchRange = paragraph.text.startIndex..<paragraph.text.endIndex
-            while let found = paragraph.text.range(of: mark.text, range: searchRange) {
-                if let range = Range(found, in: attributed) {
-                    apply(mark, to: &attributed, range: range)
+    private func articleProse(_ text: String, style: WorkspaceTextStyle = WorkspaceText.noteBody,
+                              color: Color? = nil) -> some View {
+        NoteSelectableText(text: articleText(text, style: style, color: color), selection: readingSelection)
+            .alignmentGuide(.firstTextBaseline) { _ in style.size * textScale }
+    }
+
+    private func articleText(_ text: String, style: WorkspaceTextStyle = WorkspaceText.noteBody,
+                             color: Color? = nil, marks: [MaterialNote.InlineMark] = []) -> NSAttributedString {
+        let size = style.size * textScale
+        let font = NSFont.systemFont(ofSize: size, weight: style.weight == .semibold ? .semibold : .regular)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = size * 0.36
+        let attributed = NSMutableAttributedString(string: text, attributes: [
+            .font: font, .paragraphStyle: paragraph, .foregroundColor: NSColor(color ?? palette.text)
+        ])
+        for mark in marks where !mark.text.isEmpty {
+            var search = text.startIndex..<text.endIndex
+            while let found = text.range(of: mark.text, range: search) {
+                let range = NSRange(found, in: text)
+                switch (mark.style ?? "marker").lowercased() {
+                case "underline":
+                    attributed.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+                case "bold":
+                    attributed.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask), range: range)
+                case "italic":
+                    attributed.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask), range: range)
+                default:
+                    attributed.addAttribute(.backgroundColor, value: NSColor(markTint(mark.tone).highlight), range: range)
                 }
-                searchRange = found.upperBound..<paragraph.text.endIndex
-                if searchRange.isEmpty { break }
+                search = found.upperBound..<text.endIndex
             }
         }
         return attributed
-    }
-
-    private func apply(_ mark: MaterialNote.InlineMark, to attributed: inout AttributedString, range: Range<AttributedString.Index>) {
-        switch (mark.style ?? "marker").lowercased() {
-        case "underline":
-            attributed[range].underlineStyle = .single
-        case "bold":
-            attributed[range].inlinePresentationIntent = .stronglyEmphasized
-        case "italic":
-            attributed[range].inlinePresentationIntent = .emphasized
-        default:
-            attributed[range].backgroundColor = markTint(mark.tone).highlight
-        }
     }
 
     private func markTint(_ tone: String?) -> WorkspacePalette.NoteTint {
@@ -1012,6 +962,14 @@ struct MaterialNoteReadingView: View {
         }
     }
 
+    private func noteProse(_ text: Text, style: WorkspaceTextStyle = WorkspaceText.noteBody, color: Color? = nil) -> some View {
+        text
+            .vosFont(style)
+            .foregroundStyle(color ?? palette.text)
+            .lineSpacing(style.size * textScale * 0.36)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func noteText(_ text: String) -> some View {
         Text(text)
             .vosFont(WorkspaceText.meta)
@@ -1140,8 +1098,8 @@ struct MaterialNoteReadingView: View {
             .anchorPreference(key: HistoryConnectorAnchors.self, value: .bounds) {
                 [.card(annotation.id): $0]
             }
-            Text(annotation.text)
-                .vosFont(WorkspaceText.body).lineSpacing(4).textSelection(.enabled)
+            noteProse(Text(annotation.text), style: WorkspaceText.noteAnnotation)
+                .textSelection(.enabled)
                 .accessibilityIdentifier("note.history.annotation")
             Divider().padding(.top, 4)
             Text("相关笔记").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
