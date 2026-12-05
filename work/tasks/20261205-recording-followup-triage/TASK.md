@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-05
 updated: 2026-12-06
-branch: codex/recording-memory-20261205
-pr: -
+branch: codex/daily-followup-integration-20261206
+pr: https://github.com/fcsfang/VoiceOS/pull/292
 owner: main-session
 ---
 
