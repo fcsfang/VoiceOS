@@ -74,6 +74,9 @@ enum WorkspaceText {
     static let sectionTitle = WorkspaceTextStyle(size: 17, weight: .semibold)
     static let rowTitle = WorkspaceTextStyle(size: 15, weight: .semibold)
     static let body = WorkspaceTextStyle(size: 15, weight: .regular)
+    static let noteSectionTitle = WorkspaceTextStyle(size: 19, weight: .semibold)
+    static let noteBody = WorkspaceTextStyle(size: 17, weight: .regular)
+    static let noteAnnotation = WorkspaceTextStyle(size: 16, weight: .regular)
     static let meta = WorkspaceTextStyle(size: 12, weight: .regular)
     static let caption = WorkspaceTextStyle(size: 11, weight: .regular)
 }

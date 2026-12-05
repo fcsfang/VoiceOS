@@ -270,7 +270,7 @@ struct MaterialNoteReadingView: View {
                         .vosFont(WorkspaceText.meta)
                         .foregroundStyle(palette.secondaryText)
                     ForEach(paragraphs.indices, id: \.self) { index in
-                        noteText(paragraphs[index])
+                        noteProse(Text(paragraphs[index]))
                             .textSelection(.enabled)
                     }
                 }
@@ -407,11 +407,7 @@ struct MaterialNoteReadingView: View {
                     }
                 }
                 if let lead = normalized(display.note.note.lead) {
-                    Text(lead)
-                        .vosFont(WorkspaceText.body)
-                        .foregroundStyle(palette.text)
-                        .lineSpacing(WorkspaceText.body.size * textScale * 0.45)
-                        .fixedSize(horizontal: false, vertical: true)
+                    noteProse(Text(lead))
                 }
                 ForEach(display.blocks) { block in
                     blockView(block, noteID: display.note.id, markers: markers)
@@ -438,11 +434,7 @@ struct MaterialNoteReadingView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 let evidence = paragraph.anchors.first(where: { $0.spanID != nil }) ?? paragraph.anchors.first
-                Text(attributedParagraph(paragraph))
-                    .vosFont(WorkspaceText.body)
-                    .foregroundStyle(palette.text)
-                    .lineSpacing(WorkspaceText.body.size * textScale * 0.45)
-                    .fixedSize(horizontal: false, vertical: true)
+                noteProse(Text(attributedParagraph(paragraph)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contextMenu {
                         if let openSourceAnchor, let evidence {
@@ -522,11 +514,7 @@ struct MaterialNoteReadingView: View {
                         Text("· " + voice).vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
                     }
                 }
-                Text(annotation.text)
-                    .vosFont(WorkspaceText.meta)
-                    .foregroundStyle(palette.text)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                noteProse(Text(annotation.text), style: WorkspaceText.noteAnnotation)
                     .textSelection(.enabled)
                 if let source = normalized(annotation.source) {
                     Text("来源：" + source)
@@ -547,7 +535,7 @@ struct MaterialNoteReadingView: View {
                 .padding(.leading, 10)
                 .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("AI 批注" + (Self.annotationKindLabel(annotation.kind).map { "，" + $0 } ?? ""))
     }
 
@@ -609,7 +597,7 @@ struct MaterialNoteReadingView: View {
                         .frame(width: 3, height: 14 * vosLayoutScale(textScale))
                         .accessibilityHidden(true)
                     Text(heading)
-                        .vosFont(WorkspaceText.sectionTitle)
+                        .vosFont(WorkspaceText.noteSectionTitle)
                         .foregroundStyle(palette.text)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
@@ -647,11 +635,8 @@ struct MaterialNoteReadingView: View {
                 .help(action.state == "completed" ? "已完成" : "勾选完成这件事")
                 .accessibilityLabel(action.state == "completed" ? "已完成" : "勾选完成")
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(action.title)
-                        .vosFont(WorkspaceText.body)
-                        .foregroundStyle(palette.text)
+                    noteProse(Text(action.title))
                         .strikethrough(action.state == "completed", color: palette.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
                     if action.state == "completed" {
                         Text("已完成").vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
                     }
@@ -672,11 +657,8 @@ struct MaterialNoteReadingView: View {
                 if let reference { openSource(reference.sourceID) }
             } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(claim.statement)
-                        .vosFont(WorkspaceText.body)
-                        .foregroundStyle(palette.text)
+                    noteProse(Text(claim.statement))
                         .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
                     if reference != nil {
                         Text("打开原话").vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
                     }
@@ -700,11 +682,7 @@ struct MaterialNoteReadingView: View {
                     .fill(palette.secondaryText.opacity(0.25))
                     .frame(width: 2)
                     .accessibilityHidden(true)
-                Text(quote)
-                    .vosFont(WorkspaceText.body)
-                    .foregroundStyle(palette.secondaryText)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                noteProse(Text(quote), color: palette.secondaryText)
                     .textSelection(.enabled)
             }
             .padding(.leading, 2)
@@ -717,7 +695,7 @@ struct MaterialNoteReadingView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let title = normalized(annotation.title) ?? normalized(block.titleOverride) {
                     Text(title)
-                        .vosFont(WorkspaceText.rowTitle)
+                        .vosFont(WorkspaceText.sectionTitle)
                         .foregroundStyle(palette.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -729,11 +707,7 @@ struct MaterialNoteReadingView: View {
     @ViewBuilder
     private func calloutBlockView(_ block: NoteBlock) -> some View {
         if let text = normalized(block.text) ?? normalized(block.titleOverride) {
-            Text(text)
-                .vosFont(WorkspaceText.body)
-                .foregroundStyle(palette.text)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
+            noteProse(Text(text))
                 .padding(WorkspaceMetrics.containerPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(markTint(block.tone).fill, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
@@ -748,10 +722,7 @@ struct MaterialNoteReadingView: View {
                 if !block.kind.isEmpty {
                     Text("AI 的 " + block.kind).vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
                 }
-                Text(text)
-                    .vosFont(WorkspaceText.meta)
-                    .foregroundStyle(palette.text)
-                    .fixedSize(horizontal: false, vertical: true)
+                noteProse(Text(text))
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1012,6 +983,14 @@ struct MaterialNoteReadingView: View {
         }
     }
 
+    private func noteProse(_ text: Text, style: WorkspaceTextStyle = WorkspaceText.noteBody, color: Color? = nil) -> some View {
+        text
+            .vosFont(style)
+            .foregroundStyle(color ?? palette.text)
+            .lineSpacing(style.size * textScale * 0.36)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func noteText(_ text: String) -> some View {
         Text(text)
             .vosFont(WorkspaceText.meta)
@@ -1140,8 +1119,8 @@ struct MaterialNoteReadingView: View {
             .anchorPreference(key: HistoryConnectorAnchors.self, value: .bounds) {
                 [.card(annotation.id): $0]
             }
-            Text(annotation.text)
-                .vosFont(WorkspaceText.body).lineSpacing(4).textSelection(.enabled)
+            noteProse(Text(annotation.text), style: WorkspaceText.noteAnnotation)
+                .textSelection(.enabled)
                 .accessibilityIdentifier("note.history.annotation")
             Divider().padding(.top, 4)
             Text("相关笔记").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
