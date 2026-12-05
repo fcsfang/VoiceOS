@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-05
-updated: 2026-12-05
-branch: codex/note-inline-visuals
-pr: -
+updated: 2026-12-06
+branch: codex/daily-reading-integration-20261206
+pr: https://github.com/fcsfang/VoiceOS/pull/291
 owner: codex
 ---
 # 笔记跨段选中与复制

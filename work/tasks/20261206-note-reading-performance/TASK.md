@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-06
 updated: 2026-12-06
-branch: codex/note-reading-performance-20261206
-pr: -
+branch: codex/daily-reading-integration-20261206
+pr: https://github.com/fcsfang/VoiceOS/pull/291
 owner: main-session
 ---
 
