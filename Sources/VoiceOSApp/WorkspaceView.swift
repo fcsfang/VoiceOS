@@ -3055,7 +3055,7 @@ struct WorkspaceView: View {
                 }
             }
         }
-        ForEach(model.recordingFollowups.filter { $0.state == "failed" }) { receipt in
+        ForEach(model.workspaceFailedFollowups) { receipt in
             let title=displayTitle(model.sourcePageIndex.recordsByID[receipt.sourceID]?.displayTitle ?? "资料跟进")
             VStack(alignment:.leading,spacing:8) {
                 Text(title)

@@ -149,9 +149,14 @@ extension ControlCenter {
         ExternalCompletionCandidate(action: action, link: workspaceExternalCompletionLink(action))
     }
     var workspacePausedTasks: [ActionRecord] { sourcePageIndex.pausedTasks }
-    var workspaceFailedFollowups: [RecordingFollowupReceipt] {
+    var workspaceLatestFollowups: [RecordingFollowupReceipt] {
         var seen=Set<String>()
-        return recordingFollowups.reversed().filter { seen.insert($0.sourceID).inserted }.filter { $0.state == "failed" }
+        return recordingFollowups.reversed().filter {
+            seen.insert($0.sourceID).inserted && sourcePageIndex.recordsByID[$0.sourceID]?.isTrashed != true
+        }
+    }
+    var workspaceFailedFollowups: [RecordingFollowupReceipt] {
+        workspaceLatestFollowups.filter { $0.state == "failed" }
     }
     var workspaceFailedKnowledgeReviews: [KnowledgeReviewRecord] {
         knowledgeReviews.filter { $0.validity == "current" && $0.state == "failed" && !ProcessingDismissals.isIgnored("knowledge:" + $0.id) }
@@ -189,7 +194,9 @@ extension ControlCenter {
             || !assistantAssessmentIssues.isEmpty
         let topicAttention = topicOrganizationNeedsAttention
         let monitorAttention = monitorNeedsAttention
-        let count = followups.count + knowledge.count
+        let followupCount = followups.filter { !$0.hasModelAccessFailure }.count
+            + (followups.contains(where: \.hasModelAccessFailure) ? 1 : 0)
+        let count = followupCount + knowledge.count
             + (topicAttention ? 1 : 0) + (needsAttention ? 1 : 0) + (monitorAttention ? 1 : 0)
         let outstanding = needsAttention || topicAttention
             || !followups.isEmpty || !knowledge.isEmpty || monitorAttention
@@ -207,6 +214,13 @@ extension ControlCenter {
     var workspaceAttentionCount: Int { workspaceAttentionSnapshot.count }
     var workspaceNeedsAttention: Bool { workspaceAttentionSnapshot.needsAttention }
     var workspaceProcessingOutstanding: Bool { workspaceAttentionSnapshot.processingOutstanding }
+}
+
+extension RecordingFollowupReceipt {
+    var hasModelAccessFailure: Bool { error.map(Self.isModelAccessFailure) ?? false }
+    static func isModelAccessFailure(_ message: String) -> Bool {
+        message.contains("自动跟进模型 HTTP 401") || message.contains("自动跟进模型 HTTP 403")
+    }
 }
 
 struct WorkspaceProcessingBar: View {
@@ -493,20 +507,39 @@ struct WorkspaceProcessingView: View {
                         }
                         if showFailedFollowups {
                             if showPausedTasks { WorkspaceListDivider().padding(.horizontal,20) }
-                            let followupErrors=failedFollowups.compactMap { receipt in receipt.error.map { (name(receipt.sourceID),$0) } }
+                            let accessFailures = failedFollowups.filter(\.hasModelAccessFailure)
+                            let otherFailures = failedFollowups.filter { !$0.hasModelAccessFailure }
+                            let followupErrors = otherFailures.compactMap { receipt in receipt.error.map { (name(receipt.sourceID), $0) } }
                             VStack(alignment:.leading,spacing:12) {
                                 WorkspaceSectionHeading(title:"思想与目标跟进未完成") { Text("\(failedFollowups.count)").vosFont(WorkspaceText.meta.size, weight: WorkspaceText.meta.weight, monospacedDigit: true).foregroundStyle(palette.tertiaryText) }
-                                Text("原文和已有任务已保存；失败后可以重试。").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).lineSpacing(3)
-                                WorkspaceListDivider()
-                                ForEach(failedFollowups) { receipt in
-                                    WorkspaceRow(title:name(receipt.sourceID),subtitle:receipt.retryAt == nil ? "未安排自动重试" : "已安排自动重试",trailing:"查看材料",trailingStyle:.chevron) { openSource(receipt.sourceID) }.processingRowInset()
+                                if !accessFailures.isEmpty {
+                                    DisclosureGroup("模型服务拒绝请求 · \(accessFailures.count) 份待继续") {
+                                        ForEach(accessFailures) { receipt in
+                                            WorkspaceRow(title: name(receipt.sourceID), subtitle: "", trailing: "查看材料", trailingStyle: .chevron) {
+                                                openSource(receipt.sourceID)
+                                            }.processingRowInset()
+                                        }
+                                    }
+                                    .accessibilityIdentifier("processing.followup.serviceAccess")
+                                }
+                                if !otherFailures.isEmpty { WorkspaceListDivider() }
+                                ForEach(otherFailures) { receipt in
+                                    WorkspaceRow(title:name(receipt.sourceID),subtitle:receipt.retryAt == nil ? "" : "已安排自动重试",trailing:"查看材料",trailingStyle:.chevron) { openSource(receipt.sourceID) }.processingRowInset()
                                 }
                                 reasons(followupErrors)
                                 if failedFollowups.count > 1 {
-                                    Button("全部重试（\(failedFollowups.count)）") { model.retryAllFailedFollowups() }.buttonStyle(.workspaceSecondary).accessibilityLabel("全部重试思想与下一步（\(failedFollowups.count)）").disabled(!model.modelConfigured || model.followupBusy).accessibilityIdentifier("processing.followup.retryAll")
+                                    Button(model.followupBatchBusy ? "正在继续…" : "继续处理（\(failedFollowups.count)）") { model.retryAllFailedFollowups() }
+                                        .buttonStyle(.workspaceSecondary)
+                                        .disabled(!model.modelConfigured || model.followupBusy || model.followupBatchBusy || model.fullRecordingBusy)
+                                        .accessibilityIdentifier("processing.followup.retryAll")
                                 } else if let receipt=failedFollowups.first {
-                                    Button("立即重试") { model.refreshFollowup(receipt.sourceID) }.buttonStyle(.workspaceSecondaryCompact).accessibilityLabel("立即重试思想与下一步：" + name(receipt.sourceID)).disabled(!model.modelConfigured || model.followupBusy).accessibilityIdentifier("processing.followup." + receipt.sourceID + ".retry")
+                                    Button("继续处理") { model.retryAllFailedFollowups() }
+                                        .buttonStyle(.workspaceSecondaryCompact)
+                                        .accessibilityLabel("继续处理思想与下一步：" + name(receipt.sourceID))
+                                        .disabled(!model.modelConfigured || model.followupBusy || model.followupBatchBusy || model.fullRecordingBusy)
+                                        .accessibilityIdentifier("processing.followup." + receipt.sourceID + ".retry")
                                 }
+                                if let status = model.followupBatchStatus { Text(status).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText) }
                             }.padding(.horizontal,20).padding(.top,14)
                         }
                         if showFailedKnowledgeReviews {

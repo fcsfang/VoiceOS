@@ -838,6 +838,8 @@ final class ControlCenter: ObservableObject {
         skippedOutcomeKeys = []; UserDefaults.standard.removeObject(forKey: outcomePreferenceKey)
     }
     @Published var followupBusy = false
+    @Published private(set) var followupBatchBusy = false
+    @Published private(set) var followupBatchStatus: String?
     @Published var followupStatus = ""
     private var followupWorker: Task<Void, Never>?
     private var understandingWorker: Task<Void, Never>?
@@ -2745,20 +2747,28 @@ final class ControlCenter: ObservableObject {
             }
         }
     }
-    func processFollowup(sourceID: String, retry: Bool = false) async {
+    @discardableResult
+    func processFollowup(sourceID: String, retry: Bool = false) async -> (completed: Bool, accessDenied: Bool) {
         if followupBusy {
             do { _ = try await store?.enqueueRecordingFollowup(sourceID: sourceID, retry: retry) }
             catch { followupStatus = error.localizedDescription }
-            return
+            return (false, false)
         }
-        guard let store, let port = textModels?.followup else { return }
+        guard let store, let port = textModels?.followup else { return (false, false) }
         followupBusy = true; followupStatus = "正在关联旧思想、调整目标下一步并延续英语反馈…"
         defer { followupBusy = false; scheduleProcessing(); resumeRecordingFollowups() }
+        let result: (completed: Bool, accessDenied: Bool)
         do {
             let receipt = try await store.processRecordingFollowup(sourceID: sourceID, using: port, retry: retry)
-            followupStatus = receipt.state == "completed" ? "思想关联、目标建议与练习反馈已保存" : "这份跟进尚未完成，可重新生成"
-        } catch { followupStatus = "录音与任务已保留，自动跟进未完成：" + error.localizedDescription }
+            let completed = receipt.state == "completed"
+            followupStatus = completed ? "思想关联、目标建议与练习反馈已保存" : "这份跟进尚未完成，可重新生成"
+            result = (completed, false)
+        } catch {
+            followupStatus = "录音与任务已保留，自动跟进未完成：" + error.localizedDescription
+            result = (false, RecordingFollowupReceipt.isModelAccessFailure(error.localizedDescription))
+        }
         await refresh()
+        return result
     }
     private func queueActionFollowups(_ actionIDs: Set<String>) async {
         do { _ = try await store?.enqueueActionFollowups(actionIDs: actionIDs) }
@@ -2767,14 +2777,16 @@ final class ControlCenter: ObservableObject {
         resumeRecordingFollowups()
     }
     private func resumeRecordingFollowups() {
-        guard initialized, textModels?.followup != nil, followupWorker == nil, !fullRecordingBusy, !dictationActive else { return }
+        guard initialized, textModels?.followup != nil, followupWorker == nil,
+              !followupBatchBusy, !fullRecordingBusy, !dictationActive else { return }
         followupWorker = Task {
             defer { followupWorker = nil }
             var attempted = Set<String>()
-            while !Task.isCancelled, !fullRecordingBusy, !dictationActive, let store {
+            while !Task.isCancelled, !followupBatchBusy, !fullRecordingBusy, !dictationActive, let store {
                 guard let next = (try? await store.pendingRecordingFollowups())?.first(where: { !attempted.contains($0.id) }) else { return }
+                guard !followupBatchBusy else { return }
                 attempted.insert(next.id)
-                await processFollowup(sourceID: next.sourceID)
+                if (await processFollowup(sourceID: next.sourceID)).accessDenied { return }
             }
         }
     }
@@ -2788,12 +2800,33 @@ final class ControlCenter: ObservableObject {
         }
     }
     func retryAllFailedFollowups() {
+        guard textModels?.followup != nil, !followupBusy, !followupBatchBusy,
+              !fullRecordingBusy, !dictationActive else { return }
+        let sourceIDs = workspaceFailedFollowups.reversed().map(\.sourceID)
+        guard !sourceIDs.isEmpty else { return }
+        followupBatchBusy = true
         Task {
-            for receipt in workspaceFailedFollowups {
-                do { _ = try await store?.enqueueRecordingFollowup(sourceID: receipt.sourceID, retry: true) }
-                catch { followupStatus = error.localizedDescription }
+            var completed = 0
+            var attempted = 0
+            var accessDenied = false
+            defer {
+                followupBatchBusy = false
+                if !accessDenied { resumeRecordingFollowups() }
             }
-            await refresh(.interactive); resumeRecordingFollowups()
+            for sourceID in sourceIDs {
+                guard !Task.isCancelled, !fullRecordingBusy, !dictationActive else { break }
+                guard workspaceFailedFollowups.contains(where: { $0.sourceID == sourceID }) else { continue }
+                followupBatchStatus = "正在继续第 \(attempted + 1) 份 · 共 \(sourceIDs.count) 份"
+                attempted += 1
+                let result = await processFollowup(sourceID: sourceID, retry: true)
+                if result.completed { completed += 1 }
+                if result.accessDenied {
+                    accessDenied = true
+                    followupBatchStatus = "模型服务拒绝请求，已暂停本批 · 已完成 \(completed) 份"
+                    return
+                }
+            }
+            followupBatchStatus = "已完成 \(completed) 份 · 仍需处理 \(workspaceFailedFollowups.count) 份"
         }
     }
     func prepareEnglishPractice(current: SourceRecord, priorIDs: [String]) async {

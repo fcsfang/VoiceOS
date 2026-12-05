@@ -12,12 +12,9 @@ struct RecordingFollowupView: View {
     }
     @State private var sourceID = "all"
     @State private var includeHistory = false
-    private var latest: [RecordingFollowupReceipt] {
-        var seen = Set<String>()
-        return model.recordingFollowups.reversed().filter { seen.insert($0.sourceID).inserted }
-    }
     private var visible: [RecordingFollowupReceipt] {
-        (includeHistory ? Array(model.recordingFollowups.reversed()) : latest).filter { sourceID == "all" || $0.sourceID == sourceID }
+        (includeHistory ? Array(model.recordingFollowups.reversed()) : model.workspaceLatestFollowups)
+            .filter { sourceID == "all" || $0.sourceID == sourceID }
     }
     private var eligible: [SourceRecord] { model.records.filter { $0.origin == "user" && $0.speaker == "user" && !$0.localOnly && $0.transcript != nil } }
     private func sourceName(_ id: String) -> String { model.records.first(where: { $0.id == id })?.displayTitle ?? "历史录音" }
@@ -48,7 +45,7 @@ struct RecordingFollowupView: View {
                             Button(sourceID == "all" ? "更新下一步" : "生成或重试跟进") {
                                 if let id = sourceID == "all" ? nil : sourceID { model.refreshFollowup(id) }
                             }.buttonStyle(.workspacePrimary)
-                                .disabled(model.followupBusy || model.fullRecordingBusy || eligible.isEmpty || sourceID == "all")
+                                .disabled(model.followupBusy || model.followupBatchBusy || model.fullRecordingBusy || eligible.isEmpty || sourceID == "all")
                             if model.followupBusy { ProgressView().controlSize(.small) }
                         }
                     }
