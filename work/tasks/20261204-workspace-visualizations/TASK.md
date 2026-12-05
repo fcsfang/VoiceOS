@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-04
-updated: 2026-12-04
-branch: codex/note-inline-visuals
-pr: -
+updated: 2026-12-06
+branch: codex/daily-visualizations-integration-20261206
+pr: https://github.com/fcsfang/VoiceOS/pull/290
 owner: codex
 ---
 # VoiceOS 可视化开发任务表
@@ -42,7 +42,3 @@ owner: codex
 本轮使用隔离资料库。最终全量 Swift 测试通过 715 项，架构与差异检查通过。原生窗口以 980 pt 验收主要路径。
 
 转写对照中，M4A 样本因既有末段时码校验失败。录音媒体时长为 24.126 秒，转写回执的最晚结束时码为 24.176 秒。同段语音的 WAV 对照可完成转写。
-
-## 集成状态
-
-五项改动都在 `codex/note-inline-visuals` 功能分支。任务等待提交审查与集成。
