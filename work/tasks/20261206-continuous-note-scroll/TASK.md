@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-06
 updated: 2026-12-06
-branch: codex/daily-reading-retry-20261206
-pr: -
+branch: codex/daily-scroll-integration-20261206
+pr: https://github.com/fcsfang/VoiceOS/pull/293
 owner: main-session
 ---
 
