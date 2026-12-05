@@ -169,6 +169,21 @@ final class ProcessingFailureExitChecks: XCTestCase {
             cognitionPort: ExitAcceptingModel(), associationPort: ExitAssociation())
         XCTAssertEqual(result.state, .completed, "重新核对后的请求应被消费并完成")
 
+        let stoppedRecording = try await store.beginProcessingDictation(commandID: "stop-blocked-recording",
+            cognition: failureExitConfiguration, association: failureExitConfiguration)
+        try writeAudio(to: stoppedRecording)
+        try await store.sealDictation(sourceID: stoppedRecording.sourceID)
+        try await store.reconcileRecordingProcessingRequests(cognition: changed, association: changed)
+        let beforeStop = try await store.recordingProcessingRequests()
+        let stoppedRequest = try XCTUnwrap(beforeStop.first { $0.sourceID == stoppedRecording.sourceID })
+        XCTAssertEqual(stoppedRequest.state, "blocked")
+        let stopped = try await store.cancelRecordingProcessingRequest(id: stoppedRequest.id)
+        XCTAssertTrue(stopped)
+        let afterStop = try await store.recordingProcessingRequests()
+        XCTAssertEqual(afterStop.first { $0.id == stoppedRequest.id }?.state, "cancelled")
+        let stoppedSource = try await store.sourceRecord(id: stoppedRecording.sourceID)
+        XCTAssertEqual(stoppedSource?.state, "saved")
+
         let cloud = ModelConfiguration(provider: "fixture", model: "flow",
             promptVersion: "v1", schemaVersion: "v1", destination: .cloud)
         let cloudRecording = try await store.beginProcessingDictation(commandID: "cloud-recording",

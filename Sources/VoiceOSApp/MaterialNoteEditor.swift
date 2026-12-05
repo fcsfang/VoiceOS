@@ -32,6 +32,16 @@ struct MaterialNoteEditor: View {
                         if let paragraphs = Binding($block.paragraphs) {
                             ForEach(paragraphs.wrappedValue.indices, id: \.self) { index in
                                 TextField("正文段落", text: paragraphs[index].text, axis: .vertical)
+                                if let visual = paragraphs[index].wrappedValue.visual {
+                                    HStack {
+                                        Label(visual.title, systemImage: "point.3.connected.trianglepath.dotted")
+                                            .vosFont(WorkspaceText.meta)
+                                            .foregroundStyle(palette.secondaryText)
+                                        Spacer()
+                                        Button("移除图解") { paragraphs[index].visual.wrappedValue = nil }
+                                            .buttonStyle(.workspaceQuiet)
+                                    }
+                                }
                             }
                         }
                         if let text = Binding($block.text) {

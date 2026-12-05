@@ -69,13 +69,15 @@ public struct MaterialNote: Codable, Sendable, Equatable {
         public let annotations: [Annotation]?
         /// 行内样式标记（手账式重点、下划线、加粗等）。
         public let marks: [InlineMark]?
+        public var visual: NoteVisual?
         public init(text: String, anchors: [Anchor] = [], inferred: Bool? = nil,
-                    annotations: [Annotation]? = nil, marks: [InlineMark]? = nil) {
+                    annotations: [Annotation]? = nil, marks: [InlineMark]? = nil, visual: NoteVisual? = nil) {
             self.text = text
             self.anchors = anchors
             self.inferred = inferred
             self.annotations = annotations
             self.marks = marks
+            self.visual = visual
         }
     }
     public struct Anchor: Codable, Sendable, Equatable {

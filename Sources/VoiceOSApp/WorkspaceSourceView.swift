@@ -1404,12 +1404,24 @@ struct WorkspaceSourceView: View {
     @ViewBuilder private var playbackBar: some View {
         if let player = model.player, let playbackID = model.playbackSourceID, let playingSource = catalog[playbackID] {
             VStack(spacing: 0) {
-                if playingSource.kind == "audio", let duration = playingSource.duration, duration.isFinite, duration > 0 {
-                    RecordingPlaybackTimeline(player: player, duration: duration, timelineIdentifier: "material.playback.timeline")
+                let duration = playingSource.duration ?? player.currentItem?.duration.seconds
+                if let duration, duration.isFinite, duration > 0, playingSource.kind == "audio" {
+                    let marks = playbackMarks(sourceID: playbackID, duration: duration)
+                    RecordingPlaybackTimeline(player: player, duration: duration,
+                                              timelineIdentifier: "material.playback.timeline",
+                                              chapterMarks: marks, jumpToChapter: jumpToPlaybackChapter)
                         .id(ObjectIdentifier(player))
-                        .frame(maxWidth: 500)
+                        .frame(maxWidth: marks.isEmpty ? 500 : 560)
                         .padding(.horizontal, 14).padding(.vertical, 7)
                 } else {
+                    if let duration, duration.isFinite, duration > 0 {
+                        let marks = playbackMarks(sourceID: playbackID, duration: duration)
+                        if !marks.isEmpty {
+                            SourceVideoChapterTimeline(marks: marks, duration: duration, clock: playback,
+                                                       seek: jumpToPlaybackChapter)
+                                .padding(.horizontal, 14).padding(.top, 6)
+                        }
+                    }
                     NativePlayerView(player: player).frame(height: playingSource.kind == "video" ? 200 : 56)
                 }
             }
@@ -1420,6 +1432,23 @@ struct WorkspaceSourceView: View {
             .accessibilityLabel("页内回听")
         }
     }
+    private func playbackMarks(sourceID: String, duration: Double) -> [PlaybackChapterMark] {
+        guard sourceID == source.id else { return [] }
+        let embedded = chapters.filter { $0.sourceID == sourceID }
+        let candidates = embedded.isEmpty
+            ? outlineSections.map { PlaybackChapterMark(startMS: $0.startMS, title: $0.title) }
+            : embedded.map { PlaybackChapterMark(startMS: $0.startMS, title: $0.title) }
+        return candidates.filter { $0.startMS >= 0 && Double($0.startMS) < duration * 1000 }
+    }
+
+    private func jumpToPlaybackChapter(_ mark: PlaybackChapterMark) {
+        Task { @MainActor in
+            if !(await model.playSpan(source, milliseconds: mark.startMS)) {
+                error = model.status.isEmpty ? "无法跳到这一章" : model.status
+            }
+        }
+    }
+
     private var timedTranscriptSpans:[TranscriptSpan] {
         guard ["audio","video"].contains(source.kind),source.transcript != nil,!source.spans.isEmpty,
               source.spans.allSatisfy({ $0.startMS != nil && $0.endMS != nil }) else { return [] }
@@ -1450,6 +1479,7 @@ struct WorkspaceSourceView: View {
     }
     private func followPlaybackHighlight(_ milliseconds:Int?) {
         guard let ms=milliseconds else { autoScrolledSpanID=nil;return }
+        guard model.player?.timeControlStatus == .playing else { return }
         guard readingTab == .original, !source.hasProvisionalRecordingTranscript, let scroll else { return }
         guard let paragraph=transcriptParagraphs.first(where: { paragraph in
             ms >= paragraph.startMS && ms < paragraph.endMS
@@ -1688,13 +1718,29 @@ struct WorkspaceSourceView: View {
     }
     private func refreshPlaybackPosition() {
         var next: Int?
-        if model.playbackSourceID == source.id, let player=model.player,player.timeControlStatus == .playing {
+        if model.playbackSourceID == source.id, let player=model.player {
             let seconds=player.currentTime().seconds
             next = seconds.isFinite ? Int((seconds*1000).rounded()) : nil
         }
         if next != playback.milliseconds { playback.milliseconds = next }
     }
 }
+private struct SourceVideoChapterTimeline: View {
+    let marks: [PlaybackChapterMark]
+    let duration: Double
+    @ObservedObject var clock: SourcePlaybackClock
+    let seek: (PlaybackChapterMark) -> Void
+
+    var body: some View {
+        let current = marks.lastIndex { $0.startMS <= (clock.milliseconds ?? 0) }
+        HStack(spacing: 10) {
+            PlaybackChapterMenu(marks: marks, current: current, seek: seek)
+            PlaybackChapterMarkers(marks: marks, duration: duration, current: current, seek: seek)
+                .frame(height: 24)
+        }.frame(maxWidth: 560)
+    }
+}
+
 private struct SourceTranscriptBody: View {
     @Environment(\.vosTextScale) private var textScale
     let paragraphs:[TranscriptParagraph]

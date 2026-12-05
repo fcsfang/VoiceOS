@@ -95,6 +95,8 @@ struct RecordingPlaybackTimeline: View {
     let player: AVPlayer
     let duration: TimeInterval
     var timelineIdentifier = "capture.record.timeline"
+    var chapterMarks: [PlaybackChapterMark] = []
+    var jumpToChapter: ((PlaybackChapterMark) -> Void)?
     @State private var scrubPosition: Double?
 
     var body: some View {
@@ -117,19 +119,29 @@ struct RecordingPlaybackTimeline: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(playing ? "暂停回听" : "继续回听")
                 Text(ControlCenter.clockText(position)).monospacedDigit()
-                Slider(value: Binding(get: { position }, set: { value in
-                    if scrubPosition != nil { scrubPosition = value }
-                    else { seek(value) }
-                }), in: 0...duration) { started in
-                    if started { scrubPosition = position }
-                    else if let target = scrubPosition {
-                        seek(target)
-                        scrubPosition = nil
+                let current = chapterMarks.lastIndex { Double($0.startMS) <= position * 1000 }
+                VStack(spacing: 0) {
+                    if let jumpToChapter, !chapterMarks.isEmpty {
+                        PlaybackChapterMarkers(marks: chapterMarks, duration: duration, current: current, seek: jumpToChapter)
+                            .frame(height: 14)
                     }
+                    Slider(value: Binding(get: { position }, set: { value in
+                        if scrubPosition != nil { scrubPosition = value }
+                        else { seek(value) }
+                    }), in: 0...duration) { started in
+                        if started { scrubPosition = position }
+                        else if let target = scrubPosition {
+                            seek(target)
+                            scrubPosition = nil
+                        }
+                    }
+                    .accessibilityLabel("回听进度")
+                    .accessibilityIdentifier(timelineIdentifier)
                 }
-                .accessibilityLabel("回听进度")
-                .accessibilityIdentifier(timelineIdentifier)
                 Text(ControlCenter.clockText(duration)).monospacedDigit()
+                if let jumpToChapter, !chapterMarks.isEmpty {
+                    PlaybackChapterMenu(marks: chapterMarks, current: current, seek: jumpToChapter)
+                }
             }
             .vosFont(WorkspaceText.meta)
             .foregroundStyle(palette.secondaryText)

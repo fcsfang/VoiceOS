@@ -179,7 +179,7 @@ extension ResponsesMaterialNotePort {
                 MaterialNote.Paragraph(text: paragraph.text, anchors: paragraph.anchors, inferred: paragraph.inferred,
                     annotations: paragraph.annotations?.map(prefixed), marks: paragraph.marks?.map {
                         .init(id: prefix + $0.id, text: $0.text, style: $0.style, tone: $0.tone)
-                    })
+                    }, visual: paragraph.visual)
             }
             return NoteBlock(id: prefix + block.id, kind: block.kind,
                 heading: index == first ? block.heading ?? chapter.note.title : block.heading,

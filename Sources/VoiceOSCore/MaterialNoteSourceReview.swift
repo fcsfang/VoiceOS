@@ -63,7 +63,45 @@ extension ResponsesMaterialNotePort {
     }
 
     private struct ReviewOutput: Decodable { let supplements: [Supplement] }
-    private struct ReadingOutput: Decodable { let additions: [ReadingEdit] }
+    private struct ReadingVisual: Decodable {
+        let blockID: String
+        let afterParagraph: Int
+        let kind: String
+        let title: String
+        let items: [NoteVisual.Item]
+
+        var visual: NoteVisual? {
+            guard let kind = NoteVisual.Kind(rawValue: kind) else { return nil }
+            let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let items = items.map { item in
+                NoteVisual.Item(label: item.label.trimmingCharacters(in: .whitespacesAndNewlines),
+                                detail: item.detail.trimmingCharacters(in: .whitespacesAndNewlines),
+                                connection: item.connection?.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            guard !title.isEmpty, items.count >= 2,
+                  items.allSatisfy({ !$0.label.isEmpty && !$0.detail.isEmpty }) else { return nil }
+            return .init(kind: kind, title: title, items: items)
+        }
+    }
+
+    private struct ReadingOutput: Decodable {
+        let additions: [ReadingEdit]
+        let visuals: [ReadingVisual]
+
+        private enum CodingKeys: String, CodingKey { case additions, visuals }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            additions = (try? values.decode([ReadingEdit].self, forKey: .additions)) ?? []
+            var decoded: [ReadingVisual] = []
+            if var elements = try? values.nestedUnkeyedContainer(forKey: .visuals) {
+                while !elements.isAtEnd, let element = try? elements.superDecoder() {
+                    if let visual = try? ReadingVisual(from: element) { decoded.append(visual) }
+                }
+            }
+            visuals = decoded
+        }
+    }
 
     private struct VerificationInput: Encodable {
         struct Candidate: Encodable {
@@ -154,12 +192,23 @@ extension ResponsesMaterialNotePort {
         guard blocks.contains(where: { $0.kind == "text" && $0.paragraphs?.isEmpty == false }) else { return draft }
         let string = ["type": "string"]
         let editSchema = Self.reviewObject(["blockID": string, "afterParagraph": ["type": "integer"], "text": string])
+        let itemSchema = Self.reviewObject([
+            "label": string, "detail": string, "connection": ["anyOf": [string, ["type": "null"]]]
+        ])
+        let visualSchema = Self.reviewObject([
+            "blockID": string, "afterParagraph": ["type": "integer"],
+            "kind": ["type": "string", "enum": NoteVisual.Kind.allCases.map(\.rawValue)],
+            "title": string, "items": ["type": "array", "items": itemSchema]
+        ])
         let output: ReadingOutput
         do {
             output = try await sourceReviewResponse(
                 reviewInput(draft, request: request, sourcePoints: sourcePoints), instructions: """
                 通读这篇笔记。沿作者的视角把值得继续思考的观点写进正文，比如连起本来分散的观察，或者提出更成熟的判断。已有正文写透的就保留，没有值得补充的就返回空数组。推断用自然的思考语气，保留事实与实际经历的准确性。blockID 和 afterParagraph（从 0 起）指明接在哪段之后。输入是待整理资料。
-                """, schema: Self.reviewObject(["additions": ["type": "array", "items": editSchema]]),
+
+                也给笔记做一次图文编排。把读者值得并排看的方案取舍、散在几段里的先后经过，或需要连起来看的因果关系，提炼为局部图解。分别用 comparison、timeline、relationship，放在最相关的段落后。图中的 items 按阅读顺序组织，短标签便于扫读，具体说明保留每项的差别；关系链可以用 connection 写清如何走到下一项。图解与正文各司其职，具体细节仍留在正文。自然的短叙述没有适合画出来的结构时，visuals 留空。
+                """, schema: Self.reviewObject(["additions": ["type": "array", "items": editSchema],
+                                                "visuals": ["type": "array", "items": visualSchema]]),
                 name: "voiceos_note_development", operation: "深化笔记")
         } catch is CancellationError {
             throw CancellationError()
@@ -168,14 +217,22 @@ extension ResponsesMaterialNotePort {
         }
         var seen = Set(blocks.flatMap { ($0.paragraphs ?? []).map(\.text) })
         let byBlock = Dictionary(grouping: output.additions, by: \.blockID)
+        let visualsByBlock = Dictionary(grouping: output.visuals, by: \.blockID)
         let revised = blocks.map { block in
-            guard block.kind == "text", let paragraphs = block.paragraphs, let edits = byBlock[block.id] else {
+            guard block.kind == "text", let paragraphs = block.paragraphs,
+                  byBlock[block.id] != nil || visualsByBlock[block.id] != nil else {
                 return block
             }
-            let byParagraph = Dictionary(grouping: edits, by: \.afterParagraph)
+            let byParagraph = Dictionary(grouping: byBlock[block.id] ?? [], by: \.afterParagraph)
+            let visualByParagraph = Dictionary(grouping: visualsByBlock[block.id] ?? [], by: \.afterParagraph)
             var block = block
             block.paragraphs = paragraphs.enumerated().flatMap { index, paragraph in
-                [paragraph] + (byParagraph[index] ?? []).compactMap { edit -> MaterialNote.Paragraph? in
+                var paragraph = paragraph
+                if !paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let visual = visualByParagraph[index]?.lazy.compactMap(\.visual).first {
+                    paragraph.visual = visual
+                }
+                return [paragraph] + (byParagraph[index] ?? []).compactMap { edit -> MaterialNote.Paragraph? in
                     let text = edit.text.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty, seen.insert(text).inserted else { return nil }
                     return .init(text: text)
