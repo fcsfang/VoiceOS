@@ -141,7 +141,7 @@ struct NoteSelectableText: NSViewRepresentable {
             view.selection = selection
             selection.attach(view)
         }
-        if view.attributedString() != text {
+        if view.readingText != text {
             if view.string != text.string { selection.clear() }
             view.setReadingText(text)
         }
@@ -165,6 +165,7 @@ final class NoteReadingTextView: NSTextView {
     var sourceLabel: String?
     var openSource: (() -> Void)?
     var discuss: (() -> Void)?
+    private(set) var readingText: NSAttributedString?
     private var trackingSelection = false
     private var measuredHeights: [CGFloat: CGFloat] = [:]
     private lazy var sizingText: NSTextStorage = {
@@ -178,8 +179,11 @@ final class NoteReadingTextView: NSTextView {
     }()
 
     func setReadingText(_ text: NSAttributedString) {
-        textStorage?.setAttributedString(text)
-        sizingText.setAttributedString(text)
+        // TextKit may normalize attributes in its own storage after layout.
+        let input = NSAttributedString(attributedString: text)
+        readingText = input
+        textStorage?.setAttributedString(input)
+        sizingText.setAttributedString(input)
         measuredHeights.removeAll(keepingCapacity: true)
     }
 
