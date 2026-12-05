@@ -1,5 +1,7 @@
 # 项目状态
 
+- 2026-12-06 录音跟进状态整理与批量续跑已集成到日常版候选，见[任务卡](tasks/20261205-recording-followup-triage/TASK.md)。
+
 - 2026-12-06 笔记正文排版优化已在日常版基线的独立分支验证，见[任务卡](tasks/20261206-note-reading-performance/TASK.md)。
 
 - 2026-12-04 五项可视化已在功能分支实现和验证，等待集成。见[任务表](tasks/20261204-workspace-visualizations/TASK.md)。
