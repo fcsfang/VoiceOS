@@ -842,6 +842,7 @@ final class ControlCenter: ObservableObject {
     @Published private(set) var followupBatchStatus: String?
     @Published var followupStatus = ""
     private var followupWorker: Task<Void, Never>?
+    private var followupsPausedForModelAccess = false
     private var understandingWorker: Task<Void, Never>?
     @Published var initialized = false
     @Published var workspaceLoaded = false
@@ -1967,6 +1968,7 @@ final class ControlCenter: ObservableObject {
         textModelSettings = settings
         modelConfigIssue = nil
         textModels = suite
+        followupsPausedForModelAccess = false
         startTopicDomainBackfillIfNeeded()
         modelSummary = configurationName + " · " + suite.cognition.configuration.provider.replacingOccurrences(of: "responses:", with: "")
         status = "文本模型已就绪 · 只处理你选择并授权的文字"
@@ -2749,7 +2751,7 @@ final class ControlCenter: ObservableObject {
     }
     @discardableResult
     func processFollowup(sourceID: String, retry: Bool = false) async -> (completed: Bool, accessDenied: Bool) {
-        if followupBusy {
+        if followupBusy || followupsPausedForModelAccess || (followupBatchBusy && !retry) {
             do { _ = try await store?.enqueueRecordingFollowup(sourceID: sourceID, retry: retry) }
             catch { followupStatus = error.localizedDescription }
             return (false, false)
@@ -2765,7 +2767,9 @@ final class ControlCenter: ObservableObject {
             result = (completed, false)
         } catch {
             followupStatus = "录音与任务已保留，自动跟进未完成：" + error.localizedDescription
-            result = (false, RecordingFollowupReceipt.isModelAccessFailure(error.localizedDescription))
+            let accessDenied = RecordingFollowupReceipt.isModelAccessFailure(error.localizedDescription)
+            if accessDenied { followupsPausedForModelAccess = true }
+            result = (false, accessDenied)
         }
         await refresh()
         return result
@@ -2778,13 +2782,14 @@ final class ControlCenter: ObservableObject {
     }
     private func resumeRecordingFollowups() {
         guard initialized, textModels?.followup != nil, followupWorker == nil,
-              !followupBatchBusy, !fullRecordingBusy, !dictationActive else { return }
+              !followupsPausedForModelAccess, !followupBatchBusy, !followupBusy,
+              !fullRecordingBusy, !dictationActive else { return }
         followupWorker = Task {
             defer { followupWorker = nil }
             var attempted = Set<String>()
             while !Task.isCancelled, !followupBatchBusy, !fullRecordingBusy, !dictationActive, let store {
                 guard let next = (try? await store.pendingRecordingFollowups())?.first(where: { !attempted.contains($0.id) }) else { return }
-                guard !followupBatchBusy else { return }
+                guard !followupsPausedForModelAccess, !followupBatchBusy, !followupBusy else { return }
                 attempted.insert(next.id)
                 if (await processFollowup(sourceID: next.sourceID)).accessDenied { return }
             }
@@ -2795,7 +2800,12 @@ final class ControlCenter: ObservableObject {
         guard followupEnqueueing.insert(sourceID).inserted else { return }
         Task {
             defer { followupEnqueueing.remove(sourceID) }
-            do { _ = try await store?.enqueueRecordingFollowup(sourceID: sourceID, retry: true); await refresh(.interactive); resumeRecordingFollowups() }
+            do {
+                _ = try await store?.enqueueRecordingFollowup(sourceID: sourceID, retry: true)
+                followupsPausedForModelAccess = false
+                await refresh(.interactive)
+                resumeRecordingFollowups()
+            }
             catch { followupStatus = error.localizedDescription }
         }
     }
@@ -2804,14 +2814,14 @@ final class ControlCenter: ObservableObject {
               !fullRecordingBusy, !dictationActive else { return }
         let sourceIDs = workspaceFailedFollowups.reversed().map(\.sourceID)
         guard !sourceIDs.isEmpty else { return }
+        followupsPausedForModelAccess = false
         followupBatchBusy = true
         Task {
             var completed = 0
             var attempted = 0
-            var accessDenied = false
             defer {
                 followupBatchBusy = false
-                if !accessDenied { resumeRecordingFollowups() }
+                resumeRecordingFollowups()
             }
             for sourceID in sourceIDs {
                 guard !Task.isCancelled, !fullRecordingBusy, !dictationActive else { break }
@@ -2821,7 +2831,6 @@ final class ControlCenter: ObservableObject {
                 let result = await processFollowup(sourceID: sourceID, retry: true)
                 if result.completed { completed += 1 }
                 if result.accessDenied {
-                    accessDenied = true
                     followupBatchStatus = "模型服务拒绝请求，已暂停本批 · 已完成 \(completed) 份"
                     return
                 }
