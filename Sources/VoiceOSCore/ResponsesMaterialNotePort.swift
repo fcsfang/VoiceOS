@@ -6,7 +6,7 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
     private let transport: any ModelHTTPTransport
     private let deadline: TimeInterval
     private let effort: String
-    static let promptVersion = "material-note-v17"
+    static let promptVersion = "material-note-v18"
     static let schemaVersion = "note-v6"
     static let outputTokens = 32768
     static let instructions = """

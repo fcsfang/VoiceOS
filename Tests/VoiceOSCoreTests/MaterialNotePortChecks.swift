@@ -5,6 +5,7 @@ private struct NoteResponseTransport: ModelHTTPTransport {
     let body: [String: Any]
     var allowsSourceInventory = true
     var checkRequest: (@Sendable (URLRequest) throws -> Void)? = nil
+    var checkDevelopment: (@Sendable (URLRequest) throws -> Void)? = nil
     func send(_ request: URLRequest) async throws -> ModelHTTPReply {
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
         let name = (payload["text"] as? [String: Any])?["format"] as? [String: Any]
@@ -13,9 +14,12 @@ private struct NoteResponseTransport: ModelHTTPTransport {
         if operation == "voiceos_note_source_inventory" {
             XCTAssertTrue(allowsSourceInventory, "长稿应直接写章稿")
             result = ["points": []]
+        } else if operation == "voiceos_note_development" {
+            try checkDevelopment?(request)
+            result = ["additions": [], "visuals": []]
         } else {
             try checkRequest?(request)
-            result = operation == "voiceos_note_development" ? ["additions": []] : body
+            result = body
         }
         let text = String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self)
         let envelope: [String: Any] = ["status": "completed", "id": "note-response-1",
@@ -180,7 +184,7 @@ final class MaterialNotePortChecks: XCTestCase {
         let transport = NoteResponseTransport(body: [
             "title": "先试五个人", "lead": NSNull(),
             "blocks": [["kind": "text", "paragraphs": [["text": "先试五个人。", "quotes": []]]]]
-        ]) { request in
+        ], checkRequest: { request in
             let body = try XCTUnwrap(request.httpBody)
             let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
             let message = try XCTUnwrap((payload["input"] as? [[String: String]])?.first)
@@ -192,7 +196,7 @@ final class MaterialNotePortChecks: XCTestCase {
             XCTAssertEqual(pairs.first?["externalSourceID"] as? String, "system")
             XCTAssertEqual(pairs.first?["offsetMS"] as? Int, -8000)
             XCTAssertTrue((payload["instructions"] as? String)?.contains("由你根据内容决定") == true)
-        }
+        })
         let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
                                                  apiKey: "fixture", model: "fixture-model", transport: transport)
         let members = [
@@ -231,8 +235,9 @@ final class MaterialNotePortChecks: XCTestCase {
         XCTAssertTrue(paragraphs.allSatisfy { $0.anchors.isEmpty })
         XCTAssertEqual(paragraphs.first?.annotations?.first?.text, "把产品做好。")
         XCTAssertEqual(paragraphs.last?.annotations?.first?.text, "先想清什么决定该由自己做。")
-        XCTAssertEqual(paragraphs.first?.visual?.kind, .comparison)
-        XCTAssertEqual(paragraphs.first?.visual?.items.map(\.label), ["先请同事试用", "先公开"])
+        XCTAssertEqual(paragraphs.first?.visual?.kind, .svg)
+        XCTAssertEqual(paragraphs.first?.visual?.title, "什么时候公开？")
+        XCTAssertTrue(paragraphs.first?.visual?.svg?.contains("先请同事试用") == true)
         XCTAssertEqual(paragraphs.first?.annotations?.last?.kind, "reply")
         XCTAssertEqual(paragraphs.first?.annotations?.last?.text, "你可以把同事试用当成检验假设的办法。")
         XCTAssertNil(paragraphs.last?.visual)
@@ -264,7 +269,7 @@ final class MaterialNotePortChecks: XCTestCase {
             ]]]
         ]]]
         let finalReview = expectation(description: "通读收到按顺序拼好的章稿")
-        let transport = NoteResponseTransport(body: body, allowsSourceInventory: false) { request in
+        let transport = NoteResponseTransport(body: body, allowsSourceInventory: false, checkDevelopment: { request in
             let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
             let format = (payload["text"] as? [String: Any])?["format"] as? [String: Any]
             guard format?["name"] as? String == "voiceos_note_development" else { return }
@@ -276,7 +281,7 @@ final class MaterialNotePortChecks: XCTestCase {
             XCTAssertEqual(chapters.compactMap { $0["id"] as? String }, ["chapter-0-b0", "chapter-1-b0"])
             XCTAssertEqual((review["sourcePoints"] as? [Any])?.count, 0)
             finalReview.fulfill()
-        }
+        })
         let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
                                                  apiKey: "fixture", model: "fixture-model", transport: transport)
         let note = try await port.writeNote(request)
@@ -306,7 +311,7 @@ final class MaterialNotePortChecks: XCTestCase {
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v17")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v18")
         XCTAssertEqual(port.identity.schemaVersion, "note-v6")
     }
 }
@@ -356,16 +361,14 @@ private actor SourceReviewTransport: ModelHTTPTransport {
             ]]
         case "voiceos_note_development":
             if learningOnly {
-                let items = [
-                    ["label": "先请同事试用", "detail": "可以先获得具体反馈。"],
-                    ["label": "先公开", "detail": "更早被看到，但也更难收回。"]
-                ]
+                let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 220"><text x="20" y="60">先请同事试用</text><text x="20" y="120">先公开</text></svg>"#
                 body = ["additions": [[
                     "blockID": "b0", "afterParagraph": 0, "text": "你可以把同事试用当成检验假设的办法。"
                 ]], "visuals": [
-                    ["blockID": "b0", "afterParagraph": 0, "items": "损坏的模型字段"],
-                    ["blockID": "b0", "afterParagraph": 50, "kind": "timeline", "title": "无效绑定", "items": items],
-                    ["blockID": "b0", "afterParagraph": 0, "kind": "comparison", "title": "什么时候公开？", "items": items]
+                    ["blockID": "b0", "afterParagraph": 0, "caption": "损坏的模型字段", "svg": 10],
+                    ["blockID": "b0", "afterParagraph": 0, "caption": "损坏的 SVG", "svg": "<svg>"],
+                    ["blockID": "b0", "afterParagraph": 50, "caption": "无效绑定", "svg": svg],
+                    ["blockID": "b0", "afterParagraph": 0, "caption": "什么时候公开？", "svg": svg]
                 ]]
             } else {
                 body = ["additions": "invalid optional model output"]

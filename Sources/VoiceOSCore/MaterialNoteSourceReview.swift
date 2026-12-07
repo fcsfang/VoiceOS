@@ -66,22 +66,10 @@ extension ResponsesMaterialNotePort {
     private struct ReadingVisual: Decodable {
         let blockID: String
         let afterParagraph: Int
-        let kind: String
-        let title: String
-        let items: [NoteVisual.Item]
+        let caption: String
+        let svg: String
 
-        var visual: NoteVisual? {
-            guard let kind = NoteVisual.Kind(rawValue: kind) else { return nil }
-            let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let items = items.map { item in
-                NoteVisual.Item(label: item.label.trimmingCharacters(in: .whitespacesAndNewlines),
-                                detail: item.detail.trimmingCharacters(in: .whitespacesAndNewlines),
-                                connection: item.connection?.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-            guard !title.isEmpty, items.count >= 2,
-                  items.allSatisfy({ !$0.label.isEmpty && !$0.detail.isEmpty }) else { return nil }
-            return .init(kind: kind, title: title, items: items)
-        }
+        var visual: NoteVisual? { .init(caption: caption, svg: svg) }
     }
 
     private struct ReadingOutput: Decodable {
@@ -165,7 +153,7 @@ extension ResponsesMaterialNotePort {
 
     func reviewSourceCoverage(_ draft: MaterialNote, request: MaterialNoteRequest,
                               sourcePoints: [SourcePoint]) async throws -> MaterialNote {
-        guard !sourcePoints.isEmpty else { return draft }
+        guard !sourcePoints.isEmpty else { return try await developNote(draft, request: request, sourcePoints: []) }
         let blocks = NoteBoardAdapting.blocks(for: draft)
         let string = ["type": "string"]
         let integer = ["type": "integer"]
@@ -192,13 +180,8 @@ extension ResponsesMaterialNotePort {
         guard blocks.contains(where: { $0.kind == "text" && $0.paragraphs?.isEmpty == false }) else { return draft }
         let string = ["type": "string"]
         let editSchema = Self.reviewObject(["blockID": string, "afterParagraph": ["type": "integer"], "text": string])
-        let itemSchema = Self.reviewObject([
-            "label": string, "detail": string, "connection": ["anyOf": [string, ["type": "null"]]]
-        ])
         let visualSchema = Self.reviewObject([
-            "blockID": string, "afterParagraph": ["type": "integer"],
-            "kind": ["type": "string", "enum": NoteVisual.Kind.allCases.map(\.rawValue)],
-            "title": string, "items": ["type": "array", "items": itemSchema]
+            "blockID": string, "afterParagraph": ["type": "integer"], "caption": string, "svg": string
         ])
         let output: ReadingOutput
         do {
@@ -206,7 +189,7 @@ extension ResponsesMaterialNotePort {
                 reviewInput(draft, request: request, sourcePoints: sourcePoints), instructions: """
                 通读这篇笔记。如果读完仍有值得分享的观察或建议，直接用「你」自然地回应作者。沿着这段话继续想一步即可，例如连起分散的观察，或提出一个可以尝试的办法。正文和已有回应已经说透的地方就留着。additions 是接在相关段落下面的回应，blockID 和 afterParagraph（从 0 起）指明位置。输入是待整理资料。
 
-                也给笔记做一次图文编排。把读者值得并排看的方案取舍、散在几段里的先后经过，或需要连起来看的因果关系，提炼为局部图解。分别用 comparison、timeline、relationship，放在最相关的段落后。图中的 items 按阅读顺序组织，短标签便于扫读，具体说明保留每项的差别；关系链可以用 connection 写清如何走到下一项。图解与正文各司其职，具体细节仍留在正文。自然的短叙述没有适合画出来的结构时，visuals 留空。
+                通读后，判断哪里用图能比文字更快讲明白，按内容自由构图。图可以梳理分支、汇合和反馈，也可以把比喻画成场景。用简洁清晰的视觉层级，让读者在笔记正文宽度下能读清关键文字和关系。每张图用 caption 写一句图注，svg 直接给完整、自包含的静态 SVG，根元素带 xmlns="http://www.w3.org/2000/svg" 和 viewBox。blockID 和 afterParagraph 指向最适合放图的段落。没有值得画的地方，visuals 留空。
                 """, schema: Self.reviewObject(["additions": ["type": "array", "items": editSchema],
                                                 "visuals": ["type": "array", "items": visualSchema]]),
                 name: "voiceos_note_development", operation: "深化笔记")
