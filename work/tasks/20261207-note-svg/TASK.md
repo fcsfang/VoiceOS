@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-07
 updated: 2026-12-07
 branch: codex/note-svg-20261207
@@ -26,4 +26,4 @@ owner: Codex
 
 ## 下一步
 
-合并 PR #295 后登记主线结果。
+PR #295 已合并，主线提交为 `a72aec49`。

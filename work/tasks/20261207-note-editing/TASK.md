@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-07
 updated: 2026-12-07
 branch: codex/note-inline-response-20261207
@@ -26,4 +26,4 @@ owner: codex
 
 ## 下一步
 
-日常版已安装。本地分支提交保留供后续集成。
+PR #295 已合并，主线提交为 `a72aec49`。

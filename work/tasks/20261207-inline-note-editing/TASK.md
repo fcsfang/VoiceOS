@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-07
 updated: 2026-12-07
 branch: codex/inline-note-editing-20261207
@@ -26,7 +26,7 @@ owner: codex
 
 ## 下一步
 
-随父分支纳入后续集成。
+PR #295 已合并，主线提交为 `a72aec49`。
 
 ## 验证
 
