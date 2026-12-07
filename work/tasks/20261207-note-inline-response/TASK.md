@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-07
 updated: 2026-12-07
 branch: codex/note-inline-response-20261207
@@ -26,4 +26,4 @@ owner: Codex
 
 ## 下一步
 
-已随笔记手动编辑更新至本机日常版，分支等待集成。
+PR #295 已合并，主线提交为 `a72aec49`。

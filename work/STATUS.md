@@ -53,8 +53,10 @@
 ## 集成与日常版
 
 - 已集成的产品基线含笔记目录、统一侧栏及全库历史批注。架构治理 A01–A71 已集成到 `main`。合并时的验证见[项目进展](PROGRESS.md)及[治理任务卡](tasks/20261128-architecture-governance/TASK.md)。
-- 主线财务基线包含账单导入、资产、现金计划、目标与财务入口和笔记阅读状态。SQLite schema 91，资料迁移包格式 62。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
+- 主线财务基线包含账单导入、资产、现金计划、目标与财务入口和笔记阅读状态。SQLite schema 92，资料迁移包格式 62。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
 - 本机日常版为 `56202999` 对应的签名 release 构建（schema 91、迁移包 62）。日常入口为主工作区 `dist/VoiceOS.app`。本次备份与原应用位于日常发布回执目录 `runtime/daily-release-20261204.LaOJOq/`。
+
+- 主线 `a72aec49` 已集成行内回应、笔记原位编辑、主题退场及 SVG 配图。
 
 ## 最近发布
 
@@ -65,8 +67,3 @@
 - 使用入口与构建见 [README](../README.md)。
 - 尚待开发或复验的工作见[项目待办](TODO.md)。
 - 旧阶段的验收结果、分支和方案见[历史状态快照](STATUS-history-2026-11-28.md)。
-
-## 进行中
-
-- [笔记行内回应](tasks/20261207-note-inline-response/TASK.md)已完成本地验收，待审查。
-- [笔记 SVG 配图](tasks/20261207-note-svg/TASK.md)已完成本地验收，随 PR #295 集成。

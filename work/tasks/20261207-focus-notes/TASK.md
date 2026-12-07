@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-07
 updated: 2026-12-07
 branch: codex/focus-notes-20261207
@@ -30,4 +30,4 @@ owner: codex
 
 ## 下一步
 
-改动保存在独立分支，等待主线整合。
+PR #295 已合并，主线提交为 `a72aec49`。
