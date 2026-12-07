@@ -17,7 +17,7 @@ enum WorkspaceRoute: Equatable {
 }
 
 enum WorkspacePageRequest: Equatable {
-    case home, themes, materials, notes, actions, monitor, initiate, back, processing
+    case home, materials, notes, actions, monitor, initiate, back, processing
 }
 
 /// Which workspace segments one refresh publishes. Interactive keeps the fast
@@ -998,90 +998,14 @@ final class ControlCenter: ObservableObject {
     @Published var workspaceTopics: [ReflectionQuestion] = []
     @Published var workspaceTopicSources: [String: [String]] = [:]
     @Published private(set) var topicsRevision = 0
-    @Published var organizingTopics = false
-    @Published var topicOrganizationStatus = ""
-    private let topicCooldown = TopicOrganizationCooldown()
-    private var topicWorker: Task<Void, Never>?
-    private var topicAttemptDigest: String?
-    private var topicPending = false
-    private var topicForcePending = false
-    private var topicTopUpPending = false
     @Published var materialNoteStates: [String: MaterialNoteState] = [:]
+    @Published var materialNoteEdits: [String: MaterialNoteEditDraft] = [:]
     @Published var materialNoteDrafts: [String: [String]] = [:]
     /// 会话内同步的「该材料已有可读笔记」缓存，供页头首帧决定版式。
     @Published var materialNotePresence: [String: Bool] = [:]
     /// 首页批量笔记读取的会话级缓存：视图重建时首帧就能用笔记标题与预览，
     /// 不再先按旧标题渲染再跳变。按表达键存放每条最新一版，只增不减。
     @Published var materialNoteRows: [String: StoredMaterialNote] = [:]
-    private var topicDomainBackfillStarted = false
-    /// 升级后旧主题还没有人生维度：启动时用一次低成本归类补齐，不重跑整套
-    /// 主题整理。每个运行期只尝试一次；失败就等下次启动或下次整理。
-    private func startTopicDomainBackfillIfNeeded() {
-        guard !topicDomainBackfillStarted, initialized, let store, let port = textModels?.topics else { return }
-        topicDomainBackfillStarted = true
-        Task {
-            do {
-                let written = try await store.backfillTopicDomains(using: port)
-                if written > 0 { await refresh() }
-            } catch {
-                // 模型暂时不可用：复位标志，模型重配或下一次全量刷新时再试。
-                topicDomainBackfillStarted = false
-            }
-        }
-    }
-    func queueTopicOrganization(retry: Bool = false, topUp: Bool = false) {
-        guard initialized, textModels?.topics != nil else { return }
-        topicForcePending = topicForcePending || retry
-        topicTopUpPending = topicTopUpPending || topUp
-        if topicWorker != nil { topicPending = true; return }
-        if retry || topUp { topicAttemptDigest = nil }
-        topicWorker = Task {
-            defer { topicWorker = nil; organizingTopics = false }
-            repeat {
-                topicPending = false
-                let force = topicForcePending, top = !force && topicTopUpPending
-                topicForcePending = false; topicTopUpPending = false
-                do {
-                    guard let store, let port = textModels?.topics, let input = try await store.prepareTopicOrganization() else { return }
-                    if !force && !top, try await !store.needsTopicOrganizationRefresh() { return }
-                    if !force && !top, let waiting = topicCooldown.waitingMessage() { topicOrganizationStatus = waiting; return }
-                    topicAttemptDigest = input.digest
-                    organizingTopics = true; topicOrganizationStatus = "AI 正在先整理主题骨架，再分批写正文…"
-                    _ = try await store.organizeTopics(using: port, force: force, topUp: top)
-                    topicCooldown.recordSuccess()
-                    topicOrganizationStatus = "主题与首页简报已更新"
-                    await refresh()
-                } catch let incomplete as TopicOrganizationIncomplete {
-                    topicCooldown.recordFailure(reason: incomplete.localizedDescription)
-                    topicOrganizationStatus = incomplete.localizedDescription
-                    await refresh()
-                } catch {
-                    if Task.isCancelled || error is CancellationError {
-                        topicOrganizationStatus = "主题整理已取消；已完成的主题会保留"
-                    } else {
-                        topicCooldown.recordFailure(reason: error.localizedDescription)
-                        topicOrganizationStatus = TopicOrganizationCooldown.failureMessage(reason: error.localizedDescription)
-                        await refresh()
-                    }
-                }
-            } while topicPending && !Task.isCancelled
-        }
-    }
-    /// Views read this instead of the topic page's corner text. A pending body
-    /// or an active cooldown both belong in the processing/home attention list.
-    var topicOrganizationPendingTopicCount: Int {
-        workspaceTopics.filter { $0.organization?.bodyPending == true }.count
-    }
-    var topicOrganizationNeedsAttention: Bool {
-        topicOrganizationPendingTopicCount > 0 || topicCooldown.remainingSeconds() != nil
-    }
-    var topicOrganizationAttentionText: String? {
-        let pending = topicOrganizationPendingTopicCount
-        if pending > 0 { return "主题整理未完成 · \(pending) 个主题待补齐" }
-        guard let waiting = topicCooldown.waitingMessage() else { return nil }
-        return waiting
-    }
-
     @Published var dictationBusy = false
     @Published var dictationActive = false
     @Published private(set) var dictationStarting = false
@@ -1400,7 +1324,6 @@ final class ControlCenter: ObservableObject {
     private var refreshWorker: Task<Bool, Never>?
     private var pendingRefreshPlan: RefreshPlan?
     func refresh(_ scope: RefreshScope = .interactive) async {
-        if scope == .full { startTopicDomainBackfillIfNeeded() }
         let request = RefreshPlan(scope)
         if var pending = pendingRefreshPlan { pending.merge(request); pendingRefreshPlan = pending }
         else { pendingRefreshPlan = request }
@@ -1797,7 +1720,6 @@ final class ControlCenter: ObservableObject {
         catch { status = error.localizedDescription }
         await StartupTrace.measureAsync("reload.discussion") { await refreshDiscussion() }
         resumeAssistantExecutions(snapshot: contextsFroze ? nil : assistantSnapshot)
-        queueTopicOrganization()
         lastFullReloadGeneration = await store.dataGeneration
         return true
     }
@@ -1962,14 +1884,11 @@ final class ControlCenter: ObservableObject {
                                        configurationName: String, resume: Bool,
                                        importedFrom file: URL? = nil) {
         relevance.cancel()
-        topicAttemptDigest = nil
-        topicDomainBackfillStarted = false
         textConfigurationFile = file
         textModelSettings = settings
         modelConfigIssue = nil
         textModels = suite
         followupsPausedForModelAccess = false
-        startTopicDomainBackfillIfNeeded()
         modelSummary = configurationName + " · " + suite.cognition.configuration.provider.replacingOccurrences(of: "responses:", with: "")
         status = "文本模型已就绪 · 只处理你选择并授权的文字"
         // 之前因配置未就绪而暂缓的录音，现在立刻续上，不等暂缓间隔到期。
@@ -1986,7 +1905,6 @@ final class ControlCenter: ObservableObject {
             resumeRecordingFollowups()
             resumeAssistantExecutions()
             resumeKnowledgeReviews()
-            queueTopicOrganization()
         }
     }
     /// Clears every model port so AI entries read as unconfigured, and remembers
@@ -2000,7 +1918,6 @@ final class ControlCenter: ObservableObject {
             return
         }
         relevance.cancel()
-        topicAttemptDigest = nil
         textModels = nil
         textModelSettings = nil
         textConfigurationFile = nil
@@ -2208,7 +2125,6 @@ final class ControlCenter: ObservableObject {
             }
             requestReminderRefresh()
             queueRecordingTitles()
-            queueTopicOrganization()
             for entry in batch where outcomes[entry.digest] == nil {
                 outcomes[entry.digest] = Task.isCancelled ? .deferred("整理已停止，原件保留，可继续")
                     : .retryableFailure("录音尚未完成连续表达整理，请重试")
@@ -2312,7 +2228,7 @@ final class ControlCenter: ObservableObject {
                 try await preparePendingCorrectedRecordingContexts()
                 _ = try await store.connectRecordingExpressions(using:grouping)
                 let failures = try await processRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script,intake:intake)
-                requestReminderRefresh();queueRecordingTitles();queueTopicOrganization()
+                requestReminderRefresh();queueRecordingTitles()
                 if failures.isEmpty {
                     setFullRecordingStatus("已接收录音的连续表达已整理，原始分段保留")
                 } else {
@@ -4998,7 +4914,6 @@ struct VoiceOSApp: App {
                     Button("记录想法") { delegate.openCaptureComposer() }
                     Divider()
                     Button("笔记") { delegate.openWorkspacePage(.home) }.keyboardShortcut("1")
-                    Button("主题") { delegate.openWorkspacePage(.themes) }.keyboardShortcut("2")
                     Button("材料") { delegate.openWorkspacePage(.materials) }.keyboardShortcut("3")
                     Button("行动") { delegate.openWorkspacePage(.actions) }.keyboardShortcut("4")
                     Button("启动") { delegate.openWorkspacePage(.initiate) }.keyboardShortcut("5")
@@ -5869,7 +5784,6 @@ extension ControlCenter {
         } catch { discussionStatus=error.localizedDescription }
         attachDiscussionFinanceEvidence(from: toolPort)
         await refreshDiscussion()
-        queueTopicOrganization()
     }
     private func attachDiscussionFinanceEvidence(from port: FinanceAssistantDiscussionPort?) {
         guard let port,let attemptID=port.evidence.lastAttemptID() else { return }

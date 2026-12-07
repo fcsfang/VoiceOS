@@ -1,5 +1,9 @@
 # 项目状态
 
+- 2026-12-07 笔记原位编辑已在签名候选验证，见[任务卡](tasks/20261207-inline-note-editing/TASK.md)。
+
+- 2026-12-07 笔记可直接编辑和日常版替换，见[任务卡](tasks/20261207-note-editing/TASK.md)。
+
 - 2026-12-06 已验证笔记连续滚动停顿修复，见[任务卡](tasks/20261206-continuous-note-scroll/TASK.md)。
 
 - 2026-12-06 录音跟进状态整理与批量续跑已集成到日常版候选，见[任务卡](tasks/20261205-recording-followup-triage/TASK.md)。
@@ -61,3 +65,8 @@
 - 使用入口与构建见 [README](../README.md)。
 - 尚待开发或复验的工作见[项目待办](TODO.md)。
 - 旧阶段的验收结果、分支和方案见[历史状态快照](STATUS-history-2026-11-28.md)。
+
+## 进行中
+
+- [笔记行内回应](tasks/20261207-note-inline-response/TASK.md)已完成本地验收，待审查。
+- [笔记 SVG 配图](tasks/20261207-note-svg/TASK.md)已完成本地验收，随 PR #295 集成。

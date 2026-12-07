@@ -107,7 +107,6 @@ extension ControlCenter {
         let groups = try await store.connectRecordingExpressions(using: port)
         await refresh()
         queueRecordingTitles()
-        queueTopicOrganization()
         return groups.count
     }
 }
@@ -600,7 +599,6 @@ struct WorkspaceView: View {
                 model.pendingWorkspacePageRequest = nil
                 switch request {
                 case .home, .notes: openSidebarPage(.notes)
-                case .themes: openSidebarPage(.themes)
                 case .materials: openSidebarPage(.materials)
                 case .actions: openSidebarPage(.actions)
                 case .monitor: openSidebarPage(.monitor)
@@ -890,7 +888,6 @@ struct WorkspaceView: View {
 
     private var sidebarItems: [(page: WorkspacePage, title: String, icon: String, id: String, count: Int)] {
         [(.notes, "笔记", "doc.text", "notes", 0),
-         (.themes, "主题", "circle.hexagongrid", "themes", 0),
          (.materials, "材料", "books.vertical", "materials", 0),
          (.monitor, "消息监测", "bell.badge", "monitor", model.monitorOpenItemCount),
          (.actions, "行动", "checkmark.circle", "actions", 0),
@@ -950,10 +947,9 @@ struct WorkspaceView: View {
             .listStyle(.sidebar)
             .tint(.primary)
             VStack(alignment:.leading,spacing:8) {
-                if model.organizingTopics || model.assistantBusy || model.followupBusy {
+                if model.assistantBusy || model.followupBusy {
                     HStack {
                         ProgressView().controlSize(.mini).accessibilityLabel("正在处理")
-                        if model.organizingTopics { Text("AI 正在连接主题").font(.caption) }
                     }
                 }
                 if page != .tool("处理情况") {
@@ -1097,7 +1093,7 @@ struct WorkspaceView: View {
                             },openFollowups:{ go(.tool("思想与下一步")) },openProcessing:{ go(.tool("处理情况")) },scroll:sourceScrollBinding(id),folds:sourceFoldBinding(id))
                                 .id(id)
                         }
-                    } else { unavailable("这份材料暂时不可用",description:"可以搜索其他材料，或回到主题。",actionTitle:"回到主题") { go(.themes) } }
+                    } else { unavailable("这份材料暂时不可用",description:"可以搜索其他材料，或回到笔记。",actionTitle:"回到笔记") { go(.notes) } }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
         case .delivery(let id):
@@ -1400,7 +1396,6 @@ struct WorkspaceView: View {
                     if cachedTopicLevel(for: topic, catalog: catalog) == .clue { Button("升为主题") { Task { await promoteTopic(topic) } } }
                     Button("修改主题名称") { newTopicTitle=topic.title;editingTopicID=topic.id;creatingTopic=true }
                     Button("合并到其他主题…") { beginMergingTopic(topic) }
-                    Button("重新连接当前材料") { model.queueTopicOrganization(retry:true) }
                 } }
                 WorkspaceHeading(eyebrow:topic.organization?.domain ?? "",title:topic.title,subtitle:"\(reading.sources.count) 份材料")
                 if let titleSource=model.sourcePageIndex.recordsByID[topic.sourceID] {
@@ -1448,8 +1443,7 @@ struct WorkspaceView: View {
                 }
                 if filter.isEmpty && model.workspaceTopics.isEmpty {
                     HStack(spacing:8) {
-                        if model.organizingTopics { ProgressView().controlSize(.small).accessibilityHidden(true) }
-                        Text(model.organizingTopics ? "AI 正在按内容连接主题…" : "授权材料会自动归组。也可以先建立一个你关心的问题。")
+                        Text("暂无主题")
                     }.foregroundStyle(palette.secondaryText)
                 } else if filter.isEmpty && themeListings.isEmpty {
                     Text("暂时没有主题。").foregroundStyle(palette.secondaryText)
@@ -1504,17 +1498,11 @@ struct WorkspaceView: View {
                             .onAppear { restoreKeyboardScroll(proxy: proxy, id: unlinkedKeyboardFocus.id) }
                         } label: {
                             VStack(alignment:.leading,spacing:0) {
-                                WorkspaceSectionHeading(title:"尚未归入主题的材料", count:"\(expressions.count)") {
-                                    Button(model.organizingTopics ? "AI 正在归组…" : "交给 AI 归组") { model.queueTopicOrganization() }
-                                        .vosFont(WorkspaceText.meta)
-                                        .disabled(model.organizingTopics || !model.modelConfigured)
-                                        .help(model.modelConfigured ? "让 AI 把这些材料连接到已有或新的主题" : "先配置文本模型，才能交给 AI 归组")
-                                }.padding(.bottom,16)
+                                WorkspaceSectionHeading("尚未归入主题的材料", count:"\(expressions.count)").padding(.bottom,16)
                                 WorkspaceListDivider()
                             }.contentShape(Rectangle())
                         }
                         Text(unassignedTopicReasonSummary(unlinked,catalog:catalog)).vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
-                        if !model.topicOrganizationStatus.isEmpty { Text(model.topicOrganizationStatus).vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText) }
                     }
                 }
             }
@@ -2700,13 +2688,6 @@ struct WorkspaceView: View {
             }.padding(.horizontal,20).padding(.vertical,10)
             WorkspaceListDivider().padding(.horizontal,20)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Circle().fill(model.topicOrganizationAttentionText == nil ? palette.success : palette.warning).frame(width:7,height:7).accessibilityHidden(true)
-                Text("主题整理").vosFont(WorkspaceText.body)
-                Spacer()
-                Text(model.topicOrganizationAttentionText ?? "空闲").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).lineLimit(1)
-            }.padding(.horizontal,20).padding(.vertical,10)
-            WorkspaceListDivider().padding(.horizontal,20)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Circle().fill(model.backupRunning ? palette.accent : palette.success).frame(width:7,height:7).accessibilityHidden(true)
                 Text("备份").vosFont(WorkspaceText.body)
                 Spacer()
@@ -2777,13 +2758,12 @@ struct WorkspaceView: View {
         }
     }
     private var queueBusy: Bool {
-        model.organizingTopics || model.knowledgeReviewBusy || model.understandingSource != nil || model.dictationBusy || model.fullRecordingBusy || model.importing
+        model.knowledgeReviewBusy || model.understandingSource != nil || model.dictationBusy || model.fullRecordingBusy || model.importing
     }
     private var queueStatusText: String {
         var parts: [String] = []
         let queued = model.records.filter { ["queued","running"].contains($0.jobState ?? "") }.count
         if queued > 0 { parts.append("转写 \(queued)") }
-        if model.organizingTopics { parts.append("主题整理中") }
         if model.knowledgeReviewBusy { parts.append("知识核查中") }
         if model.understandingSource != nil { parts.append("理解中") }
         if model.dictationBusy { parts.append("录音处理中") }
@@ -3017,12 +2997,6 @@ struct WorkspaceView: View {
                     Button("思想关联、目标下一步与英语反馈") { go(.tool("思想与下一步")) }.buttonStyle(.workspaceQuietCompact)
                     Button("纠错后的行动影响") { go(.tool("纠错影响")) }.buttonStyle(.workspaceQuietCompact)
                     Button("表达处理与重试") { go(.tool("处理情况")) }.buttonStyle(.workspaceQuietCompact)
-                    HStack(spacing:8) {
-                        Button(model.organizingTopics ? "正在重新整理…" : "重新整理主题与简报") { model.queueTopicOrganization(retry:true) }
-                            .buttonStyle(.workspaceQuietCompact)
-                            .disabled(model.organizingTopics)
-                        if model.organizingTopics { ProgressView().controlSize(.mini).accessibilityHidden(true) }
-                    }
                     Text(model.status).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).textSelection(.enabled)
                 }
                 .padding(.top,10)
@@ -3994,7 +3968,7 @@ struct WorkspaceView: View {
         do {
             if let editingTopicID, creatingTopic, !newTopicTitle.isEmpty { try await model.renameReflectionQuestion(editingTopicID,title:newTopicTitle,allowCloud:true) }
             else { let created=try await model.createReflectionQuestion(newTopicTitle,allowCloud:true);topicID=created.id }
-            creatingTopic=false;newTopicTitle="";self.editingTopicID=nil;model.queueTopicOrganization()
+            creatingTopic=false;newTopicTitle="";self.editingTopicID=nil
         } catch { self.error=error.localizedDescription }
     }
     private var mergeTopicSheetPresented: Binding<Bool> {
@@ -4376,7 +4350,6 @@ private struct TopicPreviewCard: View {
                     // States ride the title line as small marks; a banner inside a
                     // list card outweighed the topic it annotated.
                     if topic.organizationStale == true { WorkspaceBadge(text:"待重新整理",tone:.accent).help("材料已更新，待重新整理") }
-                    if topic.organization?.bodyPending == true { WorkspaceBadge(text:"正文整理中") }
                 }
                 if let preview { previewBody(preview) }
                 Text(metaLine).vosFont(WorkspaceText.meta,monospacedDigit:true)

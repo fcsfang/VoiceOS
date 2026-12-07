@@ -338,7 +338,7 @@ final class TopicOrganizationBatchChecks: XCTestCase {
         }
     }
 
-    func testStageTableMigrationFromSeventyPreservesRowsAndAcceptsMergeStage() throws {
+    func testStageTableMigrationFromSeventyClearsRetiredRowsAndAcceptsMergeStage() throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let url = root.appendingPathComponent("voiceos.sqlite")
         do {
@@ -362,8 +362,7 @@ final class TopicOrganizationBatchChecks: XCTestCase {
         }
         let migrated = try Database(url)
         XCTAssertEqual(try migrated.query("PRAGMA user_version").first?["user_version"], String(Database.schemaVersion))
-        XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM topic_organization_stages").first?["n"], "1")
-        XCTAssertEqual(try migrated.query("SELECT digest FROM topic_organization_stages").first?["digest"], "kept")
+        XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM topic_organization_stages").first?["n"], "0")
         try migrated.execute("INSERT INTO topic_organization_stages(digest,stage,scope,state,result_json,error,attempt_id,updated_at) VALUES('m','skeleton-merge','all','completed','{}',NULL,NULL,'t')")
         XCTAssertEqual(try migrated.query("SELECT count(*) AS n FROM topic_organization_stages WHERE stage='skeleton-merge'").first?["n"], "1")
     }

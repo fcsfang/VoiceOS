@@ -8,6 +8,16 @@ struct NoteVisualView: View {
     let locateParagraph: () -> Void
 
     var body: some View {
+        if visual.kind == .svg {
+            if let svg = visual.svg {
+                NoteSVGFigure(svg: svg, caption: visual.title, locateParagraph: locateParagraph)
+            }
+        } else {
+            legacyDiagram
+        }
+    }
+
+    private var legacyDiagram: some View {
         VStack(alignment: .leading, spacing: WorkspaceMetrics.rowPadding) {
             HStack(alignment: .firstTextBaseline, spacing: WorkspaceMetrics.rowGap) {
                 Text(visual.title)
@@ -57,6 +67,8 @@ struct NoteVisualView: View {
                         }
                     }
                 }
+            case .svg:
+                EmptyView()
             case .relationship:
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(visual.items.indices, id: \.self) { index in

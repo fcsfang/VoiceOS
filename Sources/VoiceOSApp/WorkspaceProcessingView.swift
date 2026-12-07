@@ -68,7 +68,6 @@ struct WorkspaceAttentionSnapshot {
     let failedKnowledgeReviews: [KnowledgeReviewRecord]
     let failedAssistantExecutions: [AssistantExecutionRecord]
     let segmentedBatchFailures: [SegmentedProcessingBatch]
-    let topicOrganizationNeedsAttention: Bool
     let monitorNeedsAttention: Bool
     let needsAttention: Bool
     let count: Int
@@ -93,7 +92,7 @@ extension ControlCenter {
             knowledgeReview: knowledgeReviewBusy ? .running : .idle,
             assistantExecution: assistantExecutionPhase,
             followup: followupBusy ? .running : .idle,
-            topicOrganization: organizingTopics ? .running : .idle
+            topicOrganization: .idle
         )
     }
     /// The assistant worker also scans and discovers work. Only a current
@@ -192,13 +191,12 @@ extension ControlCenter {
             || records.contains { transcriptReviewIssue(for: $0) != nil }
             || reminderFieldIssue != nil
             || !assistantAssessmentIssues.isEmpty
-        let topicAttention = topicOrganizationNeedsAttention
         let monitorAttention = monitorNeedsAttention
         let followupCount = followups.filter { !$0.hasModelAccessFailure }.count
             + (followups.contains(where: \.hasModelAccessFailure) ? 1 : 0)
         let count = followupCount + knowledge.count
-            + (topicAttention ? 1 : 0) + (needsAttention ? 1 : 0) + (monitorAttention ? 1 : 0)
-        let outstanding = needsAttention || topicAttention
+            + (needsAttention ? 1 : 0) + (monitorAttention ? 1 : 0)
+        let outstanding = needsAttention
             || !followups.isEmpty || !knowledge.isEmpty || monitorAttention
             || recordingRequests.contains { $0.state == "waiting" }
             || intents.contains { $0.state == .queued || $0.state == .running }
@@ -206,7 +204,6 @@ extension ControlCenter {
                      failedFollowups: followups, failedKnowledgeReviews: knowledge,
                      failedAssistantExecutions: failedAssistant,
                      segmentedBatchFailures: segmentedFailures,
-                     topicOrganizationNeedsAttention: topicAttention,
                      monitorNeedsAttention: monitorAttention,
                      needsAttention: needsAttention, count: count,
                      processingOutstanding: outstanding)
@@ -307,7 +304,6 @@ struct WorkspaceProcessingView: View {
                 let showReminderAnomalies=reminderAnomalies.total > 0 || reminderAnomalies.failureTotal > 0
                 let showPendingReminderSyncs = !pendingReminderSyncs.isEmpty
                 let showStartupIssue = !model.startupIssue.isEmpty
-                let showTopicOrganization=attention.topicOrganizationNeedsAttention
                 let showInbox = !inbox.folders.isEmpty || !inbox.pendingItems.isEmpty || !inbox.folderErrors.isEmpty
                 let showModelStatus=model.initialized
                 WorkspacePageHeading(eyebrow:"后台处理",title:"进度与需要查看的事项",subtitle:"保持应用运行即可继续处理；原文、处理结果与历史分别保留。")
@@ -686,8 +682,8 @@ struct WorkspaceProcessingView: View {
                         }
                     }
                 }
-                if showStartupIssue || showTopicOrganization || showInbox || showModelStatus {
-                    WorkspaceSettingsCard(title:"系统与后台", subtitle:"资料库、主题与运行配置") {
+                if showStartupIssue || showInbox || showModelStatus {
+                    WorkspaceSettingsCard(title:"系统与后台", subtitle:"资料库与运行配置") {
                         if showStartupIssue {
                             VStack(alignment:.leading,spacing:12) {
                                 WorkspaceSectionHeading("资料库尚未打开")
@@ -699,22 +695,8 @@ struct WorkspaceProcessingView: View {
                                     .accessibilityIdentifier("processing.library.retry")
                             }.padding(.horizontal,20).padding(.top,14)
                         }
-                        if showTopicOrganization {
-                            if showStartupIssue { WorkspaceListDivider().padding(.horizontal,20) }
-                            let pending=model.topicOrganizationPendingTopicCount
-                            VStack(alignment:.leading,spacing:12) {
-                                WorkspaceSectionHeading(title:"主题整理未完成") { Text("\(pending)").vosFont(WorkspaceText.meta.size, weight: WorkspaceText.meta.weight, monospacedDigit: true).foregroundStyle(palette.tertiaryText) }
-                                Text("已完成的主题会保留；补齐只处理还没整理完的部分。").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).lineSpacing(3)
-                                WorkspaceListDivider()
-                                if let text=model.topicOrganizationAttentionText { reason(text) }
-                                Button(pending > 0 ? "继续补齐正文（\(pending)）" : "立即重试") { model.queueTopicOrganization(retry:pending == 0, topUp:pending > 0) }
-                                    .buttonStyle(.workspaceSecondary)
-                                    .accessibilityLabel(pending > 0 ? "继续补齐主题正文（\(pending)）" : "立即重试主题整理")
-                                    .accessibilityIdentifier("processing.topic.retry")
-                            }.padding(.horizontal,20).padding(.top,14)
-                        }
                         if showInbox {
-                            if showStartupIssue || showTopicOrganization { WorkspaceListDivider().padding(.horizontal,20) }
+                            if showStartupIssue { WorkspaceListDivider().padding(.horizontal,20) }
                             VStack(alignment:.leading,spacing:12) {
                                 WorkspaceSectionHeading("录音自动入口")
                                 WorkspaceListDivider()
@@ -734,7 +716,7 @@ struct WorkspaceProcessingView: View {
                             }.padding(.horizontal,20).padding(.top,14)
                         }
                         if showModelStatus {
-                            if showStartupIssue || showTopicOrganization || showInbox { WorkspaceListDivider().padding(.horizontal,20) }
+                            if showStartupIssue || showInbox { WorkspaceListDivider().padding(.horizontal,20) }
                             VStack(alignment:.leading,spacing:12) {
                                 WorkspaceSectionHeading("模型与提醒事项")
                                 WorkspaceListDivider()

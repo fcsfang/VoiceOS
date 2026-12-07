@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 91
+    static let schemaVersion = 92
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1908,6 +1908,19 @@ final class Database {
                 )
                 """)
                 try execute("PRAGMA user_version=91")
+            }
+        case 91:
+            try transaction {
+                try execute("UPDATE assistant_executions SET question_id=NULL WHERE question_id IS NOT NULL")
+                try execute("DELETE FROM reflection_question_entries")
+                try execute("DELETE FROM reflection_question_sources")
+                try execute("DELETE FROM reflection_topic_feedback")
+                try execute("DELETE FROM topic_claim_confirmations")
+                try execute("DELETE FROM reflection_questions")
+                try execute("DELETE FROM topic_organization_stages")
+                try execute("DELETE FROM workspace_briefing")
+                try execute("DELETE FROM search_index WHERE kind='topic'")
+                try execute("PRAGMA user_version=92")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")
