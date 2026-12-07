@@ -66,7 +66,7 @@ public struct MaterialNote: Codable, Sendable, Equatable {
         /// 段落包含整理时补充的关联（不是材料明说的意思），阅读界面可轻标。
         public let inferred: Bool?
         /// 就地批注：挂在这一段上的 AI 启发。
-        public let annotations: [Annotation]?
+        public var annotations: [Annotation]?
         /// 行内样式标记（手账式重点、下划线、加粗等）。
         public let marks: [InlineMark]?
         public var visual: NoteVisual?

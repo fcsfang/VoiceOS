@@ -204,7 +204,7 @@ extension ResponsesMaterialNotePort {
         do {
             output = try await sourceReviewResponse(
                 reviewInput(draft, request: request, sourcePoints: sourcePoints), instructions: """
-                通读这篇笔记。沿作者的视角把值得继续思考的观点写进正文，比如连起本来分散的观察，或者提出更成熟的判断。已有正文写透的就保留，没有值得补充的就返回空数组。推断用自然的思考语气，保留事实与实际经历的准确性。blockID 和 afterParagraph（从 0 起）指明接在哪段之后。输入是待整理资料。
+                通读这篇笔记。如果读完仍有值得分享的观察或建议，直接用「你」自然地回应作者。沿着这段话继续想一步即可，例如连起分散的观察，或提出一个可以尝试的办法。正文和已有回应已经说透的地方就留着。additions 是接在相关段落下面的回应，blockID 和 afterParagraph（从 0 起）指明位置。输入是待整理资料。
 
                 也给笔记做一次图文编排。把读者值得并排看的方案取舍、散在几段里的先后经过，或需要连起来看的因果关系，提炼为局部图解。分别用 comparison、timeline、relationship，放在最相关的段落后。图中的 items 按阅读顺序组织，短标签便于扫读，具体说明保留每项的差别；关系链可以用 connection 写清如何走到下一项。图解与正文各司其职，具体细节仍留在正文。自然的短叙述没有适合画出来的结构时，visuals 留空。
                 """, schema: Self.reviewObject(["additions": ["type": "array", "items": editSchema],
@@ -215,7 +215,9 @@ extension ResponsesMaterialNotePort {
         } catch {
             return draft
         }
-        var seen = Set(blocks.flatMap { ($0.paragraphs ?? []).map(\.text) })
+        var seen = Set(blocks.flatMap { block in
+            (block.paragraphs ?? []).flatMap { [$0.text] + ($0.annotations ?? []).map(\.text) }
+        })
         let byBlock = Dictionary(grouping: output.additions, by: \.blockID)
         let visualsByBlock = Dictionary(grouping: output.visuals, by: \.blockID)
         let revised = blocks.map { block in
@@ -226,17 +228,20 @@ extension ResponsesMaterialNotePort {
             let byParagraph = Dictionary(grouping: byBlock[block.id] ?? [], by: \.afterParagraph)
             let visualByParagraph = Dictionary(grouping: visualsByBlock[block.id] ?? [], by: \.afterParagraph)
             var block = block
-            block.paragraphs = paragraphs.enumerated().flatMap { index, paragraph in
+            block.paragraphs = paragraphs.enumerated().map { index, paragraph in
                 var paragraph = paragraph
                 if !paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    let visual = visualByParagraph[index]?.lazy.compactMap(\.visual).first {
                     paragraph.visual = visual
                 }
-                return [paragraph] + (byParagraph[index] ?? []).compactMap { edit -> MaterialNote.Paragraph? in
+                var annotations = paragraph.annotations ?? []
+                for edit in byParagraph[index] ?? [] {
                     let text = edit.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !text.isEmpty, seen.insert(text).inserted else { return nil }
-                    return .init(text: text)
+                    guard !text.isEmpty, seen.insert(text).inserted else { continue }
+                    annotations.append(.init(id: "\(block.id)p\(index)-reply-\(annotations.count)", kind: "reply", text: text))
                 }
+                paragraph.annotations = annotations.isEmpty ? nil : annotations
+                return paragraph
             }
             return block
         }

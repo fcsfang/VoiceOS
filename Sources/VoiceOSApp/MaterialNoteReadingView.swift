@@ -496,8 +496,10 @@ struct MaterialNoteReadingView: View {
     }
 
     private func annotationView(_ annotation: MaterialNote.Annotation) -> some View {
-        let tint = annotationTint(annotation.kind)
+        let isReply = annotation.kind == "reply"
+        let tint = isReply ? palette.noteGreen : annotationTint(annotation.kind)
         return VStack(alignment: .leading, spacing: 6) {
+            if !isReply {
                 HStack(spacing: 6) {
                     Text("AI 批注").vosFont(WorkspaceText.caption.size, weight: .semibold)
                         .foregroundStyle(tint.ink)
@@ -508,13 +510,14 @@ struct MaterialNoteReadingView: View {
                         Text("· " + voice).vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
                     }
                 }
-                articleProse(annotation.text, style: WorkspaceText.noteAnnotation)
-                if let source = normalized(annotation.source) {
-                    Text("来源：" + source)
-                        .vosFont(WorkspaceText.caption)
-                        .foregroundStyle(palette.tertiaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            }
+            articleProse(annotation.text, style: isReply ? WorkspaceText.noteBody : WorkspaceText.noteAnnotation)
+            if !isReply, let source = normalized(annotation.source) {
+                Text("来源：" + source)
+                    .vosFont(WorkspaceText.caption)
+                    .foregroundStyle(palette.tertiaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(WorkspaceMetrics.containerPadding)
         .padding(.leading, 8)
@@ -529,7 +532,7 @@ struct MaterialNoteReadingView: View {
                 .accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("AI 批注" + (Self.annotationKindLabel(annotation.kind).map { "，" + $0 } ?? ""))
+        .accessibilityLabel(isReply ? "回应" : "AI 批注" + (Self.annotationKindLabel(annotation.kind).map { "，" + $0 } ?? ""))
     }
 
     private func annotationTint(_ kind: String) -> WorkspacePalette.NoteTint {
@@ -778,7 +781,7 @@ struct MaterialNoteReadingView: View {
                 Divider()
             }
             Button("编辑笔记…") { editing = display?.note }
-            Button(annotationsVisible ? "隐藏 AI 批注" : "显示 AI 批注") {
+            Button(annotationsVisible ? "隐藏回应与批注" : "显示回应与批注") {
                 annotationsVisible.toggle()
             }
             Button("重新整理笔记") { retry() }

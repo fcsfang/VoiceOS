@@ -61,3 +61,7 @@
 - 使用入口与构建见 [README](../README.md)。
 - 尚待开发或复验的工作见[项目待办](TODO.md)。
 - 旧阶段的验收结果、分支和方案见[历史状态快照](STATUS-history-2026-11-28.md)。
+
+## 进行中
+
+- [笔记行内回应](tasks/20261207-note-inline-response/TASK.md)已完成本地验收，待审查。

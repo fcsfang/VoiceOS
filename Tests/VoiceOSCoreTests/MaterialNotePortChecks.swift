@@ -216,7 +216,7 @@ final class MaterialNotePortChecks: XCTestCase {
         XCTAssertTrue(paragraphs[1].anchors.isEmpty)
     }
 
-    func testNoteDevelopsTheIdeaInBodyAndKeepsOptionalAnnotations() async throws {
+    func testNoteKeepsResponsesAttachedToTheRelevantParagraph() async throws {
         let source = member("a", "录音", version: "v1",
                             transcript: "愿望是不上班也有收入。完成前不能公开。下次先请同事试用。",
                             spans: [("s3", "下次先请同事试用。")])
@@ -227,13 +227,14 @@ final class MaterialNotePortChecks: XCTestCase {
         let blocks = try XCTUnwrap(note.blocks)
         XCTAssertEqual(blocks.map(\.kind), ["text"])
         let paragraphs = try XCTUnwrap(blocks[0].paragraphs)
-        XCTAssertEqual(paragraphs.map(\.text), ["我想先做好产品。", "把同事试用当成检验假设的办法。", "方向仍由我决定。"])
+        XCTAssertEqual(paragraphs.map(\.text), ["我想先做好产品。", "方向仍由我决定。"])
         XCTAssertTrue(paragraphs.allSatisfy { $0.anchors.isEmpty })
         XCTAssertEqual(paragraphs.first?.annotations?.first?.text, "把产品做好。")
         XCTAssertEqual(paragraphs.last?.annotations?.first?.text, "先想清什么决定该由自己做。")
         XCTAssertEqual(paragraphs.first?.visual?.kind, .comparison)
         XCTAssertEqual(paragraphs.first?.visual?.items.map(\.label), ["先请同事试用", "先公开"])
-        XCTAssertNil(paragraphs[1].visual, "插入新段不改变图解的原始归属")
+        XCTAssertEqual(paragraphs.first?.annotations?.last?.kind, "reply")
+        XCTAssertEqual(paragraphs.first?.annotations?.last?.text, "你可以把同事试用当成检验假设的办法。")
         XCTAssertNil(paragraphs.last?.visual)
         let restored = try JSONDecoder().decode(MaterialNote.self, from: JSONEncoder().encode(note))
         XCTAssertEqual(restored, note)
@@ -305,7 +306,7 @@ final class MaterialNotePortChecks: XCTestCase {
                                                  apiKey: "fixture", model: "fixture-model")
         XCTAssertEqual(port.identity.provider, "responses:api.openai.com")
         XCTAssertEqual(port.identity.model, "fixture-model")
-        XCTAssertEqual(port.identity.promptVersion, "material-note-v16")
+        XCTAssertEqual(port.identity.promptVersion, "material-note-v17")
         XCTAssertEqual(port.identity.schemaVersion, "note-v6")
     }
 }
@@ -360,7 +361,7 @@ private actor SourceReviewTransport: ModelHTTPTransport {
                     ["label": "先公开", "detail": "更早被看到，但也更难收回。"]
                 ]
                 body = ["additions": [[
-                    "blockID": "b0", "afterParagraph": 0, "text": "把同事试用当成检验假设的办法。"
+                    "blockID": "b0", "afterParagraph": 0, "text": "你可以把同事试用当成检验假设的办法。"
                 ]], "visuals": [
                     ["blockID": "b0", "afterParagraph": 0, "items": "损坏的模型字段"],
                     ["blockID": "b0", "afterParagraph": 50, "kind": "timeline", "title": "无效绑定", "items": items],
