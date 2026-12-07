@@ -555,8 +555,18 @@ extension VoiceOSStore {
         for row in try database.query("SELECT * FROM assistant_executions") {
             guard let sequence = row["sequence"].flatMap(Int64.init), sequence >= 1 else { throw VoiceOSError("助理委托缺少有效顺序") }
             guard let json = row["input_json"],let input = try? JSONDecoder().decode(AssistantTaskInput.self, from: Data(json.utf8)),input.actionID == row["action_id"],String(input.actionVersion) == row["action_version"],
-                  try database.query("SELECT claim_id FROM actions WHERE id=?", [input.actionID]).first?["claim_id"] == input.claimID,
                   input.policyVersions.keys.sorted() == input.context.sources.map(\.sourceID).sorted() else { throw VoiceOSError("助理委托的输入身份不一致") }
+            guard let action = try database.query("SELECT claim_id,intent_json FROM actions WHERE id=?", [input.actionID]).first else {
+                throw VoiceOSError("助理委托的输入身份不一致")
+            }
+            if action["claim_id"] != input.claimID {
+                let history = try action["intent_json"].map {
+                    try JSONDecoder().decode(ActionIntentMetadata.self, from: Data($0.utf8))
+                }?.expressionHistory ?? []
+                guard row["validity"] == "frozen", history.contains(where: { $0.fromClaimID == input.claimID }) else {
+                    throw VoiceOSError("助理委托的输入身份不一致")
+                }
+            }
             for source in input.context.sources {
                 guard let stored = try database.query("SELECT v.*,t.current_version_id,s.version_id,s.origin,s.speaker,s.policy_version,t.source_id FROM transcript_versions v JOIN transcripts t ON t.id=v.transcript_id JOIN sources s ON s.id=t.source_id WHERE v.id=?", [source.transcriptVersionID]).first,
                       stored["source_id"] == source.sourceID,stored["version_id"] == source.sourceVersionID,stored["origin"] == source.origin,stored["speaker"] == source.speaker,
