@@ -999,6 +999,7 @@ final class ControlCenter: ObservableObject {
     @Published var workspaceTopicSources: [String: [String]] = [:]
     @Published private(set) var topicsRevision = 0
     @Published var materialNoteStates: [String: MaterialNoteState] = [:]
+    @Published var materialNoteEdits: [String: MaterialNoteEditDraft] = [:]
     @Published var materialNoteDrafts: [String: [String]] = [:]
     /// 会话内同步的「该材料已有可读笔记」缓存，供页头首帧决定版式。
     @Published var materialNotePresence: [String: Bool] = [:]

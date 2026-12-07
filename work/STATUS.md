@@ -1,5 +1,7 @@
 # 项目状态
 
+- 2026-12-07 笔记原位编辑已在签名候选验证，见[任务卡](tasks/20261207-inline-note-editing/TASK.md)。
+
 - 2026-12-07 笔记可直接编辑和日常版替换，见[任务卡](tasks/20261207-note-editing/TASK.md)。
 
 - 2026-12-06 已验证笔记连续滚动停顿修复，见[任务卡](tasks/20261206-continuous-note-scroll/TASK.md)。
