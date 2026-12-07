@@ -1,5 +1,7 @@
 # 项目状态
 
+- 2026-12-07 笔记可直接编辑和日常版替换，见[任务卡](tasks/20261207-note-editing/TASK.md)。
+
 - 2026-12-06 已验证笔记连续滚动停顿修复，见[任务卡](tasks/20261206-continuous-note-scroll/TASK.md)。
 
 - 2026-12-06 录音跟进状态整理与批量续跑已集成到日常版候选，见[任务卡](tasks/20261205-recording-followup-triage/TASK.md)。

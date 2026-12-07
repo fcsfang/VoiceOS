@@ -28,7 +28,7 @@ public struct MaterialNote: Codable, Sendable, Equatable {
     public struct Annotation: Codable, Sendable, Equatable, Identifiable {
         public let id: String
         public let kind: String
-        public let text: String
+        public var text: String
         public let quote: String?
         public let title: String?
         public let startsFrom: String?

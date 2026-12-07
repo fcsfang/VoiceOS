@@ -32,6 +32,11 @@ struct MaterialNoteEditor: View {
                         if let paragraphs = Binding($block.paragraphs) {
                             ForEach(paragraphs.wrappedValue.indices, id: \.self) { index in
                                 TextField("正文段落", text: paragraphs[index].text, axis: .vertical)
+                                if let annotations = Binding(paragraphs[index].annotations) {
+                                    ForEach(annotations) { $annotation in
+                                        annotationField($annotation)
+                                    }
+                                }
                                 if let visual = paragraphs[index].wrappedValue.visual {
                                     HStack {
                                         Label(visual.title, systemImage: "point.3.connected.trianglepath.dotted")
@@ -43,6 +48,9 @@ struct MaterialNoteEditor: View {
                                     }
                                 }
                             }
+                        }
+                        if let annotation = Binding($block.annotation) {
+                            annotationField(annotation)
                         }
                         if let text = Binding($block.text) {
                             TextField("正文", text: text, axis: .vertical)
@@ -61,9 +69,15 @@ struct MaterialNoteEditor: View {
                     saving = true
                     Task {
                         do {
-                            let cleaned = blocks.map { item in
+                            let cleaned = blocks.compactMap { item -> NoteBlock? in
                                 var block = item
-                                block.paragraphs?.removeAll { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                                if let annotation = block.annotation, isBlank(annotation.text) { return nil }
+                                block.paragraphs = block.paragraphs?.compactMap { item in
+                                    var paragraph = item
+                                    paragraph.annotations?.removeAll { isBlank($0.text) }
+                                    guard !isBlank(paragraph.text) || paragraph.annotations?.isEmpty == false else { return nil }
+                                    return paragraph
+                                }
                                 return block
                             }
                             try await save(MaterialNote(title: title, lead: lead.isEmpty ? nil : lead, sections: [], blocks: cleaned))
@@ -74,5 +88,18 @@ struct MaterialNoteEditor: View {
                 }.buttonStyle(.workspacePrimary).keyboardShortcut(.defaultAction).disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.padding(WorkspaceMetrics.contentPadding).frame(minWidth: 480, minHeight: 420).workspaceModalSurface().disabled(saving)
+    }
+
+    private func annotationField(_ annotation: Binding<MaterialNote.Annotation>) -> some View {
+        let label = annotation.wrappedValue.kind == "reply" ? "回应" : "批注"
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(label).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
+            TextField(label, text: annotation.text, axis: .vertical)
+        }
+        .padding(.leading, 16)
+    }
+
+    private func isBlank(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

@@ -397,7 +397,7 @@ struct MaterialNoteReadingView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         noteHeading(display.note.note)
                         Spacer(minLength: 0)
-                        noteActions
+                        noteControls
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
@@ -763,6 +763,22 @@ struct MaterialNoteReadingView: View {
                 .foregroundStyle(palette.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
+            noteControls
+        }
+    }
+
+    private var noteControls: some View {
+        HStack(spacing: 8) {
+            if let note = display?.note {
+                Button {
+                    editing = note
+                } label: {
+                    Label("编辑", systemImage: "pencil")
+                }
+                .buttonStyle(.workspaceQuietCompact)
+                .accessibilityLabel("编辑笔记")
+                .accessibilityIdentifier("note.edit")
+            }
             noteActions
         }
     }
@@ -780,7 +796,6 @@ struct MaterialNoteReadingView: View {
                 }
                 Divider()
             }
-            Button("编辑笔记…") { editing = display?.note }
             Button(annotationsVisible ? "隐藏回应与批注" : "显示回应与批注") {
                 annotationsVisible.toggle()
             }
