@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-07
 updated: 2026-12-07
 branch: codex/focus-notes-20261207
-pr: -
+pr: 295
 owner: codex
 ---
 # 笔记主入口与主题退场

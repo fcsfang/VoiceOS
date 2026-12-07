@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-07
 updated: 2026-12-07
 branch: codex/note-inline-response-20261207
-pr: -
+pr: 295
 owner: Codex
 ---
 # 笔记行内回应

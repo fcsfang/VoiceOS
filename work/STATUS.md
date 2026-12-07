@@ -69,4 +69,4 @@
 ## 进行中
 
 - [笔记行内回应](tasks/20261207-note-inline-response/TASK.md)已完成本地验收，待审查。
-- [笔记 SVG 配图](tasks/20261207-note-svg/TASK.md)已完成本地验收，待集成审查。
+- [笔记 SVG 配图](tasks/20261207-note-svg/TASK.md)已完成本地验收，随 PR #295 集成。
