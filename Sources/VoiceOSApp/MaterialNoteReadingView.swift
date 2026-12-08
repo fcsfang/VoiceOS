@@ -125,11 +125,12 @@ struct MaterialNoteReadingView: View {
     @Environment(\.vosTextScale) private var textScale
     @ObservedObject var model: ControlCenter
     let source: SourceRecord
+    var expressionKey: String? = nil
     var openSource: (String) -> Void = { _ in }
     var openSourceAnchor: ((MaterialNote.Anchor) -> Void)? = nil
     var openTask: (String) -> Void = { _ in }
     var openDiscussion: (String) -> Void = { _ in }
-    var openHistoryNote: ((String) -> Void)? = nil
+    var openHistoryNote: ((String, String?) -> Void)? = nil
     var backToNotes: (() -> Void)? = nil
     var relatedActions: [ActionRecord] = []
     var relatedDiscussions: [ConversationRecord] = []
@@ -161,11 +162,14 @@ struct MaterialNoteReadingView: View {
     private var catalog: [String: SourceRecord] { model.sourcePageIndex.recordsByID }
     private var expression: RecordingExpression? { model.sourcePageIndex.expression(for: source.id) }
     private var memberIDs: [String] {
-        guard let expression else { return [source.id] }
-        let external = (expression.externalVersions ?? [:]).keys.sorted()
-        return expression.sourceIDs + external.filter { !expression.sourceIDs.contains($0) }
+        if let note = display?.note { return NoteHistoryMemory.members(note) }
+        return model.materialNoteMemberIDs(sourceID: source.id)
     }
     private var memberRecords: [SourceRecord] { memberIDs.compactMap { catalog[$0] } }
+    private var isLegacyCombinedNote: Bool {
+        guard let note = display?.note else { return false }
+        return NoteHistoryMemory.members(note).filter { catalog[$0]?.origin == "user" }.count > 1
+    }
     private var noteState: MaterialNoteState? { model.materialNoteStates[source.id] }
     private var waitsForMaterialReview: Bool {
         materialReader && memberRecords.contains(where: \.hasProvisionalRecordingTranscript)
@@ -279,7 +283,7 @@ struct MaterialNoteReadingView: View {
                     statusRows
                 }
             }
-            if editing == nil, let paragraphs = model.materialNoteDrafts[VoiceOSStore.materialNoteExpressionKey(model.materialNoteMemberIDs(sourceID: source.id))], !paragraphs.isEmpty {
+            if editing == nil, let paragraphs = model.materialNoteDrafts[VoiceOSStore.materialNoteExpressionKey(model.independentNoteMemberIDs(sourceID: source.id))], !paragraphs.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("草稿")
                         .vosFont(WorkspaceText.meta)
@@ -960,8 +964,10 @@ struct MaterialNoteReadingView: View {
             Button(annotationsVisible ? "隐藏回应与批注" : "显示回应与批注") {
                 annotationsVisible.toggle()
             }
-            Button("重新整理笔记") { retry() }
-                .disabled(noteState == .generating || waitsForMaterialReview)
+            if !isLegacyCombinedNote {
+                Button("重新整理笔记") { retry() }
+                    .disabled(noteState == .generating || waitsForMaterialReview)
+            }
         } label: {
             Image(systemName: "ellipsis.circle")
                 .vosFont(WorkspaceText.meta.size)
@@ -978,7 +984,8 @@ struct MaterialNoteReadingView: View {
 
     private var metaText: String {
         var parts = [source.recordingSubtitle]
-        if memberIDs.count > 1 { parts.append("本次表达 \(memberIDs.count) 段") }
+        let recordingCount = memberRecords.filter { $0.origin == "user" }.count
+        if recordingCount > 1 { parts.append("本次表达 \(recordingCount) 段") }
         if let key = display?.note.expressionKey {
             parts.append((model.noteReadingStates[key] ?? .unread).noteLabel)
         }
@@ -1052,8 +1059,10 @@ struct MaterialNoteReadingView: View {
                 .foregroundStyle(palette.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("重新整理") { retry() }
-                .buttonStyle(.workspaceQuietCompact)
+            if !isLegacyCombinedNote {
+                Button("重新整理") { retry() }
+                    .buttonStyle(.workspaceQuietCompact)
+            }
         }
     }
 
@@ -1288,12 +1297,18 @@ struct MaterialNoteReadingView: View {
                 if let title = validHistory?.sourceTitles[id] {
                     Button {
                         sidebar?.wrappedValue = nil
-                        openHistoryNote?(id)
+                        openHistoryNote?(id, validHistory?.sourceExpressionKeys?[id])
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: "doc.text")
-                            Text(title).fixedSize(horizontal: false, vertical: true)
-                                .multilineTextAlignment(.leading)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(title).fixedSize(horizontal: false, vertical: true)
+                                    .multilineTextAlignment(.leading)
+                                if let date = validHistory?.sourceDates?[id] {
+                                    Text(date.formatted(.dateTime.year().month().day()))
+                                        .vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
+                                }
+                            }
                             Spacer(minLength: 0)
                             Image(systemName: "arrow.up.right")
                                 .accessibilityHidden(true)
@@ -1353,7 +1368,8 @@ struct MaterialNoteReadingView: View {
         guard openHistoryNote != nil, let root = model.libraryRoot else { return }
         guard let displayed = display, displayed.isCurrent, let store = model.store else { return }
         let key = historyReadKey
-        let cached = NoteHistoryResult.read(root: root, sourceID: source.id)
+        let cached = NoteHistoryResult.read(root: root, sourceID: displayed.note.id)
+            ?? NoteHistoryResult.read(root: root, sourceID: source.id)
         if let cached, cached.noteID == displayed.note.id,
            await historyVersionsMatch(cached, store: store),
            key == historyReadKey, !Task.isCancelled {
@@ -1403,22 +1419,37 @@ struct MaterialNoteReadingView: View {
             let query = [articleTitle(displayed.note.note), displayed.note.note.lead,
                          String(NoteHistoryMemory.body(displayed.note.note).prefix(2000))]
                 .compactMap { $0 }.joined(separator: "\n")
-            let documents = try await memory.recalledDocuments(query: query)
+            let matches = try await memory.recall(query: query)
+            var documentIDs: [String] = []
+            var excerpts: [String: [String]] = [:]
+            for match in matches {
+                guard let id = match.document_id,
+                      let text = match.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { continue }
+                if excerpts[id] == nil { documentIDs.append(id) }
+                if excerpts[id]?.contains(text) != true { excerpts[id, default: []].append(text) }
+            }
             let candidates = try await store.recentMaterialNotes(limit: nil).filter {
                 $0.id != displayed.note.id && NoteHistoryMemory.canIndex($0, catalog: indexed)
             }
             let byDocument = Dictionary(uniqueKeysWithValues: candidates.map { (NoteHistoryMemory.documentID($0), $0) })
             var evidence: [NoteHistoryEvidence] = []
-            for document in documents {
-                guard let prior = byDocument[document] else { continue }
+            var sourceDates: [String: Date] = [:]
+            var sourceExpressionKeys: [String: String] = [:]
+            let currentStart = NoteHistoryMemory.recordingDates(displayed.note, catalog: indexed).min()
+            let baseSet = Set(baseIDs)
+            for document in documentIDs {
+                guard let prior = byDocument[document], let facts = excerpts[document] else { continue }
                 let ids = NoteHistoryMemory.members(prior)
-                guard let sourceID = ids.first(where: { indexed[$0]?.speaker == "user" }) ?? ids.first,
-                      Set(baseIDs).isDisjoint(with: ids) else { continue }
-                let body = NoteHistoryMemory.body(prior.note)
-                guard !body.isEmpty else { continue }
-                let date = ids.compactMap { indexed[$0]?.expressedDate }.min()
-                    .map { $0.formatted(date: .numeric, time: .omitted) } ?? ""
-                evidence.append(.init(sourceID: sourceID, title: prior.note.title, date: date, text: body))
+                guard let sourceID = ids.first(where: { indexed[$0]?.origin == "user" }) ?? ids.first,
+                      baseSet.isDisjoint(with: ids), sourceExpressionKeys[sourceID] == nil else { continue }
+                let dates = NoteHistoryMemory.recordingDates(prior, catalog: indexed)
+                if let currentStart, let latest = dates.max(), latest >= currentStart { continue }
+                let date = dates.min()
+                sourceDates[sourceID] = date
+                sourceExpressionKeys[sourceID] = prior.expressionKey
+                evidence.append(.init(sourceID: sourceID, title: prior.note.title,
+                                      date: date?.formatted(date: .numeric, time: .omitted) ?? "",
+                                      text: facts.joined(separator: "\n\n")))
                 revisions[prior.expressionKey] = prior.id
                 usedRecords.formUnion(ids)
             }
@@ -1447,8 +1478,9 @@ struct MaterialNoteReadingView: View {
             }
             try Task.checkCancellation()
             let result = NoteHistoryResult(noteID: snapshot.noteID, sourceNoteIDs: revisions, sourceTitles: titles,
-                                           recordVersions: versions, annotations: annotations)
-            try result.save(root: root, sourceID: source.id)
+                                           recordVersions: versions, annotations: annotations,
+                                           sourceDates: sourceDates, sourceExpressionKeys: sourceExpressionKeys)
+            try result.save(root: root, sourceID: displayed.note.id)
             historyResult = result
             if annotations.isEmpty {
                 historyNotice = model.noteHistorySyncing ? "历史记忆正在同步，稍后可以再回看。" : "没有找到值得补充的前情。"
@@ -1472,7 +1504,7 @@ struct MaterialNoteReadingView: View {
     @MainActor
     private func load() async {
         let key = readKey
-        let result = await model.materialNoteForDisplay(sourceID: source.id)
+        let result = await model.materialNoteForDisplay(sourceID: source.id, expressionKey: expressionKey)
         guard key == readKey, !Task.isCancelled else { return }
         loadedOnce = true
         if let result {
@@ -1497,9 +1529,16 @@ struct MaterialNoteReadingView: View {
     }
 
     @MainActor
+    private var independentKey: String {
+        VoiceOSStore.materialNoteExpressionKey(model.independentNoteMemberIDs(sourceID: source.id))
+    }
+
     private func requestNote() async {
-        guard !waitsForMaterialReview else { return }
-        await model.requestMaterialNote(sourceID: source.id)
+        guard expressionKey == nil || expressionKey == independentKey, !waitsForMaterialReview else { return }
+        let existing = await model.materialNoteForDisplay(sourceID: source.id)
+        if existing == nil || existing?.isCurrent == false && existing?.note.expressionKey == independentKey {
+            await model.requestMaterialNote(sourceID: source.id)
+        }
         guard !Task.isCancelled else { return }
         requested = true
     }
