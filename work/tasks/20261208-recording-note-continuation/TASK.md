@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-08
 updated: 2026-12-08
 branch: codex/recording-note-continuation
-pr: -
+pr: 297
 owner: Codex
 ---
 # 独立录制成篇与历史接续
