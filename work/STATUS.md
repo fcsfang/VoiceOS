@@ -1,6 +1,6 @@
 # 项目状态
 
-- 2026-12-08 独立录制成篇与带日期的历史引用已在功能分支验证，云端召回待验。见[任务卡](tasks/20261208-recording-note-continuation/TASK.md)。
+- 2026-12-08 独立录制成篇与带日期的历史引用已在功能分支验证并发布到本机日常版，待主线集成，云端召回待验。见[任务卡](tasks/20261208-recording-note-continuation/TASK.md)。
 
 - 2026-12-07 笔记原位编辑已在签名候选验证，见[任务卡](tasks/20261207-inline-note-editing/TASK.md)。
 

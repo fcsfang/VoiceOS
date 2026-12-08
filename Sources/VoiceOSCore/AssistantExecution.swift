@@ -556,15 +556,26 @@ extension VoiceOSStore {
             guard let sequence = row["sequence"].flatMap(Int64.init), sequence >= 1 else { throw VoiceOSError("助理委托缺少有效顺序") }
             guard let json = row["input_json"],let input = try? JSONDecoder().decode(AssistantTaskInput.self, from: Data(json.utf8)),input.actionID == row["action_id"],String(input.actionVersion) == row["action_version"],
                   input.policyVersions.keys.sorted() == input.context.sources.map(\.sourceID).sorted() else { throw VoiceOSError("助理委托的输入身份不一致") }
-            guard let action = try database.query("SELECT claim_id,intent_json FROM actions WHERE id=?", [input.actionID]).first else {
+            guard let action = try database.query("SELECT claim_id,intent_json,command_id FROM actions WHERE id=?", [input.actionID]).first else {
                 throw VoiceOSError("助理委托的输入身份不一致")
             }
             if action["claim_id"] != input.claimID {
                 let history = try action["intent_json"].map {
                     try JSONDecoder().decode(ActionIntentMetadata.self, from: Data($0.utf8))
                 }?.expressionHistory ?? []
-                guard row["validity"] == "frozen", history.contains(where: { $0.fromClaimID == input.claimID }) else {
-                    throw VoiceOSError("助理委托的输入身份不一致")
+                guard row["validity"] == "frozen" else { throw VoiceOSError("助理委托的输入身份不一致") }
+                if !history.contains(where: { $0.fromClaimID == input.claimID }) {
+                    // Older frozen deliveries can predate the action's saved adoption history.
+                    guard let claim = try database.query("SELECT validity,review_version,refs_json,attempt_id,ordinal FROM claims WHERE id=?", [input.claimID]).first,
+                          claim["validity"] == "frozen",
+                          let attemptID = claim["attempt_id"], let ordinal = claim["ordinal"],
+                          action["command_id"] == "extracted:\(attemptID):\(ordinal)",
+                          let reviewVersion = claim["review_version"].flatMap(Int.init),
+                          (0...reviewVersion).contains(input.claimReviewVersion),
+                          let references = claim["refs_json"],
+                          try JSONDecoder().decode([ClaimReference].self, from: Data(references.utf8)) == input.references else {
+                        throw VoiceOSError("助理委托的输入身份不一致")
+                    }
                 }
             }
             for source in input.context.sources {
