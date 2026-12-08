@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-08
 updated: 2026-12-08
 branch: codex/recording-note-continuation
@@ -30,4 +30,4 @@ owner: Codex
 
 ## 下一步
 
-通过有权读取 Hindsight 凭据的候选应用验收云端召回。当前隔离验证工具无法在无交互模式下读取凭据。日常版已经发布，功能分支待主线集成。
+通过有权读取 Hindsight 凭据的候选应用验收云端召回。当前隔离验证工具无法在无交互模式下读取凭据。日常版已经发布，功能已通过 #297 合入主线。
