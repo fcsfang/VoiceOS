@@ -211,6 +211,53 @@ extension VoiceOSStore {
     public func recordingExpressions() throws -> [RecordingExpression] {
         try RecordingExpression.current(in: sourceCatalog())
     }
+    public func hasUnassignedAutomaticRecordings() throws -> Bool {
+        let catalog = try sourceCatalog()
+        let assigned = Set(RecordingExpression.current(in: catalog).flatMap(\.sourceIDs))
+        return catalog.values.contains { isReadyForAutomaticExpression($0) && !assigned.contains($0.id) }
+    }
+
+    /// An imported file defines a recording session. Only an explicit correction
+    /// of a stored expression can carry its existing membership forward.
+    public func prepareIndependentRecordingExpressions() throws {
+        let catalog = try sourceCatalog()
+        let assigned = Set(RecordingExpression.current(in: catalog).flatMap(\.sourceIDs))
+        let ready = catalog.values.filter { isReadyForAutomaticExpression($0) && !assigned.contains($0.id) }
+        let readyIDs = Set(ready.map(\.id))
+        var prepared = Set<String>()
+        try db.transaction {
+            for source in ready.sorted(by: { $0.id < $1.id }) where !prepared.contains(source.id) {
+                let ids = source.presentation?.correctedSourceIDs ?? [source.id]
+                guard Set(ids).isSubset(of: readyIDs) else { continue }
+                let members = ids.compactMap { catalog[$0] }
+                let pairings = try ids.compactMap { try recordingContext(sourceID: $0, catalog: catalog) }
+                let correction = Set(members.flatMap { $0.presentation?.correctedActionIDs ?? [] })
+                let expression = RecordingExpression(
+                    id: UUID().uuidString, sourceIDs: ids, title: source.displayTitle,
+                    summary: "", reason: "按原始录制整理", responseIDs: [],
+                    versions: Dictionary(uniqueKeysWithValues: members.compactMap { member in
+                        member.transcriptVersionID.map { (member.id, $0) }
+                    }), policies: Dictionary(uniqueKeysWithValues: members.map { ($0.id, $0.policyVersion) }),
+                    state: "pending", previousActionIDs: correction.sorted(),
+                    externalVersions: Dictionary(pairings.map { ($0.externalSourceID, $0.externalVersionID) }, uniquingKeysWith: { first, _ in first }),
+                    externalPolicies: Dictionary(pairings.map { ($0.externalSourceID, $0.externalPolicyVersion) }, uniquingKeysWith: { first, _ in first })
+                )
+                for member in members {
+                    var presentation = member.presentation ?? RecordingPresentation()
+                    presentation.expression = expression
+                    try savePresentation(presentation, sourceID: member.id)
+                }
+                prepared.formUnion(ids)
+            }
+        }
+    }
+
+    private func isReadyForAutomaticExpression(_ source: SourceRecord) -> Bool {
+        source.origin == "user" && source.speaker == "user" && source.presentation?.automaticInput != nil &&
+            !source.localOnly && source.state == "saved" && source.jobState == "completed" &&
+            !source.needsTranscriptionReview && source.transcriptVersionID != nil && !(source.transcript ?? "").isEmpty
+    }
+
     public func prepareRecordingExpressions() throws -> RecordingExpressionInput? {
         // The inbox records provenance, not a semantic boundary: phone sync and
         // a watched folder can deliver parts of the same expression.

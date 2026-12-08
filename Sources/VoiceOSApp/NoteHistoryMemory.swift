@@ -61,6 +61,12 @@ struct NoteHistoryMemory: Codable, Sendable {
         note.expressionKey.split(separator: "|").map(String.init)
     }
 
+    static func recordingDates(_ note: StoredMaterialNote, catalog: [String: SourceRecord]) -> [Date] {
+        let records = members(note).compactMap { catalog[$0] }
+        let personal = records.filter { $0.origin == "user" }
+        return (personal.isEmpty ? records : personal).compactMap(\.expressedDate)
+    }
+
     static func canIndex(_ note: StoredMaterialNote, catalog: [String: SourceRecord]) -> Bool {
         let ids = members(note)
         return !ids.isEmpty && MaterialNoteGating.unavailableReason(memberIDs: ids, catalog: catalog) == nil
@@ -201,6 +207,8 @@ struct NoteHistoryResult: Codable {
     let sourceTitles: [String: String]
     let recordVersions: [String: String]
     let annotations: [NoteHistoryAnnotation]
+    var sourceDates: [String: Date]? = nil
+    var sourceExpressionKeys: [String: String]? = nil
 
     static func file(root: URL, sourceID: String) -> URL {
         root.appendingPathComponent("note-history", isDirectory: true)

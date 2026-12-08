@@ -8,7 +8,7 @@ import VoiceOSPlatform
 // One navigation state owns the workspace. Discussion is a sibling, so expanding
 // it never replaces the reading view or its disclosure/scroll state.
 enum WorkspacePage: Hashable {
-    case themes, materials, notes, note(String), monitor, actions, goals, finance, initiate, source(String), delivery(String), task(String), settings, capture, search, tool(String)
+    case themes, materials, notes, note(String, expressionKey: String? = nil), monitor, actions, goals, finance, initiate, source(String), delivery(String), task(String), settings, capture, search, tool(String)
     var isTopLevel: Bool {
         switch self {
         case .themes, .materials, .notes, .monitor, .actions, .goals, .finance, .initiate, .settings: true
@@ -842,19 +842,19 @@ struct WorkspaceView: View {
                             token: topicLoadToken)
     }
     /// 纯笔记阅读页：只有文章本体与「查看材料与原文」入口，材料工具不出现。
-    @ViewBuilder private func noteReadingPage(_ id: String) -> some View {
+    @ViewBuilder private func noteReadingPage(_ id: String, expressionKey: String?) -> some View {
         if let source = model.sourcePageIndex.recordsByID[id] {
-            MaterialNoteReadingView(model: model, source: source,
+            MaterialNoteReadingView(model: model, source: source, expressionKey: expressionKey,
                 openSource: { id in openSourceOriginal(id) }, openSourceAnchor: openNoteSourceAnchor,
                 openTask: { go(.task($0)) },
                 openDiscussion: { conv in Task { await openSavedDiscussion(conv) } },
-                openHistoryNote: { go(.note($0)) }, backToNotes: { back() },
+                openHistoryNote: { go(.note($0, expressionKey: $1)) }, backToNotes: { back() },
                 hasNote: $notePageHasNote,
                 sidebar: $noteSidebar, discussionPanel: AnyView(noteDiscussionPanel),
                 discussParagraph: { paragraph in
                     Task { await toggleDiscussion(force: true, prompt: "关于这段内容：\n“" + paragraph + "”\n\n") }
                 })
-                .id(id)
+                .id(WorkspacePage.note(id, expressionKey: expressionKey))
                 .onChange(of: displayedNoteRevisionID) { _, _ in
                     if noteSidebar == .discussion {
                         noteSidebar = .history
@@ -1024,10 +1024,10 @@ struct WorkspaceView: View {
             }
         case .notes:
             ScrollViewReader { proxy in
-                scrolled { NotesLibraryView(model: model, readingFilter: $noteReadingFilter, openNote: { go(.note($0)) }, openMaterials: { go(.materials) }) }.id(navigationEntry)
+                scrolled { NotesLibraryView(model: model, readingFilter: $noteReadingFilter, openNote: { go(.note($0, expressionKey: $1)) }, openMaterials: { go(.materials) }) }.id(navigationEntry)
             }
-        case .note(let id):
-            noteReadingPage(id)
+        case .note(let id, let expressionKey):
+            noteReadingPage(id, expressionKey: expressionKey)
         case .materials:
             ScrollViewReader { proxy in
                 scrolled { materials }
@@ -4090,6 +4090,7 @@ struct WorkspaceView: View {
             case .settings: go(.settings)
             case .discussion: Task { await toggleDiscussion() }
             case .weeklyReview: showingWeeklyReview = true
+            case .note(let id): go(.note(id))
             }
         }
         if let id = model.pendingWorkspaceTaskID {
@@ -4188,7 +4189,8 @@ struct WorkspaceView: View {
         }
     }
     private var currentNoteExpressionKey: String? {
-        guard case .note(let id) = page else { return nil }
+        guard case .note(let id, let expressionKey) = page else { return nil }
+        if let expressionKey { return expressionKey }
         return VoiceOSStore.materialNoteExpressionKey(model.materialNoteMemberIDs(sourceID: id))
     }
     private var displayedNoteRevisionID: String? {
@@ -4268,12 +4270,12 @@ struct WorkspaceView: View {
         }
         let opened:Bool
         switch page {
-        case .note(let id):
+        case .note(let id, let expressionKey):
             guard !noteDiscussionLoading else { return }
             noteDiscussionLoading = true
             defer { noteDiscussionLoading = false }
             if let source = model.sourcePageIndex.recordsByID[id],
-               let result = await model.materialNoteForDisplay(sourceID: id), result.isCurrent,
+               let result = await model.materialNoteForDisplay(sourceID: id, expressionKey: expressionKey), result.isCurrent,
                key == discussionKey {
                 opened = await model.beginDiscussion(source, note: result.note)
             } else {
