@@ -1419,7 +1419,15 @@ struct MaterialNoteReadingView: View {
             let query = [articleTitle(displayed.note.note), displayed.note.note.lead,
                          String(NoteHistoryMemory.body(displayed.note.note).prefix(2000))]
                 .compactMap { $0 }.joined(separator: "\n")
-            let documents = try await memory.recalledDocuments(query: query)
+            let matches = try await memory.recall(query: query)
+            var documentIDs: [String] = []
+            var excerpts: [String: [String]] = [:]
+            for match in matches {
+                guard let id = match.document_id,
+                      let text = match.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { continue }
+                if excerpts[id] == nil { documentIDs.append(id) }
+                if excerpts[id]?.contains(text) != true { excerpts[id, default: []].append(text) }
+            }
             let candidates = try await store.recentMaterialNotes(limit: nil).filter {
                 $0.id != displayed.note.id && NoteHistoryMemory.canIndex($0, catalog: indexed)
             }
@@ -1429,20 +1437,19 @@ struct MaterialNoteReadingView: View {
             var sourceExpressionKeys: [String: String] = [:]
             let currentStart = NoteHistoryMemory.recordingDates(displayed.note, catalog: indexed).min()
             let baseSet = Set(baseIDs)
-            for document in documents {
-                guard let prior = byDocument[document] else { continue }
+            for document in documentIDs {
+                guard let prior = byDocument[document], let facts = excerpts[document] else { continue }
                 let ids = NoteHistoryMemory.members(prior)
                 guard let sourceID = ids.first(where: { indexed[$0]?.origin == "user" }) ?? ids.first,
                       baseSet.isDisjoint(with: ids), sourceExpressionKeys[sourceID] == nil else { continue }
                 let dates = NoteHistoryMemory.recordingDates(prior, catalog: indexed)
                 if let currentStart, let latest = dates.max(), latest >= currentStart { continue }
-                let body = NoteHistoryMemory.body(prior.note)
-                guard !body.isEmpty else { continue }
                 let date = dates.min()
                 sourceDates[sourceID] = date
                 sourceExpressionKeys[sourceID] = prior.expressionKey
                 evidence.append(.init(sourceID: sourceID, title: prior.note.title,
-                                      date: date?.formatted(date: .numeric, time: .omitted) ?? "", text: body))
+                                      date: date?.formatted(date: .numeric, time: .omitted) ?? "",
+                                      text: facts.joined(separator: "\n\n")))
                 revisions[prior.expressionKey] = prior.id
                 usedRecords.formUnion(ids)
             }

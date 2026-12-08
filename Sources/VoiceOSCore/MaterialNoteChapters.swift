@@ -24,22 +24,63 @@ struct NoteSourceChapter: Sendable {
         guard request.members.reduce(0, { $0 + $1.transcript.count }) >= 6_000 else { return nil }
         let firstSource = request.members.first { !$0.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let chapters = request.members.flatMap { member -> [Self] in
-            let companionID = request.recordingContexts.lazy.compactMap { pairing -> String? in
-                if pairing.personalSourceID == member.sourceID { return pairing.externalSourceID }
-                if pairing.externalSourceID == member.sourceID { return pairing.personalSourceID }
-                return nil
-            }.first
-            let companion = request.members.first { $0.sourceID == companionID }
-            let relatedTrack = companion.map {
-                let excerpt = $0.transcript.count <= 4_500 ? $0.transcript : String($0.transcript.prefix(800))
-                return MaterialNoteMemberContext(title: $0.title, speaker: $0.speaker, excerpt: excerpt)
+            let pairing = request.recordingContexts.first {
+                $0.personalSourceID == member.sourceID || $0.externalSourceID == member.sourceID
             }
-            return windows(for: member, relatedTrack: relatedTrack, startsNote: member.sourceID == firstSource?.sourceID)
+            let companion = pairing.flatMap { pair -> Companion? in
+                let isPersonal = pair.personalSourceID == member.sourceID
+                let id = isPersonal ? pair.externalSourceID : pair.personalSourceID
+                let offset = isPersonal ? pair.offsetMS : -pair.offsetMS
+                return request.members.first { $0.sourceID == id }.map { Companion(member: $0, offsetMS: offset) }
+            }
+            return windows(for: member, companion: companion, startsNote: member.sourceID == firstSource?.sourceID)
         }
         return chapters.count > 1 ? chapters : nil
     }
 
-    private static func windows(for member: MaterialNoteMember, relatedTrack: MaterialNoteMemberContext?,
+    private struct Companion {
+        let member: MaterialNoteMember
+        let offsetMS: Int
+        let timedSpans: [(time: Range<Int>, text: Range<Int>)]
+
+        init(member: MaterialNoteMember, offsetMS: Int) {
+            self.member = member
+            self.offsetMS = offsetMS
+            let spans = NoteSourceChapter.positionedSpans(in: member, scalarCount: member.transcript.unicodeScalars.count)
+            let timed = spans.compactMap { span, range -> (Range<Int>, Range<Int>)? in
+                guard let start = span.startMS, let end = span.endMS, start < end else { return nil }
+                return (start..<end, range)
+            }
+            timedSpans = timed.count == member.spans.count ? timed : []
+        }
+
+        func context(for spans: [MaterialNoteSpan]) -> MaterialNoteMemberContext {
+            let excerpt: String
+            if !timedSpans.isEmpty, !spans.isEmpty, spans.allSatisfy({ $0.startMS != nil && $0.endMS != nil }),
+               let start = spans.compactMap(\.startMS).min(), let end = spans.compactMap(\.endMS).max(), start < end {
+                let nearby = (start - offsetMS - 4_000)..<(end - offsetMS + 4_000)
+                let matches = timedSpans.filter { $0.time.overlaps(nearby) }
+                if let first = matches.first, let last = matches.last, first.text.lowerBound < last.text.upperBound {
+                    let text = member.transcript.unicodeScalars
+                    let lower = text.index(text.startIndex, offsetBy: first.text.lowerBound)
+                    let upper = text.index(lower, offsetBy: last.text.upperBound - first.text.lowerBound)
+                    let window = text[lower..<upper]
+                    if window.count <= 800 {
+                        excerpt = String(window)
+                    } else {
+                        excerpt = String(window.prefix(400)) + "\n[…]\n" + String(window.suffix(395))
+                    }
+                } else {
+                    excerpt = ""
+                }
+            } else {
+                excerpt = member.transcript.count <= 800 ? member.transcript : String(member.transcript.prefix(800))
+            }
+            return .init(title: member.title, speaker: member.speaker, excerpt: excerpt)
+        }
+    }
+
+    private static func windows(for member: MaterialNoteMember, companion: Companion?,
                                 startsNote: Bool) -> [Self] {
         let text = Array(member.transcript.unicodeScalars)
         let spans = positionedSpans(in: member, scalarCount: text.count)
@@ -69,7 +110,7 @@ struct NoteSourceChapter: Sendable {
                 chapters.append(.init(member: core,
                     before: String(String.UnicodeScalarView(text[max(0, start - 200)..<start])),
                     after: String(String.UnicodeScalarView(text[end..<min(text.count, end + 200)])),
-                    relatedTrack: relatedTrack))
+                    relatedTrack: companion?.context(for: coreSpans)))
             }
             start = end
         }
@@ -147,7 +188,7 @@ extension ResponsesMaterialNotePort {
         guard let first = completed.first, !blocks.isEmpty else { throw VoiceOSError("章节笔记没有可用正文，未保存") }
         let draft = MaterialNote(title: first.note.title, sections: [], blocks: blocks)
         async let outline = chapterOutline(completed)
-        var note = try await developNote(draft, request: request, sourcePoints: [])
+        var note = try await developNote(draft)
         if let framing = try await outline {
             note.title = framing.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? note.title : framing.title
             note.lead = framing.lead

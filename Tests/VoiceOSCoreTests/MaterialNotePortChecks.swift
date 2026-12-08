@@ -279,7 +279,10 @@ final class MaterialNotePortChecks: XCTestCase {
             let draft = try XCTUnwrap(review["draft"] as? [String: Any])
             let chapters = try XCTUnwrap(draft["blocks"] as? [[String: Any]])
             XCTAssertEqual(chapters.compactMap { $0["id"] as? String }, ["chapter-0-b0", "chapter-1-b0"])
-            XCTAssertEqual((review["sourcePoints"] as? [Any])?.count, 0)
+            XCTAssertNil(review["sourcePoints"])
+            let paragraphs = try XCTUnwrap(chapters.first?["paragraphs"] as? [[String: Any]])
+            XCTAssertEqual(paragraphs.first?["text"] as? String, "这章的内容")
+            XCTAssertNil(paragraphs.first?["anchors"])
             finalReview.fulfill()
         })
         let port = try ResponsesMaterialNotePort(baseURL: URL(string: "https://api.openai.com/v1")!,
@@ -303,7 +306,28 @@ final class MaterialNotePortChecks: XCTestCase {
         XCTAssertEqual(chapters.first?.relatedTrack?.title, guest.title)
         XCTAssertEqual(chapters.first?.relatedTrack?.speaker, guest.speaker)
         XCTAssertEqual(chapters.first?.relatedTrack?.excerpt, String(guest.transcript.prefix(800)))
-        XCTAssertEqual(chapters.dropFirst().first?.relatedTrack?.excerpt, host.transcript)
+        XCTAssertEqual(chapters.dropFirst().first?.relatedTrack?.excerpt, String(host.transcript.prefix(800)))
+    }
+
+    func testPairedChapterUsesAlignedContextFromLaterInTheOtherTrack() throws {
+        let opening = String(repeating: "开", count: 1_790) + "。"
+        let later = String(repeating: "后", count: 4_480) + "。"
+        let host = MaterialNoteMember(sourceID: "host", title: "本人", transcriptVersionID: "a",
+            transcript: opening + later, spans: [
+                .init(id: "opening", startMS: 2_000, endMS: 8_000, text: opening),
+                .init(id: "later", startMS: 65_000, endMS: 72_000, text: later)
+            ])
+        let guest = MaterialNoteMember(sourceID: "guest", title: "对方", transcriptVersionID: "b",
+            transcript: "开场问候。稍后给出了新的设计建议。", spans: [
+                .init(id: "g1", startMS: 0, endMS: 5_000, text: "开场问候。"),
+                .init(id: "g2", startMS: 62_000, endMS: 69_000, text: "稍后给出了新的设计建议。")
+            ], origin: "external", speaker: "unknown")
+        let pair = RecordingContext(personalSourceID: "host", externalSourceID: "guest", sessionID: "s",
+            offsetMS: 3_000, personalVersionID: "a", externalVersionID: "b", personalPolicyVersion: 1, externalPolicyVersion: 1)
+        let chapters = try XCTUnwrap(NoteSourceChapter.split(.init(members: [host, guest], recordingContexts: [pair])))
+        XCTAssertEqual(chapters.filter { $0.member.sourceID == "host" }.map { $0.relatedTrack?.excerpt },
+                       ["开场问候。", "稍后给出了新的设计建议。"])
+        XCTAssertEqual(chapters.filter { $0.member.sourceID == "host" }.map(\.member.transcript).joined(), host.transcript)
     }
 
     func test身份包含provider模型与固定版本() throws {

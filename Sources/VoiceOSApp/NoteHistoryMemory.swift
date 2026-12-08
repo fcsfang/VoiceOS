@@ -124,20 +124,20 @@ struct NoteHistoryMemory: Codable, Sendable {
         }
     }
 
-    func recalledDocuments(query: String) async throws -> [String] {
-        struct Result: Decodable {
-            struct Match: Decodable { let document_id: String? }
-            let results: [Match]
-        }
+    struct Match: Decodable {
+        let document_id: String?
+        let text: String?
+    }
+
+    func recall(query: String) async throws -> [Match] {
+        struct Result: Decodable { let results: [Match] }
         let request = try request(["memories", "recall"], method: "POST", payload: [
             "query": query, "types": ["experience", "world"], "max_tokens": 4096,
             "tags": ["voiceos-note"], "tags_match": "any_strict"
         ])
         let reply = try await DirectModelHTTPTransport().send(request)
         guard reply.status == 200 else { throw VoiceOSError("历史检索失败（HTTP \(reply.status)）") }
-        var seen = Set<String>()
-        return try JSONDecoder().decode(Result.self, from: reply.body).results.compactMap(\.document_id)
-            .filter { seen.insert($0).inserted }
+        return try JSONDecoder().decode(Result.self, from: reply.body).results
     }
 }
 

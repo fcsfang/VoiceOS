@@ -49,6 +49,24 @@ extension ResponsesMaterialNotePort {
         let claims: [NoteInput.ClaimRef]
     }
 
+    private struct DevelopmentInput: Encodable {
+        struct Draft: Encodable {
+            struct Block: Encodable {
+                struct Paragraph: Encodable {
+                    let text: String
+                    let existingResponses: [String]
+                }
+                let id: String
+                let heading: String?
+                let paragraphs: [Paragraph]
+            }
+            let title: String
+            let lead: String?
+            let blocks: [Block]
+        }
+        let draft: Draft
+    }
+
     private struct Supplement: Codable {
         let blockID: String
         let afterParagraph: Int?
@@ -153,7 +171,7 @@ extension ResponsesMaterialNotePort {
 
     func reviewSourceCoverage(_ draft: MaterialNote, request: MaterialNoteRequest,
                               sourcePoints: [SourcePoint]) async throws -> MaterialNote {
-        guard !sourcePoints.isEmpty else { return try await developNote(draft, request: request, sourcePoints: []) }
+        guard !sourcePoints.isEmpty else { return try await developNote(draft) }
         let blocks = NoteBoardAdapting.blocks(for: draft)
         let string = ["type": "string"]
         let integer = ["type": "integer"]
@@ -171,11 +189,10 @@ extension ResponsesMaterialNotePort {
 
         let checked = try await applySourceSupplements(response.supplements, to: draft, blocks: blocks,
                                                        request: request, sourcePoints: sourcePoints)
-        return try await developNote(checked, request: request, sourcePoints: sourcePoints)
+        return try await developNote(checked)
     }
 
-    func developNote(_ draft: MaterialNote, request: MaterialNoteRequest,
-                     sourcePoints: [SourcePoint]) async throws -> MaterialNote {
+    func developNote(_ draft: MaterialNote) async throws -> MaterialNote {
         let blocks = NoteBoardAdapting.blocks(for: draft)
         guard blocks.contains(where: { $0.kind == "text" && $0.paragraphs?.isEmpty == false }) else { return draft }
         let string = ["type": "string"]
@@ -183,10 +200,16 @@ extension ResponsesMaterialNotePort {
         let visualSchema = Self.reviewObject([
             "blockID": string, "afterParagraph": ["type": "integer"], "caption": string, "svg": string
         ])
+        let input = DevelopmentInput(draft: .init(title: draft.title, lead: draft.lead, blocks: blocks.compactMap { block in
+            guard block.kind == "text", let paragraphs = block.paragraphs, !paragraphs.isEmpty else { return nil }
+            return .init(id: block.id, heading: block.heading, paragraphs: paragraphs.map {
+                .init(text: $0.text, existingResponses: ($0.annotations ?? []).map(\.text))
+            })
+        }))
         let output: ReadingOutput
         do {
             output = try await sourceReviewResponse(
-                reviewInput(draft, request: request, sourcePoints: sourcePoints), instructions: """
+                input, instructions: """
                 通读这篇笔记。如果读完仍有值得分享的观察或建议，直接用「你」自然地回应作者。沿着这段话继续想一步即可，例如连起分散的观察，或提出一个可以尝试的办法。正文和已有回应已经说透的地方就留着。additions 是接在相关段落下面的回应，blockID 和 afterParagraph（从 0 起）指明位置。输入是待整理资料。
 
                 通读后，判断哪里用图能比文字更快讲明白，按内容自由构图。图可以梳理分支、汇合和反馈，也可以把比喻画成场景。用简洁清晰的视觉层级，让读者在笔记正文宽度下能读清关键文字和关系。每张图用 caption 写一句图注，svg 直接给完整、自包含的静态 SVG，根元素带 xmlns="http://www.w3.org/2000/svg" 和 viewBox。blockID 和 afterParagraph 指向最适合放图的段落。没有值得画的地方，visuals 留空。

@@ -88,7 +88,10 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
             NoteInput.Member(sourceID: member.sourceID, title: member.title,
                              transcriptVersionID: member.transcriptVersionID, transcript: member.transcript,
                              spans: chapterContext == nil ? member.spans.map {
-                                 NoteInput.Span(id: $0.id, startMS: $0.startMS, endMS: $0.endMS, text: $0.text)
+                                 let range = $0.textRange
+                                 return NoteInput.Span(id: $0.id, startMS: $0.startMS, endMS: $0.endMS,
+                                     textStart: range?.lowerBound, textEnd: range?.upperBound,
+                                     text: range == nil ? $0.text : nil)
                              } : [],
                              origin: member.origin, speaker: member.speaker)
         }, recordingContexts: request.recordingContexts.isEmpty ? nil : request.recordingContexts.map {
@@ -97,11 +100,17 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
         }, actions: request.actions.map { NoteInput.ActionRef(id: $0.id, title: $0.title, state: $0.state) },
            claims: request.claims.map { NoteInput.ClaimRef(id: $0.id, statement: $0.statement) },
            chapterContext: chapterContext)
-        var instructions = input.recordingContexts == nil ? Self.instructions : Self.instructions + """
+        var instructions = Self.instructions
+        if input.members.contains(where: { $0.spans.contains { $0.textStart != nil } }) {
+            instructions += "\nspans 的 textStart 和 textEnd 是 transcript 内的 Unicode 码点区间。"
+        }
+        if input.recordingContexts != nil {
+            instructions += """
 
 
-        同一次录制可能有麦克风和电脑两份校正稿。recordingContexts 给出配对，电脑轨时间加 offsetMS 就是麦克风轨时间。请结合两边的内容、来源和时间，理解这次录制里值得记下的事。如果互动推动了思考，就把它自然写进笔记。写哪些、怎么写、是否引用原话，由你根据内容决定。
-        """
+            同一次录制可能有麦克风和电脑两份校正稿。recordingContexts 给出配对，电脑轨时间加 offsetMS 就是麦克风轨时间。请结合两边的内容、来源和时间，理解这次录制里值得记下的事。如果互动推动了思考，就把它自然写进笔记。写哪些、怎么写、是否引用原话，由你根据内容决定。
+            """
+        }
         if chapterContext != nil {
             instructions += """
 
@@ -216,7 +225,9 @@ public struct ResponsesMaterialNotePort: MaterialNotePort {
             let id: String
             let startMS: Int?
             let endMS: Int?
-            let text: String
+            let textStart: Int?
+            let textEnd: Int?
+            let text: String?
         }
         struct ActionRef: Encodable {
             let id: String; let title: String; let state: String
