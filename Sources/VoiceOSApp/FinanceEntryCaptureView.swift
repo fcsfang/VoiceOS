@@ -24,7 +24,13 @@ struct FinanceEntryCaptureView: View {
     @State private var confirming = false
     @State private var creatingDraft = false
 
-    init(model: ControlCenter, amountHidden: Bool = false) {
+    private let phoneItem: FinancePhoneItem?
+    private let finished: () -> Void
+
+    init(model: ControlCenter, amountHidden: Bool = false, phoneItem: FinancePhoneItem? = nil,
+         finished: @escaping () -> Void = {}) {
+        self.phoneItem = phoneItem
+        self.finished = finished
         _model = ObservedObject(wrappedValue: model)
         self.amountHidden = amountHidden
     }
@@ -46,7 +52,10 @@ struct FinanceEntryCaptureView: View {
                     .accessibilityIdentifier("finance.entry.result")
             }
         }
-        .task { await reloadAccounts() }
+        .task {
+            await reloadAccounts()
+            if let phoneItem { await recognize(phoneItem.url) }
+        }
         .onChange(of: model.store != nil) { _, ready in
             if ready {
                 Task { await reloadAccounts() }
@@ -64,8 +73,10 @@ struct FinanceEntryCaptureView: View {
             title: "补录",
             subtitle: "把语音转写或截图变成待核对的账单。工资、房租与订阅只生成周期款项，不写普通交易。") {
             VStack(alignment: .leading, spacing: 10) {
-                voiceSection
-                WorkspaceListDivider()
+                if phoneItem == nil {
+                    voiceSection
+                    WorkspaceListDivider()
+                }
                 screenshotSection
                 if let inputNotice {
                     WorkspaceNoticeText(message: inputNotice.message, severity: inputNotice.severity)
@@ -129,7 +140,7 @@ struct FinanceEntryCaptureView: View {
                     chooseImage()
                 }
                 .buttonStyle(.workspaceSecondaryCompact)
-                .disabled(imageBusy)
+                .disabled(imageBusy || phoneItem != nil)
                 .accessibilityIdentifier("finance.entry.pickImage")
                 if !imageName.isEmpty {
                     Text(imageName)
@@ -503,8 +514,9 @@ struct FinanceEntryCaptureView: View {
         let outcome = FinanceEntryCandidates.parseScreenshot(
             recognizedText,
             kind: screenshotMode.kind,
-            referenceDay: TimestampFormatting.dayString(Date()),
-            accounts: accounts)
+            referenceDay: TimestampFormatting.dayString(phoneItem?.date ?? Date()),
+            accounts: accounts, now: phoneItem?.date ?? Date(),
+            id: phoneItem?.id ?? UUID().uuidString)
         apply(outcome, isScreenshot: true)
     }
 
@@ -590,11 +602,13 @@ struct FinanceEntryCaptureView: View {
             let confirmation = try await store.confirmFinanceEntryCandidate(candidate)
             switch confirmation {
             case .createdTransaction(let transactionID):
+                finished()
                 self.form = nil
                 draft = nil
                 result = CaptureNotice(message: "已记录交易。交易标识：" + transactionID,
                                        severity: .success)
             case .mergedTransaction(let transactionID, let noteEditID):
+                finished()
                 self.form = nil
                 draft = nil
                 var message = "已与同日同额账单汇合，备注已补充。交易标识：" + transactionID
@@ -603,6 +617,7 @@ struct FinanceEntryCaptureView: View {
                 }
                 result = CaptureNotice(message: message, severity: .success)
             case .balanceRecorded(let accountID, let observationID):
+                finished()
                 self.form = nil
                 draft = nil
                 let name = accounts.first { $0.id == accountID }?.name ?? accountID
@@ -631,6 +646,7 @@ struct FinanceEntryCaptureView: View {
         do {
             let event = try await store.createFinanceRecurringEvent(draft)
             self.draft = nil
+            finished()
             result = CaptureNotice(
                 message: "周期款项「" + event.name + "」已创建。可到「规划」页同步提醒。",
                 severity: .success)

@@ -129,6 +129,11 @@ struct MonthlyFinanceView: View {
             .accessibilityLabel("财务视图")
             switch tab {
             case .overview:
+                FinanceQuickBar(model: model)
+                if pendingPairCount > 0 {
+                    Button("核对可能重复的账单（\(pendingPairCount)）") { showingPairReview = true }
+                        .buttonStyle(.workspaceSecondaryCompact)
+                }
                 FinanceHomeView(model: model, tab: $tab,
                                 openImport: { showingImport = true },
                                 openLedger: { month = currentMonth; tab = .ledger },
@@ -150,8 +155,13 @@ struct MonthlyFinanceView: View {
         .task(id: month) { await loadLedger() }
         .task(id: savingsTaskKey) { await loadSavingsState() }
         .task(id: financeRefresh) { await loadPendingPairCount() }
+        .onChange(of: model.financeJump) { _, jump in if jump { tab = .overview } }
+        .onChange(of: model.financeRevision) { _, _ in
+            financeRefresh = UUID()
+            Task { await loadLedger(keepDrafts: true) }
+        }
         .sheet(isPresented: $showingImport) { importSheet }
-        .sheet(isPresented: $showingCapture) { captureSheet }
+        .sheet(isPresented: $showingCapture, onDismiss: { Task { await refreshAfterLedgerChange() } }) { captureSheet }
         .sheet(isPresented: $showingPairReview) {
             ScrollView {
                 FinancePairReviewView(store: model.store, onChange: refreshAfterLedgerChange)
@@ -609,7 +619,7 @@ struct MonthlyFinanceView: View {
         FinanceLedger.formatAmount(cents: cents).replacingOccurrences(of: ",", with: "")
     }
 
-    private func loadLedger() async {
+    private func loadLedger(keepDrafts: Bool = false) async {
         let requestedMonth = month
         guard let store = model.store else {
             loadError = "资料库尚未打开，无法读取账目"
@@ -626,8 +636,10 @@ struct MonthlyFinanceView: View {
             settings = loadedSettings
             reviewSnapshot = loadedSnapshot
             reviewPhase = .idle
-            budgetDraft = loadedSettings?.budgetCents.map { editableAmount($0) } ?? ""
-            savingsDraft = loadedSettings?.savingsGoalCents.map { editableAmount($0) } ?? ""
+            if !keepDrafts || !loaded {
+                budgetDraft = loadedSettings?.budgetCents.map { editableAmount($0) } ?? ""
+                savingsDraft = loadedSettings?.savingsGoalCents.map { editableAmount($0) } ?? ""
+            }
             loaded = true
         } catch {
             guard requestedMonth == month else { return }

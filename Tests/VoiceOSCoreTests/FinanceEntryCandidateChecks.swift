@@ -45,6 +45,47 @@ final class FinanceEntryCandidateChecks: XCTestCase {
         return candidate
     }
 
+    func testQuickExpenseFromCheckThroughReconciliation() async throws {
+        let store = try await openStore()
+        let cash = try await store.createFinanceAccount(name: "微信零钱", kind: .cash)
+        let fund = try await store.createFinanceAccount(name: "微信零钱通", kind: .cash)
+        let bank = try await store.createFinanceAccount(name: "招商银行", kind: .cash)
+        let credit = try await store.createFinanceAccount(name: "花呗", kind: .liability)
+        let now = try timestamp("2026-12-03T05:30:00Z")
+        let day = TimestampFormatting.dayString(now)
+        for account in [cash, bank, credit] {
+            _ = try await store.recordFinanceBalanceObservation(accountID: account.id, day: day,
+                amountCents: 10000, recordedAt: now.addingTimeInterval(-60))
+        }
+        _ = try await store.recordFinanceBalanceObservation(accountID: fund.id, day: day, amountCents: 0, recordedAt: now)
+        let first = try await store.quickExpense("微信买了瓶可乐，三块五。", at: now)
+        XCTAssertEqual(first.amountCents, 350)
+        XCTAssertEqual(first.purpose, "可乐")
+        let viaBank = try await store.quickExpense("微信用招行卡买午饭28元", at: now)
+        XCTAssertEqual(viaBank.accountID, bank.id)
+        let second = try await store.quickExpense("微信可乐3块5", at: now)
+        let third = try await store.quickExpense("花呗买咖啡12元", at: now)
+        for item in [first, first, second, third] {
+            _ = try await store.confirmFinanceEntryCandidate(.transaction(item))
+        }
+        let flow = try await store.financeCashFlowInput(asOf: now)
+        XCTAssertEqual(flow.openingBalanceCents, 19300)
+        let raw = try await store.latestFinanceBalanceObservation(accountID: credit.id)
+        let live = try await store.financeLiveBalance(XCTUnwrap(raw), kind: .liability, through: day)
+        XCTAssertEqual(live.amountCents, 11200)
+        try await store.undoFinanceEntry("voice:" + second.id)
+        let csv = "transaction_id,date,kind,amount,category\nbill-1,\(day),expense,-3.50,饮料"
+        _ = try await store.importFinanceCSV(csv)
+        let pairs = try await store.financeTransactionPairs(status: .suggested)
+        _ = try await store.confirmFinancePair(id: XCTUnwrap(pairs.first).id)
+        let counted = try await store.financeCountedTransactions(inMonth: String(day.prefix(7)))
+        XCTAssertEqual(counted.count, 2)
+        _ = try await store.recordFinanceBalanceObservation(accountID: cash.id, day: day,
+            amountCents: 9650, recordedAt: now.addingTimeInterval(60))
+        let after = try await store.financeCashFlowInput(asOf: now.addingTimeInterval(90))
+        XCTAssertEqual(after.openingBalanceCents, 19650)
+    }
+
     func testVoiceLunchMergesIntoExistingSameDaySameAmountExpense() async throws {
         let store = try await openStore()
         let csv = """

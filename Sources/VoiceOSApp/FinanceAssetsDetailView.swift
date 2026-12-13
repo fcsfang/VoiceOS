@@ -10,6 +10,7 @@ struct FinanceAssetsDetailView: View {
     private let amountHidden: Bool
 
     @State private var accounts: [FinanceAccount] = []
+    @State private var projected = Set<String>()
     @State private var latest: [String: FinanceBalanceObservation] = [:]
     @State private var loadState: LoadState = .loading
     @State private var selectedAccountID: String?
@@ -82,7 +83,7 @@ struct FinanceAssetsDetailView: View {
         VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
             content
         }
-        .task { await reload() }
+        .task(id: model.financeRevision) { await reload() }
         .task(id: selectedAccountID) { await loadHistory() }
         .onChange(of: selectedAccountID) { _, _ in
             checkDay = Date()
@@ -296,7 +297,7 @@ struct FinanceAssetsDetailView: View {
         let groups = distributionGroups
         return WorkspaceSettingsCard(
             title: "资产分布",
-            subtitle: "按账户最近一次核对余额着色；负债不进入分布条。") {
+            subtitle: "按核对余额和后续流水推算，负债不进入分布条。") {
             if groups.isEmpty {
                 WorkspaceSettingsRow(title: "还没有可展示的资产余额",
                                      subtitle: "选择账户记录核对后，这里会显示账户占比。",
@@ -582,12 +583,18 @@ struct FinanceAssetsDetailView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private func isStale(_ day: String) -> Bool {
+        guard let date = TimestampFormatting.dayDate(day) else { return true }
+        return Calendar.current.dateComponents([.day], from: date, to: Date()).day ?? 0 > 7
+    }
+
     private func accountSubtitle(_ account: FinanceAccount, observation: FinanceBalanceObservation?) -> String {
         let kind = financeAccountKindLabel(account.kind)
         let currency = FinanceMoney.currencyLabel(account.currency)
         if let observation {
             return "\(kind) · \(currency) · 最近核对 \(observation.day) · "
-                + financeBalanceSourceLabel(observation.source)
+                + (projected.contains(account.id) ? "流水推算" : financeBalanceSourceLabel(observation.source))
+                + (isStale(observation.day) ? " · 需核对" : "")
         }
         return "\(kind) · \(currency) · 尚未核对"
     }
@@ -659,7 +666,7 @@ struct FinanceAssetsDetailView: View {
             factRow("类型", financeAccountKindLabel(account.kind))
             factRow("币种", FinanceMoney.currencyLabel(account.currency) + " · " + account.currency)
             factRow("最近核对", observation?.day ?? "—")
-            factRow("最近余额", observation.map {
+            factRow(projected.contains(account.id) ? "推算余额" : "最近余额", observation.map {
                 money(account.kind == .liability
                       ? financeMagnitude($0.amountCents) : $0.amountCents,
                       currency: account.currency)
@@ -781,6 +788,18 @@ struct FinanceAssetsDetailView: View {
                 .buttonStyle(.workspaceSecondary)
                 .disabled(action != .idle || amountHidden)
                 .accessibilityIdentifier("finance.assets.check.save")
+            }
+            if !amountHidden, Calendar.current.isDateInToday(checkDay),
+               let current = latest[account.id], let entered = FinanceLedger.cents(from: checkAmount),
+               entered != Int64.min {
+                let actual = account.kind == .liability ? abs(entered) : entered
+                let previous = account.kind == .liability ? abs(current.amountCents) : current.amountCents
+                let delta = actual.subtractingReportingOverflow(previous)
+                if !delta.overflow && delta.partialValue != 0 {
+                    Text("与当前余额相差 " + FinanceMoney.signedCurrencyText(cents: delta.partialValue,
+                        currency: account.currency, hidden: false) + "，保存后以本次核对为准，不生成收支。")
+                        .foregroundStyle(palette.secondaryText)
+                }
             }
             if account.kind == .liability {
                 Text("负债按欠款金额填写，可填正数；计入净资产时取绝对值。")
@@ -936,15 +955,19 @@ struct FinanceAssetsDetailView: View {
         if accounts.isEmpty { loadState = .loading }
         do {
             let loadedAccounts = try await store.financeAccounts()
+            var changed = Set<String>()
             var loadedLatest: [String: FinanceBalanceObservation] = [:]
             for account in loadedAccounts {
                 if let observation = try await store.latestFinanceBalanceObservation(accountID: account.id) {
-                    loadedLatest[account.id] = observation
+                    let live = try await store.financeLiveBalance(observation, kind: account.kind)
+                    loadedLatest[account.id] = live
+                    if live != observation { changed.insert(account.id) }
                 }
             }
             guard !Task.isCancelled else { return }
             accounts = loadedAccounts
             latest = loadedLatest
+            projected = changed
             if let id {
                 selectedAccountID = id
             } else if let selected = selectedAccountID,
@@ -1003,6 +1026,7 @@ struct FinanceAssetsDetailView: View {
                 amountCents: cents,
                 source: .manual)
             checkAmount = ""
+            model.expenseNotice = ""
             await reload(selecting: account.id)
         } catch {
             formError = "保存失败：" + error.localizedDescription

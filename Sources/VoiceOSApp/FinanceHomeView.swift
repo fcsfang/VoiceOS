@@ -35,6 +35,9 @@ struct FinanceHomeView: View {
     var openLedger: () -> Void
     var refreshToken: UUID
 
+    @State private var recent: [FinanceRecentEntry] = []
+    @State private var upcoming: [FinanceCashFlowEntry] = []
+    @State private var freshness = ""
     @State private var state: HomeState = .loading
     @State private var showingAllocation = false
 
@@ -72,21 +75,70 @@ struct FinanceHomeView: View {
     private func overview(_ content: FinanceHomeContent) -> some View {
         WorkspaceCard {
             VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
-                if content.allocation?.cashCents != nil {
+                if content.hasBalanceData {
                     paydayTile(content)
-                    WorkspaceListDivider()
-                }
-                hero(content)
-                if !content.hasBalanceData {
+                    Button(freshness) { tab = .assets }
+                        .buttonStyle(.plain).foregroundStyle(palette.secondaryText)
+                        .vosFont(WorkspaceText.caption)
+                    keyGrid(content)
+                } else {
                     setupEntry(content)
                 }
-                if content.trend.count >= 2 {
-                    trendSection(content)
-                }
-                keyGrid(content)
-                goalSection
                 WorkspaceListDivider()
-                insightSection(content)
+                recentSection
+                if !upcoming.isEmpty {
+                    WorkspaceListDivider()
+                    HStack {
+                        WorkspaceSectionHeading("近期安排")
+                        Spacer()
+                        Button("查看规划") { tab = .planning }.buttonStyle(.workspaceSecondaryCompact)
+                    }
+                    ForEach(upcoming) { entry in
+                        HStack {
+                            Text(dayLabel(entry.day)).foregroundStyle(palette.secondaryText)
+                            Text(amountsHidden ? "计划款项" : entry.name).lineLimit(1)
+                            Spacer()
+                            Text(FinanceMoney.signedCurrencyText(
+                                cents: entry.direction == .income ? entry.amountCents : -entry.amountCents,
+                                hidden: amountsHidden)).monospacedDigit()
+                        }
+                    }
+                }
+                DisclosureGroup("趋势、预算与目标") {
+                    VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
+                        hero(content)
+                        if content.trend.count >= 2 { trendSection(content) }
+                        spendingTile(content)
+                        goalSection
+                        insightSection(content)
+                    }
+                }
+            }
+        }
+    }
+
+    private var recentSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                WorkspaceSectionHeading("最近流水")
+                Spacer()
+                Button("月度收支", action: openLedger).buttonStyle(.workspaceSecondaryCompact)
+            }
+            if recent.isEmpty {
+                Text("暂无流水，记一笔或导入账单后在这里查看。").foregroundStyle(palette.secondaryText)
+            }
+            ForEach(recent) { entry in
+                HStack {
+                    Text(dayLabel(entry.day)).foregroundStyle(palette.secondaryText)
+                    Text(amountsHidden ? "流水" : entry.title).lineLimit(1)
+                    Text(entry.account ?? "未关联账户").foregroundStyle(palette.secondaryText)
+                    Spacer()
+                    Text(FinanceMoney.signedCurrencyText(cents: entry.cents, hidden: amountsHidden)).monospacedDigit()
+                    if entry.canUndo && !amountsHidden {
+                        Button("撤销") { Task { await model.undoExpense(entry.id) } }
+                            .buttonStyle(.workspaceSecondaryCompact)
+                    }
+                }
             }
         }
     }
@@ -226,14 +278,19 @@ struct FinanceHomeView: View {
     }
 
     private func keyGrid(_ content: FinanceHomeContent) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 24, alignment: .topLeading)],
-                  alignment: .leading, spacing: 24) {
+        LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
+                  alignment: .leading, spacing: 8) {
             allocationTile(content)
-            spendingTile(content)
+            liabilityTile(content)
             if content.investmentAccountCount > 0 {
                 investmentTile(content)
             }
-            liabilityTile(content)
+            let group = content.netWorthGroups.first { $0.currency == content.primaryCurrency }
+            let value = group.flatMap { $0.missingAccountCount == 0
+                ? FinanceMoney.currencyText(cents: $0.netWorthCents, currency: $0.currency, hidden: amountsHidden) : nil } ?? "待核对"
+            FinanceKeyTile(caption: "净资产", value: value, footnote: content.multiCurrency ? "仅计 " + (content.primaryCurrency ?? "") : "资产合计减去待还",
+                tone: nil, showsGapMark: false, action: { tab = .assets },
+                accessibilityLabel: "净资产，" + value, accessibilityHint: "查看账户")
         }
     }
 
@@ -257,13 +314,13 @@ struct FinanceHomeView: View {
         let canOpen = allocation?.cashCents != nil
         let openAllocation: (() -> Void)? = canOpen ? { showingAllocation = true } : nil
         return FinanceKeyTile(
-            caption: "已核对现金",
+            caption: "账面现金",
             value: value,
             footnote: footnote,
             tone: hasGap ? palette.danger : nil,
             showsGapMark: hasGap,
             action: openAllocation,
-            accessibilityLabel: "已核对现金，" + value + "，" + footnote,
+            accessibilityLabel: "账面现金，" + value + "，" + footnote,
             accessibilityHint: canOpen ? "查看预留来源" : nil)
             .popover(isPresented: $showingAllocation, arrowEdge: .bottom) {
                 allocationPopover(content)
@@ -279,7 +336,7 @@ struct FinanceHomeView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text("扣除预留后余额").vosFont(WorkspaceText.rowTitle)
             if let allocation = content.allocation {
-                amountRow("已核对现金", cents: allocation.cashCents, currency: currency, emphasized: true)
+                amountRow("账面现金", cents: allocation.cashCents, currency: currency, emphasized: true)
                 WorkspaceListDivider()
                 amountRow("待付账单", cents: -allocation.billCents, currency: currency)
                 amountRow("近期必要生活费", cents: -allocation.livingCostCents, currency: currency)
@@ -434,7 +491,7 @@ struct FinanceHomeView: View {
             if allocatable < 0 {
                 return "扣除预留后余额为 " + FinanceMoney.currencyText(cents: allocatable, currency: currency,
                                                                 hidden: amountsHidden)
-                    + "，预留总额超出已核对现金 "
+                    + "，预留总额超出账面现金 "
                     + FinanceMoney.currencyText(cents: -allocatable, currency: currency, hidden: amountsHidden) + "。"
             }
             if content.hasLedger, let budget = content.budgetCents {
@@ -454,7 +511,7 @@ struct FinanceHomeView: View {
                 return "扣除已登记的预留后余额为 "
                     + FinanceMoney.currencyText(cents: allocatable, currency: currency, hidden: amountsHidden) + "。"
             }
-            return "当前没有登记的预留。已核对现金为 "
+            return "当前没有登记的预留。账面现金为 "
                 + FinanceMoney.currencyText(cents: allocatable, currency: currency, hidden: amountsHidden) + "。"
         }
         return "人民币现金尚未核对，暂时无法计算扣除预留后余额。"
@@ -471,24 +528,43 @@ struct FinanceHomeView: View {
             return
         }
         let month = TimestampFormatting.monthString(Date())
-        state = .loading
+        if case .failed = state { state = .loading }
         do {
             let accounts = try await store.financeAccounts().filter { $0.status == .active }
             var observations: [String: [FinanceBalanceObservation]] = [:]
+            var changed = 0
+            var dates: [String] = []
             for account in accounts {
-                observations[account.id] = try await store.financeBalanceObservations(accountID: account.id)
+                var history = try await store.financeBalanceObservations(accountID: account.id)
+                if let checked = history.last {
+                    let live = try await store.financeLiveBalance(checked, kind: account.kind)
+                    dates.append(checked.day)
+                    if live != checked {
+                        changed += 1
+                        history[history.count - 1] = live
+                    }
+                }
+                observations[account.id] = history
             }
+            let oldest = dates.min() ?? ""
+            let missing = accounts.count - dates.count
+            freshness = (changed > 0 ? "\(changed) 个账户按流水推算" : "余额来自核对记录")
+                + " · 最早核对 " + oldest + (missing > 0 ? " · \(missing) 个未核对" : "") + "  ›"
+            recent = try await store.financeRecentEntries()
             let reservations = try await store.financeReservations()
             let totals = try await store.financeMonthlyTotals(inMonth: month)
             let settings = try await store.financeMonthSettings(month: month)
             let hasLedger = try await !store.financeTransactions(inMonth: month).isEmpty
             let input = try await store.financeCashFlowInput(horizon: .quarter)
+            let today = TimestampFormatting.dayString(Date())
+            let schedule = FinanceCashFlow.forecast(input).days.filter { $0.day >= today && !$0.entries.isEmpty }
+            upcoming = schedule.prefix(4).flatMap(\.entries).filter { $0.status != .realized }
             let content = FinanceHomeBuilder.content(month: month, accounts: accounts,
                                                      payday: PaydayLow(input), hasLedger: hasLedger,
                                                      observations: observations,
                                                      reservations: reservations, totals: totals,
                                                      settings: settings)
-            state = .ready(content)
+            if !Task.isCancelled { state = .ready(content) }
         } catch {
             state = .failed("财务总览读取失败：" + error.localizedDescription)
         }
@@ -529,7 +605,8 @@ private struct FinanceKeyTile: View {
                 .foregroundStyle(palette.secondaryText)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(value)
-                    .vosFont(24, weight: .semibold, monospacedDigit: true)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .vosFont(caption == "发薪前预计最低余额" ? 34 : 21, weight: .semibold, monospacedDigit: true)
                     .foregroundStyle(tone ?? palette.text)
                 if showsGapMark {
                     Image(systemName: "exclamationmark.triangle")

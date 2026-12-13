@@ -263,6 +263,12 @@ final class ControlCenter: ObservableObject {
     private var outcomeWorker:Task<Void,Never>?
     @Published var discussionStatus="选择一份历史，明确进入讨论。"
     /// 财务页金额隐藏同时约束讨论里的财务证据；由财务页工具栏切换。
+    var financeInboxTask: Task<Void, Never>?
+    @Published var phonePending = [FinancePhoneItem]()
+    @Published var phoneIssue = ""
+    @Published var financeJump = false
+    @Published var financeRevision = UUID()
+    @Published var expenseNotice = ""
     @Published var financeAmountsHidden = false
     /// function_call 的本地证据按讨论尝试 ID 暂存，只在本进程内展示。
     @Published var discussionFinanceEvidence: [String: [FinanceAssistantDiscussionEvidence]] = [:]
@@ -1264,6 +1270,7 @@ final class ControlCenter: ObservableObject {
             markdownMirror = MarkdownMirror(directory: root.appendingPathComponent("Mirror", isDirectory: true))
             backupLibrary(at: root)
             restoreTextCaptureDraft(at: root)
+            startFinanceInbox(root: root)
             initialized = true; status = "准备就绪 · 媒体只在本机处理"
             StartupTrace.mark("start.initialized")
             restoreSpeechSelection()
@@ -4744,6 +4751,12 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         let quickNoteRegistered = center.register(.quickNote) {
             MainActor.assumeIsolated {
                 QuickNoteController.shared.show()
+            }
+        }
+        _ = center.register(.quickExpense) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.openMainWindow()
+                ControlCenter.primary?.financeJump = true
             }
         }
         if !dictationRegistered { NSLog("VoiceOS 全局快捷键 ⌥⌘D 注册失败：可能被其它应用占用；口述仍可从菜单栏开始") }

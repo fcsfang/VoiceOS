@@ -21,7 +21,7 @@ extension VoiceOSStore {
         var missingAccounts: [FinanceAccount] = []
         for account in accounts {
             if let observation = try latestFinanceBalanceObservation(accountID: account.id) {
-                observed.append(observation)
+                observed.append(try financeLiveBalance(observation, kind: .cash, through: observation.day))
             } else {
                 missingAccounts.append(account)
             }
@@ -64,9 +64,13 @@ extension VoiceOSStore {
         var actuals: [FinanceCashFlowActual] = []
         var monthSettings: [FinanceCashFlowMonthSetting] = []
         if normalizedCurrency == FinanceLedger.currency {
+            let nonCash = Set(try db.query("""
+                SELECT t.transaction_id FROM finance_transactions t JOIN finance_accounts a ON a.id=t.payment_account
+                WHERE t.day BETWEEN ? AND ? AND a.kind!='cash'
+                """, [openingDay,endDay]).compactMap { $0["transaction_id"] })
             for month in FinanceCashFlow.months(spanning: openingDay, through: endDay) {
                 for transaction in try financeCountedTransactions(inMonth: month)
-                where transaction.kind != .transfer && transaction.day <= endDay {
+                where transaction.kind != .transfer && transaction.day <= endDay && !nonCash.contains(transaction.transactionID) {
                     let name = (transaction.detail?.isEmpty == false ? transaction.detail! : transaction.category)
                     actuals.append(FinanceCashFlowActual(
                         transactionID: transaction.transactionID, day: transaction.day, name: name,
