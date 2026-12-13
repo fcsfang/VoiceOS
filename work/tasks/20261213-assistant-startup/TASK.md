@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/assistant-startup-20261213
@@ -19,7 +19,7 @@ owner: Codex
 ## 当前状态
 已统一请求和回读规则，日常库恢复成功。
 ## 下一步
-等待 PR 审查和合并授权。
+已合并，无待办。
 ## 验证
 签名 Release 日常版完成启动。副本模拟缺引用时仅隔离对应委托和资料。原任务保持完成，联网补查保存两条引用，重启回读成功。
 ## 链接

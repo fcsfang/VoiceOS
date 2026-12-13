@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-04
 updated: 2026-12-06
 branch: codex/daily-visualizations-integration-20261206

@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-06
 updated: 2026-12-06
 branch: codex/daily-scroll-integration-20261206
@@ -15,4 +15,4 @@ owner: main-session
 
 ## 下一步
 
-发布后用日常资料库跟踪偶发长停顿，检查冷打开和后台处理同时运行的情况。
+后续复验冷打开与后台处理同时运行时的偶发长停顿。
