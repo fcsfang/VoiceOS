@@ -14,34 +14,6 @@ extension EnvironmentValues {
     }
 }
 
-/// 财务页金额的唯一格式化入口。隐藏时统一返回「金额已隐藏」，
-/// 数字、图表读数与辅助功能标签因此不会各自漏出。
-enum FinanceMoney {
-    static let hiddenText = "金额已隐藏"
-
-    static func text(cents: Int64, hidden: Bool) -> String {
-        hidden ? hiddenText : FinanceLedger.formatAmount(cents: cents)
-    }
-
-    static func currencyText(cents: Int64, currency: String, hidden: Bool) -> String {
-        guard !hidden else { return hiddenText }
-        let symbol = currency == "CNY" ? "¥" : currency + " "
-        return (cents < 0 ? "-" : "") + symbol
-            + FinanceLedger.formatAmount(cents: Int64(cents.magnitude))
-    }
-
-    static func deltaText(cents: Int64, currency: String, hidden: Bool) -> String {
-        guard !hidden else { return hiddenText }
-        if cents == 0 { return "与上月持平" }
-        let prefix = cents > 0 ? "+" : ""
-        return "较上月 " + prefix + currencyText(cents: cents, currency: currency, hidden: false)
-    }
-
-    static func yuanPhrase(cents: Int64, hidden: Bool) -> String {
-        hidden ? hiddenText : FinanceSavings.yuanText(cents: cents) + " 元"
-    }
-}
-
 enum FinanceTab: String, CaseIterable, Identifiable {
     case overview = "总览"
     case ledger = "月度收支"
@@ -250,7 +222,7 @@ struct FinanceHomeView: View {
         let allocation = content.allocation
         let allocatable = allocation?.allocatableCents
         let hasGap = (allocatable ?? 0) < 0
-        let currency = "CNY"
+        let currency = FinanceLedger.currency
         let value = allocatable.map {
             FinanceMoney.currencyText(cents: $0, currency: currency, hidden: amountsHidden)
         } ?? "待核对"
@@ -284,7 +256,7 @@ struct FinanceHomeView: View {
     }
 
     private func allocationPopover(_ content: FinanceHomeContent) -> some View {
-        let currency = "CNY"
+        let currency = FinanceLedger.currency
         return VStack(alignment: .leading, spacing: 10) {
             Text("可分配资金").vosFont(WorkspaceText.rowTitle)
             if let allocation = content.allocation {
@@ -684,7 +656,7 @@ private enum FinanceHomeBuilder {
         let dataDay = latest.values.map(\.day).max()
 
         let allocation = FinanceAllocation.breakdown(
-            accounts: accounts.filter { $0.currency == "CNY" }, latest: latest, reservations: reservations)
+            accounts: accounts, latest: latest, reservations: reservations)
 
         var investmentCents: Int64 = 0
         var investmentMissing = 0

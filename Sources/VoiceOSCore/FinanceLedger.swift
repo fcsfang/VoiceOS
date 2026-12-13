@@ -71,6 +71,9 @@ public struct FinanceMonthSettings: Equatable, Sendable {
 
 /// 账单 CSV 的解析、金额换算与月份键规则；纯函数，不触库。
 public enum FinanceLedger {
+    /// 现行收支账本和资金预留均以人民币记账。
+    public static let currency = "CNY"
+
     static let header = "transaction_id,date,kind,amount,category"
 
     struct ParsedRow {

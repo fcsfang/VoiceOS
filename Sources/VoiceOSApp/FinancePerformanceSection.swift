@@ -74,7 +74,7 @@ struct FinancePerformanceSection: View {
 
     private func groupCard(_ group: PerformanceGroup) -> some View {
         WorkspaceSettingsCard(
-            title: "投资绩效 · " + performanceCurrencyLabel(group.currency),
+            title: "投资绩效 · " + FinanceMoney.currencyLabel(group.currency),
             subtitle: groupSubtitle(group)) {
             VStack(alignment: .leading, spacing: WorkspaceMetrics.rowGap) {
                 twrBlock(group)
@@ -201,7 +201,7 @@ struct FinancePerformanceSection: View {
                 Text("期初 " + performanceMoney(period.startValueCents, currency: currency)
                      + " · 期末 " + performanceMoney(period.endValueCents, currency: currency)
                      + " · 净外部流 "
-                     + performanceSignedMoney(period.netExternalFlowCents, currency: currency))
+                     + FinanceMoney.signedCurrencyText(cents: period.netExternalFlowCents, currency: currency, hidden: amountHidden))
                     .vosFont(WorkspaceText.caption, monospacedDigit: true)
                     .foregroundStyle(palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -643,15 +643,6 @@ struct FinancePerformanceSection: View {
         FinanceMoney.currencyText(cents: cents, currency: currency, hidden: amountHidden)
     }
 
-    private func performanceSignedMoney(_ cents: Int64, currency: String) -> String {
-        guard !amountHidden else { return FinanceMoney.hiddenText }
-        let magnitude = flowMagnitude(cents)
-        let body = FinanceMoney.currencyText(cents: magnitude, currency: currency, hidden: false)
-        if cents > 0 { return "+" + body }
-        if cents < 0 { return "-" + body }
-        return body
-    }
-
     private func performanceAmountText(cents: Int64, sign: String,
                                        currency: String) -> String {
         guard !amountHidden else { return FinanceMoney.hiddenText }
@@ -701,21 +692,5 @@ struct FinancePerformanceSection: View {
         case .insufficientSpan:
             return "子期不足或跨期为 0，收益无定义。"
         }
-    }
-}
-
-private func performanceCurrencyLabel(_ code: String) -> String {
-    switch code {
-    case "CNY": "人民币"
-    case "USD": "美元"
-    case "EUR": "欧元"
-    case "JPY": "日元"
-    case "HKD": "港币"
-    case "GBP": "英镑"
-    case "CHF": "瑞士法郎"
-    case "AUD": "澳元"
-    case "CAD": "加元"
-    case "SGD": "新加坡元"
-    default: code
     }
 }
