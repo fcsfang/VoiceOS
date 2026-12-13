@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/finance-currency-20261213
@@ -17,6 +17,6 @@ owner: Codex
 ## 当前状态
 集成验证通过。
 ## 下一步
-等待合并。
+已合入主线。
 ## 验证
 101 项财务测试、构建及架构检查通过。隔离账本实际打开财务页，美元净资产保留，人民币现金缺失时可分配资金显示待核对。

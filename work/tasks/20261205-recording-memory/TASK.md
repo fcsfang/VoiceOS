@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-05
 updated: 2026-12-13
 branch: codex/recording-memory-integration-20261213
@@ -31,7 +31,7 @@ owner: main-session
 
 ## 下一步
 
-核对 PR 后合入主线。后台常驻内存目标另行评估。
+已合入主线。后台常驻内存目标另行评估。
 
 ## 验证
 

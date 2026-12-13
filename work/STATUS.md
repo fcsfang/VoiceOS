@@ -1,8 +1,8 @@
 # 项目状态
 
-- 2026-12-13 财务币种修复已验证，PR #301 待审查，见[任务卡](tasks/20261213-finance-currency/TASK.md)。
+- 2026-12-13 财务币种修复已通过 PR #301 合入主线，见[任务卡](tasks/20261213-finance-currency/TASK.md)。
 
-- 2026-12-13 大录音与工作区内存修复已验证，PR #300 待审查，见[任务卡](tasks/20261205-recording-memory/TASK.md)。
+- 2026-12-13 大录音与工作区内存修复已通过 PR #300 合入主线，见[任务卡](tasks/20261205-recording-memory/TASK.md)。
 
 - 2026-12-13 AI 交付校验修复 #299 已合入主线，签名日常版已启动验证。见[任务卡](tasks/20261213-assistant-startup/TASK.md)。
 
