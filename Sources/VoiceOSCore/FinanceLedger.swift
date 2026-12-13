@@ -269,7 +269,7 @@ extension VoiceOSStore {
     }
 
     /// 同一笔消费经配对确认后只计一次；分类汇总与月度总额共用该口径。
-    package func financeCountedTransactions(inMonth month: String) throws -> [FinanceTransaction] {
+    func financeCountedTransactions(inMonth month: String) throws -> [FinanceTransaction] {
         try financeTransactions(inMonth: month, countedOnly: true)
     }
 

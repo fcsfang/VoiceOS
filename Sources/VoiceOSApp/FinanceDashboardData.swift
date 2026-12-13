@@ -46,6 +46,7 @@ struct FinanceDashboardData {
     let holdings: [Holding]
     let groups: [FinanceCurrencyNetWorth]
     let reservations: FinanceAllocationBreakdown
+    let statements: [FinanceChannelStatement]
     let recent: [FinanceRecentEntry]
     let input: FinanceCashFlowInput
     let days: [FinanceCashFlowDay]
@@ -115,7 +116,7 @@ extension VoiceOSStore {
         return FinanceDashboardData(
             holdings: holdings, groups: FinanceNetWorth.breakdown(accounts: accounts, latest: latest),
             reservations: FinanceAllocation.breakdown(accounts: accounts, latest: latest, reservations: try financeReservations()),
-            recent: try financeRecentEntries(), input: input, days: days,
+            statements: try financeChannelStatements(), recent: try financeRecentEntries(), input: input, days: days,
             payday: PaydayLow(input, days: days), today: today)
     }
 }

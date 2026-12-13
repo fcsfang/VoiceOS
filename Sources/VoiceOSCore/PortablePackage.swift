@@ -79,7 +79,8 @@ enum PackageLayout {
     static let version61Tables = version60Tables + addedIn61Tables
     static let addedIn62Tables = ["finance_goals", "finance_goal_accounts"]
     static let version62Tables = version61Tables + addedIn62Tables
-    static let currentVersion = 62
+    static let version63Tables = version62Tables + ["finance_channel_statements"]
+    static let currentVersion = 63
     static let optionalTables: Set<String> = ["action_recurrence", "source_entities"]
     /// 资产迁移的账户与观测 ID 由 position ID 派生（acct-/obs- 前缀），默认财务目标使用稳定模板 ID（goal-…），都不是 UUID。
     static let opaqueIDTables: Set<String> = ["panorama_themes", "finance_accounts", "finance_balance_observations", "finance_goals"]
@@ -101,6 +102,7 @@ enum PackageLayout {
         "panorama_theme_appearances": ["attempt_id", "phase", "theme_id"],
         "goal_periods": ["goal_id"],
         "finance_transactions": ["transaction_id"],
+        "finance_channel_statements": ["month", "channel"],
         "finance_month_settings": ["month"]
     ]
     static func keys(_ table: String) -> [String] { identityColumns[table] ?? ["id"] }
@@ -164,10 +166,11 @@ enum PackageLayout {
         case 60: return version60Tables
         case 61: return version61Tables
         case 62: return version62Tables
+        case 63: return version63Tables
         default: return tables
         }
     }
-    static let integerFields: Set<String> = ["attempted", "save_acknowledged", "schedule_version", "base_action_version", "access_version", "producer_sequence", "part_index", "conversation_version", "auto_send", "sequence", "action_version", "completed", "marker_valid", "claim_review_version", "review_version", "policy_version", "from_version", "to_version", "from_local_only", "to_local_only", "ordinal", "version", "version_no", "expected_bytes", "local_only", "bytes", "attempts", "minutes", "start_ms", "mention_count", "done", "theme_count", "position", "amount_cents", "budget_cents", "savings_goal_cents"]
+    static let integerFields: Set<String> = ["attempted", "save_acknowledged", "schedule_version", "base_action_version", "access_version", "producer_sequence", "part_index", "conversation_version", "auto_send", "sequence", "action_version", "completed", "marker_valid", "claim_review_version", "review_version", "policy_version", "from_version", "to_version", "from_local_only", "to_local_only", "ordinal", "version", "version_no", "expected_bytes", "local_only", "bytes", "attempts", "minutes", "start_ms", "mention_count", "done", "theme_count", "position", "amount_cents", "income_cents", "expense_cents", "transfer_out_cents", "budget_cents", "savings_goal_cents"]
     static func json(_ row: [String: String]) -> [String: Any] {
         row.reduce(into: [String: Any]()) { out, pair in
             if integerFields.contains(pair.key), let number = Int64(pair.value) { out[pair.key] = number }
@@ -211,7 +214,7 @@ extension VoiceOSStore {
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw VoiceOSError("导出目录已存在，请选择新目录") }
         guard try db.query("SELECT id FROM sources WHERE input_fingerprint LIKE 'microphone-v1:%' AND state='receiving' AND expected_bytes=0").isEmpty else { throw VoiceOSError("请先停止并封存录制，再导出资料") }
         let existingTables = Set(try db.query("SELECT name FROM sqlite_master WHERE type='table'").compactMap { $0["name"] })
-        let exportTables = PackageLayout.version62Tables.filter { existingTables.contains($0) }
+        let exportTables = PackageLayout.tables(for: PackageLayout.currentVersion).filter { existingTables.contains($0) }
         var rows: [String: [[String: String]]] = [:]
         try db.transaction {
             for table in exportTables { rows[table] = try db.query("SELECT * FROM \(table) ORDER BY \(PackageLayout.keys(table).joined(separator: ","))") }
@@ -317,6 +320,7 @@ extension VoiceOSStore {
         guard manifest.version >= 60 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn60Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带周期款项记录") }
         guard manifest.version >= 61 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn61Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带投资活动记录") }
         guard manifest.version >= 62 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn62Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带财务目标记录") }
+        guard manifest.version >= 63 || !manifest.files.contains(where: { $0.path == "finance_channel_statements.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带渠道月报") }
         var tables = PackageLayout.tables(for: manifest.version)
         // A newer package can be relabeled as an older compatibility fixture. The
         // additive queue table is safe to carry through that validation path.
