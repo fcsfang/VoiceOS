@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/note-reading-enhance-20261213
-pr: -
+pr: 312
 owner: Codex
 ---
 # 笔记原位阅读增强
@@ -16,7 +16,7 @@ owner: Codex
 ## 当前状态
 本地构建与隔离验证通过。未更新日常版本。
 ## 下一步
-提交审阅，合并前需用户授权。
+等待审阅和用户合并授权。
 ## 验证
 - swift build -j 4 --product VoiceOS 和架构检查通过。筛选 MaterialNote 与 PackageRoundTripChecks，50 项通过。
 - 隔离资料库用《岳阳楼记》确认仅本机拦截。开启示例的云端许可后通过笔记模型得到两条路标和一处重点。导出恢复一致，编辑后的新版本不沿用旧高亮。
