@@ -156,7 +156,10 @@ struct MonthlyFinanceView: View {
         .task(id: savingsTaskKey) { await loadSavingsState() }
         .task(id: financeRefresh) { await loadPendingPairCount() }
         .onChange(of: model.financeJump) { _, jump in if jump { tab = .overview } }
-        .onChange(of: model.financeRevision) { _, _ in Task { await refreshAfterLedgerChange() } }
+        .onChange(of: model.financeRevision) { _, _ in
+            financeRefresh = UUID()
+            Task { await loadLedger(keepDrafts: true) }
+        }
         .sheet(isPresented: $showingImport) { importSheet }
         .sheet(isPresented: $showingCapture, onDismiss: { Task { await refreshAfterLedgerChange() } }) { captureSheet }
         .sheet(isPresented: $showingPairReview) {
@@ -616,7 +619,7 @@ struct MonthlyFinanceView: View {
         FinanceLedger.formatAmount(cents: cents).replacingOccurrences(of: ",", with: "")
     }
 
-    private func loadLedger() async {
+    private func loadLedger(keepDrafts: Bool = false) async {
         let requestedMonth = month
         guard let store = model.store else {
             loadError = "资料库尚未打开，无法读取账目"
@@ -633,8 +636,10 @@ struct MonthlyFinanceView: View {
             settings = loadedSettings
             reviewSnapshot = loadedSnapshot
             reviewPhase = .idle
-            budgetDraft = loadedSettings?.budgetCents.map { editableAmount($0) } ?? ""
-            savingsDraft = loadedSettings?.savingsGoalCents.map { editableAmount($0) } ?? ""
+            if !keepDrafts || !loaded {
+                budgetDraft = loadedSettings?.budgetCents.map { editableAmount($0) } ?? ""
+                savingsDraft = loadedSettings?.savingsGoalCents.map { editableAmount($0) } ?? ""
+            }
             loaded = true
         } catch {
             guard requestedMonth == month else { return }

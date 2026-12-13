@@ -12,7 +12,7 @@ extension VoiceOSStore {
         let aliases = ["招行":"招商银行", "交行":"交通银行", "白条":"京东白条", "余额宝":"余额宝",
                        "零钱通":"微信零钱通", "微信零钱":"微信零钱", "支付宝余额":"支付宝余额"]
         guard !body.isEmpty, body.count <= 100,
-              body.range(of: "退|给我|找零|手续费|优惠|节省|剩余|余额查询|查询|还剩|退回|收入|收到|收款|转账|转出|转入|转给|借|还款|报销|充值|提现|到账|返现|红包|余额[为是有]|昨天|前天|明天|上周|上月|没买|不买|取消|打算|准备|计划|美元|港币|美金|日元|分期|信用卡|[?？+−-]", options: .regularExpression) == nil else {
+              body.range(of: "退|存入|存款|余额还|可用余额|没花|给我|找零|手续费|优惠|节省|剩余|余额查询|查询|还剩|收入|收到|收款|转账|转出|转入|转给|借|还款|报销|充值|提现|到账|返现|红包|余额[为是有]|昨天|前天|明天|上周|上月|没买|不买|取消|打算|准备|计划|美元|港币|美金|日元|分期|信用卡|[?？+−-]", options: .regularExpression) == nil else {
             throw VoiceOSError("只支持单笔人民币消费，其他类型请用补录或导入")
         }
         let defaults = ["微信":"微信零钱", "支付宝":"支付宝余额"]
@@ -28,6 +28,7 @@ extension VoiceOSStore {
         if names.isEmpty && !body.contains("卡") && !body.contains("银行") {
             for (key, value) in defaults where body.contains(key) { names.insert(value) }
         }
+        if names.contains(where: { $0.contains("银行") }) { names.subtract(defaults.values) }
         let matching = accounts.filter { account in
             names.contains { name in account.name == name || account.name.hasPrefix(name + "（")
                 || account.name.hasPrefix(name + "(") || account.name == name + "活期" }
@@ -62,7 +63,7 @@ extension VoiceOSStore {
               let name = match[1].substring ?? match[3].substring,
               name.contains(where: { $0.isLetter }),
               !["元","钱","块钱","了","一笔","余额","花","块"].contains(String(name)),
-              name.range(of: "银行|[元块毛角]|[一二三四五六七八九十]月", options: .regularExpression) == nil,
+              name.range(of: "银行|余额|[元块毛角]|[一二三四五六七八九十]月", options: .regularExpression) == nil,
               FinanceEntryCandidates.recurringKind(for: String(name)) == nil else {
             throw VoiceOSError("请写清用途和一笔金额，例如「微信买可乐三块五」")
         }

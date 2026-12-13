@@ -263,6 +263,9 @@ final class ControlCenter: ObservableObject {
     private var outcomeWorker:Task<Void,Never>?
     @Published var discussionStatus="选择一份历史，明确进入讨论。"
     /// 财务页金额隐藏同时约束讨论里的财务证据；由财务页工具栏切换。
+    var financeInboxTask: Task<Void, Never>?
+    @Published var phonePending = [FinancePhoneItem]()
+    @Published var phoneIssue = ""
     @Published var financeJump = false
     @Published var financeRevision = UUID()
     @Published var expenseNotice = ""
@@ -1267,6 +1270,7 @@ final class ControlCenter: ObservableObject {
             markdownMirror = MarkdownMirror(directory: root.appendingPathComponent("Mirror", isDirectory: true))
             backupLibrary(at: root)
             restoreTextCaptureDraft(at: root)
+            startFinanceInbox(root: root)
             initialized = true; status = "准备就绪 · 媒体只在本机处理"
             StartupTrace.mark("start.initialized")
             restoreSpeechSelection()

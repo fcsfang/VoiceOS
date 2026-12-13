@@ -83,7 +83,7 @@ struct FinanceAssetsDetailView: View {
         VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
             content
         }
-        .task { await reload() }
+        .task(id: model.financeRevision) { await reload() }
         .task(id: selectedAccountID) { await loadHistory() }
         .onChange(of: selectedAccountID) { _, _ in
             checkDay = Date()
@@ -297,7 +297,7 @@ struct FinanceAssetsDetailView: View {
         let groups = distributionGroups
         return WorkspaceSettingsCard(
             title: "资产分布",
-            subtitle: "按账户最近一次核对余额着色；负债不进入分布条。") {
+            subtitle: "按核对余额和后续流水推算，负债不进入分布条。") {
             if groups.isEmpty {
                 WorkspaceSettingsRow(title: "还没有可展示的资产余额",
                                      subtitle: "选择账户记录核对后，这里会显示账户占比。",
@@ -1026,6 +1026,7 @@ struct FinanceAssetsDetailView: View {
                 amountCents: cents,
                 source: .manual)
             checkAmount = ""
+            model.expenseNotice = ""
             await reload(selecting: account.id)
         } catch {
             formError = "保存失败：" + error.localizedDescription
