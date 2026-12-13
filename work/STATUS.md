@@ -1,5 +1,7 @@
 # 项目状态
 
+- 2026-12-13 [发薪前现金流与固定支出核对](tasks/20261213-finance-payday/TASK.md) 实现中，基线 431e5f60。
+
 - 2026-12-13 财务币种修复已通过 PR #301 合入主线，见[任务卡](tasks/20261213-finance-currency/TASK.md)。
 
 - 2026-12-13 大录音与工作区内存修复已通过 PR #300 合入主线，见[任务卡](tasks/20261205-recording-memory/TASK.md)。

@@ -207,7 +207,9 @@ final class FinanceCashFlowChecks: XCTestCase {
             dayOfMonth: 22, startDay: "2026-01-01"))
         try await store.importFinanceCSV("""
         transaction_id,date,kind,amount,category
-        t-rent-late,2026-12-21,expense,-3300.00,房租
+        t-rent-late,2026-12-21,expense,-3200.00,房租
+        t-food,2026-12-22,expense,-3200.00,餐饮
+        t-other-rent,2026-12-22,expense,-50.00,房租
         """)
         let zone = try shanghai()
         let input = try await store.financeCashFlowInput(
@@ -217,19 +219,19 @@ final class FinanceCashFlowChecks: XCTestCase {
         let actualDay = try XCTUnwrap(forecast.days.first { $0.day == "2026-12-21" })
         XCTAssertEqual(actualDay.entries.map(\.name), ["房租"])
         XCTAssertEqual(actualDay.entries.map(\.status), [.realized])
-        XCTAssertEqual(actualDay.entries.map(\.amountCents), [330_000], "同向 ±3 天的实际金额替代计划金额")
+        XCTAssertEqual(actualDay.entries.map(\.amountCents), [320_000], "同额同名的唯一流水替代计划")
         XCTAssertEqual(actualDay.entries.map(\.eventID), [rent.id])
         XCTAssertFalse(forecast.days.flatMap(\.entries).contains {
             $0.id == "event:\(rent.id):2026-12-22"
         }, "计划日不再生成计划条目")
-        XCTAssertEqual(forecast.days.first { $0.day == "2026-12-22" }?.closingBalanceCents, 670_000)
+        XCTAssertEqual(forecast.days.first { $0.day == "2026-12-22" }?.closingBalanceCents, 355_000)
     }
 
     func testBoundEventFallsBackToPlatformActualAndDoesNotDoubleCount() async throws {
         let fixture = try await figure6Fixture()
         try await fixture.store.importFinanceCSV("""
         transaction_id,date,kind,amount,category
-        t-rent-platform,2026-12-20,expense,-3300.00,房租
+        t-rent-platform,2026-12-20,expense,-3200.00,房租
         """)
         let zone = try shanghai()
         let input = try await fixture.store.financeCashFlowInput(
@@ -240,13 +242,13 @@ final class FinanceCashFlowChecks: XCTestCase {
             .filter { $0.name == "房租" }
         XCTAssertEqual(rentEntries.count, 1, "绑定账单的同月平台单号实际交易必须替代计划，不能双计")
         XCTAssertEqual(rentEntries.first?.status, .realized)
-        XCTAssertEqual(rentEntries.first?.amountCents, 330_000)
+        XCTAssertEqual(rentEntries.first?.amountCents, 320_000)
         XCTAssertEqual(rentEntries.first?.eventID, fixture.rentID)
         XCTAssertFalse(forecast.days.flatMap(\.entries).contains {
             $0.id == "event:\(fixture.rentID):2026-12-22"
         }, "计划日不再生成计划条目")
-        XCTAssertEqual(forecast.days.first { $0.day == "2026-12-22" }?.closingBalanceCents, 570_000)
-        XCTAssertEqual(forecast.lowestPoint?.balanceCents, 570_000)
+        XCTAssertEqual(forecast.days.first { $0.day == "2026-12-22" }?.closingBalanceCents, 580_000)
+        XCTAssertEqual(forecast.lowestPoint?.balanceCents, 580_000)
     }
 
     func testBoundBillActualIsNotStolenByAnotherEventFallback() async throws {

@@ -276,6 +276,8 @@ public enum FinanceCashFlow {
                     matchedIndex = input.actuals.indices.first(where: { index in
                         !usedActuals.contains(index)
                             && input.actuals[index].transactionID == billID
+                            && input.actuals[index].kind != .refund
+                            && financeDirection(input.actuals[index].kind) == event.direction
                             && financeMonthKey(input.actuals[index].day) == occurrence.month
                     })
                     matchedByBill = matchedIndex != nil
@@ -295,7 +297,7 @@ public enum FinanceCashFlow {
                             id: "actual:\(actual.transactionID)", day: actual.day, name: event.name,
                             direction: direction, amountCents: actual.amountCents, status: .realized,
                             eventID: event.id,
-                            note: matchedByBill ? "账单实际入账替代本月计划" : "同月同向实际入账替代计划（±3 天口径）"))
+                            note: matchedByBill ? "账单实际入账替代本月计划" : "同月同向、名称与金额一致的唯一流水替代计划（前后 3 天）"))
                     }
                 }
                 if !replaced {
@@ -444,29 +446,20 @@ public enum FinanceCashFlow {
                                            actuals: [FinanceCashFlowActual],
                                            used: Set<Int>, excludingTransactionIDs: Set<String>,
                                            timeZone: TimeZone) -> Int? {
-        var best: (index: Int, distance: Int, day: String, transactionID: String)?
-        for (index, actual) in actuals.enumerated()
-        where !used.contains(index) && !excludingTransactionIDs.contains(actual.transactionID) {
-            guard financeMonthKey(actual.day) == occurrence.month,
-                  financeDirection(actual.kind) == event.direction,
-                  let offset = daysBetween(from: occurrence.day, to: actual.day,
-                                           timeZone: timeZone) else { continue }
-            let distance = abs(offset)
-            guard distance <= 3 else { continue }
-            let candidate = (index: index, distance: distance, day: actual.day,
-                             transactionID: actual.transactionID)
-            guard let current = best else {
-                best = candidate
-                continue
-            }
-            if candidate.distance < current.distance
-                || (candidate.distance == current.distance && candidate.day < current.day)
-                || (candidate.distance == current.distance && candidate.day == current.day
-                    && candidate.transactionID < current.transactionID) {
-                best = candidate
-            }
+        var match: Int?
+        for (index, actual) in actuals.enumerated() {
+            guard !excludingTransactionIDs.contains(actual.transactionID),
+                  actual.kind != .refund, financeDirection(actual.kind) == event.direction,
+                  actual.amountCents == event.amountCents,
+                  financeMonthKey(actual.day) == occurrence.month,
+                  let offset = daysBetween(from: occurrence.day, to: actual.day, timeZone: timeZone),
+                  abs(offset) <= 3 else { continue }
+            let merchant = actual.name.components(separatedBy: " · ").first ?? ""
+            guard event.name == actual.name || event.name == merchant else { continue }
+            guard match == nil, !used.contains(index) else { return nil }
+            match = index
         }
-        return best?.index
+        return match
     }
 
     private static func financeDirection(_ kind: FinanceTransactionKind) -> FinanceEventDirection? {
