@@ -217,9 +217,10 @@ extension VoiceOSStore {
     public func financeGoalProjection(goalID: String) throws -> FinanceGoalProjection {
         guard let goal = try financeGoal(id: goalID) else { throw VoiceOSError("目标不存在") }
         var latest: [String: FinanceBalanceObservation] = [:]
-        for accountID in goal.includedAccountIDs {
+        for account in try financeAccounts() where goal.includedAccountIDs.contains(account.id) {
+            let accountID = account.id
             if let observation = try latestFinanceBalanceObservation(accountID: accountID) {
-                latest[accountID] = observation
+                latest[accountID] = try financeLiveBalance(observation, kind: account.kind)
             }
         }
         return FinanceGoals.projection(goal: goal, accounts: try financeAccounts(), latest: latest)

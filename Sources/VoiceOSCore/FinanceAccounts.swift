@@ -53,7 +53,7 @@ extension VoiceOSStore {
         ON CONFLICT(account_id,day) DO UPDATE SET amount_cents=excluded.amount_cents,
           source=excluded.source,recorded_at=excluded.recorded_at
         """, [UUID().uuidString.lowercased(), accountID, day, String(amountCents), source.rawValue,
-              TimestampFormatting.iso.string(from: recordedAt)])
+              TimestampFormatting.isoFractional.string(from: recordedAt).replacingOccurrences(of: ".000Z", with: "Z")])
         guard let row = try db.query("""
         SELECT id,account_id,day,amount_cents,source,recorded_at
         FROM finance_balance_observations WHERE account_id=? AND day=?

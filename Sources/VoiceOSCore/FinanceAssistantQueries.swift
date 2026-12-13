@@ -423,7 +423,7 @@ extension VoiceOSStore {
         var latest: [String: FinanceBalanceObservation] = [:]
         for account in cashAccounts {
             if let observation = try latestFinanceBalanceObservation(accountID: account.id) {
-                latest[account.id] = observation
+                latest[account.id] = try financeLiveBalance(observation, kind: account.kind)
             }
         }
         let balances = cashAccounts.compactMap { account -> FinanceAssistantCashBalance? in

@@ -162,6 +162,8 @@ enum FinancePairing {
 
     /// first 是保留在统计中的一侧：已有记录优先，同一批新行按行序。
     private static func order(_ left: Entry, _ right: Entry) -> (first: Entry, second: Entry) {
+        if left.channel == .manual && right.channel != .manual { return (left, right) }
+        if right.channel == .manual && left.channel != .manual { return (right, left) }
         if left.isNew != right.isNew { return left.isNew ? (right, left) : (left, right) }
         if left.isNew { return left.order <= right.order ? (left, right) : (right, left) }
         return left.transaction.transactionID <= right.transaction.transactionID ? (left, right) : (right, left)

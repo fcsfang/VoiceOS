@@ -811,8 +811,8 @@ extension VoiceOSStore {
                 throw VoiceOSError("账户不存在")
             }
             accountCurrency = row["currency"]
-            if recurringKind != nil && row["status"] != FinanceAccountStatus.active.rawValue {
-                throw VoiceOSError("账户已归档，不能用于周期款项")
+            if row["status"] != FinanceAccountStatus.active.rawValue {
+                throw VoiceOSError("账户已归档，不能记账")
             }
         }
         if let recurringKind {
@@ -828,15 +828,18 @@ extension VoiceOSStore {
                 source: .manual)
             return .recurring(draft)
         }
+        if let accountCurrency, accountCurrency != FinanceLedger.currency {
+            throw VoiceOSError("流水只支持人民币账户")
+        }
         let signedAmount = financeEntrySignedAmount(candidate)
         let transactionID = "\(candidate.source.rawValue):\(candidate.id)"
         let category = financeEntryText(candidate.purpose) ?? "未分类"
         let detail = financeEntryText(candidate.note)
         // 同一候选重试先按自己的落库标识返回，避免把自己的记录当成既有账单汇合。
         if let row = try db.query("""
-        SELECT day,kind,amount_cents,category,detail FROM finance_transactions WHERE transaction_id=?
+        SELECT day,kind,amount_cents,category,detail,payment_account FROM finance_transactions WHERE transaction_id=?
         """, [transactionID]).first {
-            guard row["day"] == day,
+            guard row["payment_account"] == candidate.accountID, row["day"] == day,
                   row["kind"] == candidate.kind.rawValue,
                   Int64(row["amount_cents"] ?? "") == signedAmount,
                   row["category"] == category,
@@ -847,7 +850,7 @@ extension VoiceOSStore {
         }
         let month = String(day.prefix(7))
         let matches = try financeTransactions(inMonth: month).filter {
-            $0.day == day
+            candidate.accountID == nil && $0.day == day
                 && $0.amountCents.magnitude == candidate.amountCents.magnitude
                 && financeEntryMatches($0, kind: candidate.kind,
                                        direction: candidate.transferDirection)
@@ -874,10 +877,18 @@ extension VoiceOSStore {
             TimestampFormatting.iso.string(from: Date()), nil, detail,
             FinanceTransactionChannel.manual.rawValue,
         ]
-        try db.execute("""
-        INSERT INTO finance_transactions(transaction_id,day,kind,amount_cents,category,imported_at,original_transaction_id,detail,channel)
-        VALUES(?,?,?,?,?,?,?,?,?)
-        """, values)
+        let transaction = FinanceTransaction(transactionID: transactionID, day: day,
+            kind: FinanceTransactionKind(rawValue: candidate.kind.rawValue)!, amountCents: signedAmount,
+            category: category, detail: detail)
+        let pairs = try financePairSuggestions(newRows: [transaction], newChannel: .manual, windowDays: 0)
+        try db.transaction {
+            try db.execute("""
+            INSERT INTO finance_transactions(transaction_id,day,kind,amount_cents,category,imported_at,
+              original_transaction_id,detail,channel,payment_account,occurred_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            """, values + [candidate.accountID, candidate.createdAt])
+            try financeInsertPairSuggestions(pairs, createdAt: candidate.createdAt)
+        }
         return .createdTransaction(transactionID: transactionID)
     }
 
