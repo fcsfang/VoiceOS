@@ -3,7 +3,7 @@ status: in_review
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/finance-payday-20261213
-pr: -
+pr: 303
 owner: Codex
 ---
 # 发薪前现金流与固定支出核对
