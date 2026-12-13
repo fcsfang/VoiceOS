@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import CryptoKit
 import Darwin
 import VoiceOSCore
 import VoiceOSPlatform
@@ -312,12 +311,7 @@ final class RecordingInbox: ObservableObject {
                   FileManager.default.fileExists(atPath: item.path) else { continue }
             let url = URL(fileURLWithPath: item.path)
             let digest = await Task.detached(priority: .utility) { () -> String? in
-                do {
-                    let file = try FileHandle(forReadingFrom: url); defer { try? file.close() }
-                    var hash = SHA256()
-                    while let data = try file.read(upToCount: 1_048_576), !data.isEmpty { hash.update(data: data) }
-                    return Digest.hex(of: hash.finalize())
-                } catch { return nil }
+                try? Digest.sha256(file: url).hash
             }.value
             guard let digest, digest != id, receipts.contains(digest),
                   let current = items[id], current.state != .processing, current.folderID == item.folderID,
@@ -459,10 +453,7 @@ final class RecordingInbox: ObservableObject {
                         digest = pending.id
                     } else if let cached = contentDigests[path], cached.stamp == stamp { digest = cached.digest }
                     else { digest = try await Task.detached(priority: .utility) {
-                        let file = try FileHandle(forReadingFrom: url); defer { try? file.close() }
-                        var hash = SHA256()
-                        while let data = try file.read(upToCount: 1_048_576), !data.isEmpty { hash.update(data: data) }
-                        return Digest.hex(of: hash.finalize())
+                        try Digest.sha256(file: url).hash
                     }.value
                         contentDigests[path] = (stamp, digest)
                     }

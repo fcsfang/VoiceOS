@@ -193,6 +193,33 @@ final class FollowupDigestChecks: XCTestCase {
         XCTAssertEqual(rebuilt.receipts.first?.input.current.sources.first?.text, "", "补写的是摘要，不是原文")
     }
 
+    func testLegacyQueuedProjectionDropsUnusedInputAndPreservesRetry() async throws {
+        let (sourceID, receiptID, archivedInput) = try await {
+            let store = try await makeStore()
+            let id = try await cloudSource(store)
+            let queued = try await store.enqueueRecordingFollowup(sourceID: id)
+            var legacyProjection = queued
+            legacyProjection.input.currentUnderstanding = [String(repeating: "旧请求快照", count: 1_024)]
+            let db = await store.db
+            try db.execute("UPDATE sources SET followup_receipt_digest=? WHERE id=?", [
+                try VoiceOSStore.relevanceJSON(FollowupReceiptDigest(version: 1, receipts: [legacyProjection])), id
+            ])
+            return (id, queued.id, try storedFollowup(db, id).json)
+        }()
+        let reopened = try await makeStore()
+        let db = await reopened.db
+        let pending = try await reopened.pendingRecordingFollowups()
+        XCTAssertEqual(pending.map(\.id), [receiptID])
+        XCTAssertNil(pending.first?.input.currentUnderstanding)
+        XCTAssertEqual(try storedFollowup(db, sourceID).json, archivedInput)
+        XCTAssertEqual(try storedDigest(db, sourceID)?.version, FollowupReceiptDigest.currentVersion)
+
+        let completed = try await reopened.processRecordingFollowup(sourceID: sourceID, using: DigestFollowupPort())
+        XCTAssertEqual(completed.id, receiptID)
+        XCTAssertEqual(completed.state, "completed")
+        XCTAssertEqual(completed.input.current.sources.first?.text, "继续练英语讲解。")
+    }
+
     func testEveryRetryStepRewritesTheReceiptDigest() async throws {
         let store = try await makeStore()
         let sourceID = try await cloudSource(store)

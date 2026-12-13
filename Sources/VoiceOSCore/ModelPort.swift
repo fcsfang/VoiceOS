@@ -133,8 +133,20 @@ extension VoiceOSStore {
     }
     public func modelAttemptsBySource() throws -> [String: [ModelAttemptRecord]] {
         var result: [String: [ModelAttemptRecord]] = [:]
-        for row in try db.query("SELECT a.*,c.state AS context_state,i.source_id FROM model_attempts a JOIN contexts c ON c.id=a.context_id JOIN context_inputs i ON i.context_id=c.id ORDER BY a.created_at,a.id") {
-            result[row["source_id"]!, default: []].append(try Self.modelAttemptRecord(row))
+        // Some attempts reference hundreds of materials. Decode their model
+        // and usage once, then share that record across the source indexes.
+        let rows = try db.query("""
+            SELECT a.id,a.state,a.provider,a.model,a.usage_json,a.execution_kind,a.producer_sequence,
+                   c.state AS context_state,json_group_array(i.source_id) AS source_ids
+            FROM model_attempts a JOIN contexts c ON c.id=a.context_id
+            JOIN context_inputs i ON i.context_id=c.id
+            GROUP BY a.id ORDER BY a.created_at,a.id
+            """)
+        let decoder = JSONDecoder()
+        for row in rows {
+            let attempt = try Self.modelAttemptRecord(row)
+            let sourceIDs = try decoder.decode([String].self, from: Data(row["source_ids"]!.utf8))
+            for sourceID in sourceIDs { result[sourceID, default: []].append(attempt) }
         }
         return result
     }

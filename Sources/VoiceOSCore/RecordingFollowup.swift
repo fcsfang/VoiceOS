@@ -139,10 +139,10 @@ public struct RecordingFollowupReceipt: Codable, Sendable, Identifiable {
     public var sourceID: String { input.current.sources[0].sourceID }
 }
 /// Versioned launch summary of stored receipts. It keeps everything the
-/// workspace renders, but drops transcript texts and spans so a large archive
-/// never needs a full JSON decode at startup.
+/// workspace renders and validates without holding model inputs for receipts
+/// that have no result yet.
 public struct FollowupReceiptDigest: Codable, Sendable {
-    public static let currentVersion = 1
+    public static let currentVersion = 2
     public let version: Int
     public let receipts: [RecordingFollowupReceipt]
     public init(version: Int = FollowupReceiptDigest.currentVersion, receipts: [RecordingFollowupReceipt]) {
@@ -325,7 +325,7 @@ extension VoiceOSStore {
     /// digest decodes only that small document. Only a missing or mismatched
     /// digest reads the body, then writes the receipt digest back once.
     public func recordingFollowups() throws -> [RecordingFollowupReceipt] {
-        let rows = try db.query("SELECT id,followup_digest,followup_receipt_digest FROM sources WHERE followup_json IS NOT NULL ORDER BY created_at")
+        let rows = try db.query("SELECT id,followup_digest FROM sources WHERE followup_json IS NOT NULL ORDER BY created_at")
         var decoded: [RecordingFollowupReceipt] = []
         var cache = recordingFollowupDecodeCache
         var reused = 0, parsed = 0, digested = 0, backfilled = 0
@@ -335,32 +335,42 @@ extension VoiceOSStore {
             if let digest = row["followup_digest"], let cached = cache[id], cached.digest == digest {
                 decoded.append(contentsOf: cached.receipts); reused += cached.receipts.count; continue
             }
-            // The receipt digest is written together with the body hash. When
-            // the hash is gone the body may have been replaced, so fall through.
-            if let digest = row["followup_digest"], let stored = row["followup_receipt_digest"],
-               let document = try? JSONDecoder().decode(FollowupReceiptDigest.self, from: Data(stored.utf8)),
-               document.version == FollowupReceiptDigest.currentVersion {
-                cache[id] = (digest, document.receipts)
-                decoded.append(contentsOf: document.receipts); digested += document.receipts.count; continue
+            // Read one source archive on a miss. A cache hit should never
+            // materialize even the persisted projection, which can be large
+            // in libraries with legacy receipts.
+            try autoreleasepool {
+                if let digest = row["followup_digest"],
+                   let stored = try db.query("SELECT followup_receipt_digest FROM sources WHERE id=?", [id]).first?["followup_receipt_digest"],
+                   let document = try? JSONDecoder().decode(FollowupReceiptDigest.self, from: Data(stored.utf8)),
+                   document.version == 1 || document.version == FollowupReceiptDigest.currentVersion {
+                    let receipts: [RecordingFollowupReceipt]
+                    if document.version == 1 {
+                        receipts = Self.followupDigestReceipts(document.receipts)
+                        let updated = try Self.relevanceJSON(FollowupReceiptDigest(receipts: receipts))
+                        try db.execute("UPDATE sources SET followup_receipt_digest=? WHERE id=?", [updated, id])
+                    } else {
+                        receipts = document.receipts
+                    }
+                    cache[id] = (digest, receipts)
+                    decoded.append(contentsOf: receipts); digested += receipts.count
+                    return
+                }
+                guard let json = try db.query("SELECT followup_json FROM sources WHERE id=?", [id]).first?["followup_json"] else { return }
+                let data = Data(json.utf8)
+                let digest = row["followup_digest"] ?? Self.relevanceHash(data)
+                if row["followup_digest"] == nil { backfilled += 1 }
+                let receipts: [RecordingFollowupReceipt]
+                if let cached = cache[id], cached.digest == digest {
+                    receipts = cached.receipts; reused += receipts.count
+                } else {
+                    let full = try decodeWithPath([RecordingFollowupReceipt].self, from: data, label: "跟进回执")
+                    receipts = Self.followupDigestReceipts(full); parsed += full.count
+                }
+                let projection = try Self.relevanceJSON(FollowupReceiptDigest(receipts: receipts))
+                try db.execute("UPDATE sources SET followup_digest=?,followup_receipt_digest=? WHERE id=?", [digest, projection, id])
+                cache[id] = (digest, receipts)
+                decoded.append(contentsOf: receipts)
             }
-            guard let json = try db.query("SELECT followup_json FROM sources WHERE id=?", [id]).first?["followup_json"] else { continue }
-            let digest: String
-            if let stored = row["followup_digest"] { digest = stored }
-            else {
-                digest = Self.relevanceHash(Data(json.utf8))
-                backfilled += 1
-            }
-            let receipts: [RecordingFollowupReceipt]
-            if let cached = cache[id], cached.digest == digest {
-                receipts = cached.receipts; reused += receipts.count
-            } else {
-                receipts = try decodeWithPath([RecordingFollowupReceipt].self, from: Data(json.utf8), label: "跟进回执")
-                parsed += receipts.count
-            }
-            let slim = Self.followupDigestReceipts(receipts)
-            try db.execute("UPDATE sources SET followup_digest=?,followup_receipt_digest=? WHERE id=?", [digest, try Self.followupDigestJSON(receipts), id])
-            cache[id] = (digest, slim)
-            decoded.append(contentsOf: slim)
         }
         StartupTrace.end(token)
         let live = Set(rows.compactMap { $0["id"] })
@@ -439,7 +449,8 @@ extension VoiceOSStore {
         recordingFollowupDecodeCache[receipt.sourceID] = (digest, Self.followupDigestReceipts(history))
     }
     /// Receipts the launch snapshot can render without transcript bodies: result
-    /// and metadata stay, only long source texts, practices and spans are gone.
+    /// and its validation inputs stay. Requests without results need only their
+    /// queue metadata because retries prepare a fresh input from the same store.
     static func followupDigestReceipts(_ receipts: [RecordingFollowupReceipt]) -> [RecordingFollowupReceipt] {
         receipts.map(digestReceipt)
     }
@@ -449,6 +460,12 @@ extension VoiceOSStore {
     private static func digestReceipt(_ receipt: RecordingFollowupReceipt) -> RecordingFollowupReceipt {
         let input = receipt.input
         var slim = receipt
+        guard receipt.result != nil else {
+            slim.input = RecordingFollowupInput(current: digestContext(input.current),
+                policyVersion: input.policyVersion, recordedAt: input.recordedAt,
+                thoughts: [], goals: [], tasks: [], practices: [])
+            return slim
+        }
         slim.input = RecordingFollowupInput(current: digestContext(input.current), policyVersion: input.policyVersion, recordedAt: input.recordedAt,
             thoughts: input.thoughts, goals: input.goals, tasks: input.tasks,
             practices: input.practices.map { PracticeHistory(sourceID: $0.sourceID, transcriptVersionID: $0.transcriptVersionID, text: "", feedback: $0.feedback, policyVersion: $0.policyVersion) },

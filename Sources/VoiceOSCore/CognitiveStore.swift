@@ -300,16 +300,18 @@ extension VoiceOSStore {
         for row in rows {
             let id = row["id"]!, digest = row["digest"]!
             guard let inputs = inputsByContext.removeValue(forKey: id) else { continue }
-            do {
-                // A freeze can affect later contexts. After a write, read from the
-                // updated database; always sample original files at the point of use.
-                let stamp = generation == db.writeGeneration
-                    ? contextValidationStamp(digest: digest, inputs: inputs)
-                    : try contextValidationStamp(id: id, digest: digest)
-                if contextValidationStamps[id] != stamp {
-                    _ = try readContext(id: id, stamp: stamp)
-                }
-            } catch { try db.transaction { try freezeContext(id) } }
+            try autoreleasepool {
+                do {
+                    // A freeze can affect later contexts. After a write, read from the
+                    // updated database; always sample original files at the point of use.
+                    let stamp = generation == db.writeGeneration
+                        ? contextValidationStamp(digest: digest, inputs: inputs)
+                        : try contextValidationStamp(id: id, digest: digest)
+                    if contextValidationStamps[id] != stamp {
+                        _ = try readContext(id: id, stamp: stamp)
+                    }
+                } catch { try db.transaction { try freezeContext(id) } }
+            }
         }
     }
 

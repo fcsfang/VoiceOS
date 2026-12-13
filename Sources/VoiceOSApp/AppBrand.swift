@@ -1,24 +1,24 @@
 import AppKit
-import SwiftUI
+import ImageIO
 import VoiceOSCore
 
 /// The supplied marks are full app tiles. The sidebar and the Dock icon load
 /// the same asset so the brand is identical inside and outside the window.
+@MainActor
 enum AppBrand {
     private static let lightName = "VoiceOSLogoLight"
     private static let darkName = "VoiceOSLogoDark"
-
-    static func image(for colorScheme: ColorScheme) -> NSImage? {
-        image(dark: colorScheme == .dark)
-    }
-
-    static func image(for appearance: NSAppearance) -> NSImage? {
-        image(dark: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
-    }
+    private static var appliedDark: Bool?
 
     static func applyApplicationIcon() {
-        guard let appearance = NSApp?.effectiveAppearance, let image = image(for: appearance) else { return }
-        NSApplication.shared.applicationIconImage = dockTile(image)
+        guard let appearance = NSApp?.effectiveAppearance else { return }
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        guard appliedDark != dark else { return }
+        autoreleasepool {
+            guard let icon = dockTile(dark: dark) else { return }
+            NSApplication.shared.applicationIconImage = icon
+            appliedDark = dark
+        }
     }
 
     /// The supplied tiles are full-bleed. Drawing them inside Apple's icon grid
@@ -26,14 +26,26 @@ enum AppBrand {
     /// applies the same fraction to the bundle icon.
     static let iconContentFraction: CGFloat = 0.91
 
-    static func dockTile(_ source: NSImage) -> NSImage {
-        let side = source.size.width
-        let canvas = NSImage(size: source.size)
-        canvas.lockFocus()
-        let inset = side * iconContentFraction
-        source.draw(in: NSRect(x: (side - inset) / 2, y: (side - inset) / 2, width: inset, height: inset))
-        canvas.unlockFocus()
-        return canvas
+    private static func dockTile(dark: Bool) -> NSImage? {
+        // Explicit pixel dimensions keep AppKit from rasterizing the 1,254px
+        // artwork at twice its intrinsic size on a Retina display.
+        let side = 512
+        guard let url = logoURL(dark: dark),
+              let file = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let source = CGImageSourceCreateThumbnailAtIndex(file, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: side,
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary),
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let size = CGFloat(side)
+        let inset = size * iconContentFraction
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: (size - inset) / 2, y: (size - inset) / 2,
+                                        width: inset, height: inset))
+        return context.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: size, height: size)) }
     }
 
     /// The menu bar shows only the V mark. The mask comes from the light tile's
@@ -41,7 +53,7 @@ enum AppBrand {
     /// Recording fills the same mark with the system red and opts out of template
     /// tinting, so the active state reads at a glance without a second asset.
     static func menuBarImage(recording: Bool = false) -> NSImage? {
-        guard let source = image(dark: false) else { return nil }
+        guard let url = logoURL(dark: false), let source = NSImage(contentsOf: url) else { return nil }
         let side = 128
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
@@ -84,8 +96,7 @@ enum AppBrand {
         return image
     }
 
-    private static func image(dark: Bool) -> NSImage? {
-        guard let url = Bundle.main.url(forResource: dark ? darkName : lightName, withExtension: "png") else { return nil }
-        return NSImage(contentsOf: url)
+    private static func logoURL(dark: Bool) -> URL? {
+        Bundle.main.url(forResource: dark ? darkName : lightName, withExtension: "png")
     }
 }
