@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/finance-quick-20261213
-pr: -
+pr: 305
 owner: Codex
 ---
 # 快速记账与动态总览
