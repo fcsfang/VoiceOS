@@ -142,7 +142,14 @@ public actor VoiceOSStore {
         try Self.validateStoredReflectionQuestions(db)
         try Self.validateStoredTopicFeedback(db)
         try Self.validateStoredExternalTexts(db)
-        try Self.validateStoredAssistantExecutions(db)
+        try Self.validateStoredAssistantExecutions(db) { id, sourceID in
+            let reason = "AI 交付内容或检索引用不完整，已暂停使用。请重新委托。"
+            try self.db.transaction {
+                try self.db.execute("UPDATE assistant_executions SET validity='frozen',error=?,updated_at=? WHERE id=?", [reason,Self.now(),id])
+                try self.db.execute("UPDATE sources SET state='quarantined',error=? WHERE id=?", [reason,sourceID])
+                try self.invalidateCognition(sourceID: sourceID)
+            }
+        }
         try Self.validateStoredTaskInitiations(db)
         try Self.validateStoredKnowledgeReviews(db)
         try Self.validateStoredProcessingIntents(db)
