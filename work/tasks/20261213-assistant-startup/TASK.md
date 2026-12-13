@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/assistant-startup-20261213
-pr: -
+pr: 299
 owner: Codex
 ---
 # AI 交付校验与启动恢复
@@ -19,8 +19,8 @@ owner: Codex
 ## 当前状态
 已统一请求和回读规则，日常库恢复成功。
 ## 下一步
-验证日常版重启和调研。
+等待 PR 审查和合并授权。
 ## 验证
-使用本机日常库和签名应用。
+签名 Release 日常版完成启动。副本模拟缺引用时仅隔离对应委托和资料。原任务保持完成，联网补查保存两条引用，重启回读成功。
 ## 链接
 父分支 origin/main，ae12f3b2。

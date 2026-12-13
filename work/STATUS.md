@@ -1,6 +1,6 @@
 # 项目状态
 
-- 2026-12-13 基于 ae12f3b2 修复 AI 交付导致的启动失败，待验证。见[任务卡](tasks/20261213-assistant-startup/TASK.md)。
+- 2026-12-13 基于 ae12f3b2 修复 AI 交付导致的启动失败，日常版已验证，PR #299 待审查。见[任务卡](tasks/20261213-assistant-startup/TASK.md)。
 
 - 2026-12-08 独立录制成篇与带日期的历史引用已合入主线并发布到本机日常版，云端召回待验。见[任务卡](tasks/20261208-recording-note-continuation/TASK.md)。
 
