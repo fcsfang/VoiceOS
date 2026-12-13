@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/finance-currency-20261213
-pr: -
+pr: 301
 owner: Codex
 ---
 # 财务币种隔离
