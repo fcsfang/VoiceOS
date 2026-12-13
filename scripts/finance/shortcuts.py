@@ -29,7 +29,7 @@ def path(identifier, ext):
 def build(image):
     name = "VoiceOS 截图记账" if image else "VoiceOS 记一笔"
     capture = (action("image.convert", WFInput=token(dict(Type="ExtensionInput")), WFImageFormat="PNG")
-               if image else action("dictatetext", WFSpeechLanguage="zh-CN"))
+               if image else action("ask", WFInputType="Text", WFAskActionPrompt="记一笔，例如「微信可乐 3.5 元」"))
     stamp = action("number.random", WFRandomNumberMinimum="100000000", WFRandomNumberMaximum="999999999", WFMin="100000000", WFMax="999999999")
     save = action("documentpicker.save", WFInput=token(output(capture)), WFAskWhereToSave=False,
                   WFFileDestinationPath=path(stamp, "png" if image else "txt"),
