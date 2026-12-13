@@ -190,8 +190,10 @@ struct MonthlyFinanceView: View {
         FinanceCashflowDetailView(model: model, month: month, amountHidden: amountsHidden)
             .id(financeRefresh)
         settingsSection
-        financeReviewSection
-        savingsKeyResultSection
+        if loaded && !transactions.isEmpty {
+            financeReviewSection
+            savingsKeyResultSection
+        }
     }
 
     private var currentMonth: String {
