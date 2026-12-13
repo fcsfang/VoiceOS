@@ -164,6 +164,9 @@ final class ControlCenter: ObservableObject {
     /// Advances when a note revision is saved, so the home timeline picks up a
     /// title or preview that changed while it stayed open.
     @Published private(set) var materialNotesRevision = 0
+    @Published var readingGuides: [String: NoteReadingGuide] = [:]
+    @Published var readingAnalyses: Set<String> = []
+    @Published var readingFailures: [String: String] = [:]
     /// Advances as suggestion runs start and finish, so an open note picks up
     /// suggestions produced after the note was saved.
     @Published private(set) var keyResultSuggestionsRevision = 0

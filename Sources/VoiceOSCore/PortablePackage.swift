@@ -80,7 +80,7 @@ enum PackageLayout {
     static let addedIn62Tables = ["finance_goals", "finance_goal_accounts"]
     static let version62Tables = version61Tables + addedIn62Tables
     static let version63Tables = version62Tables + ["finance_channel_statements"]
-    static let currentVersion = 63
+    static let currentVersion = 64
     static let optionalTables: Set<String> = ["action_recurrence", "source_entities"]
     /// 资产迁移的账户与观测 ID 由 position ID 派生（acct-/obs- 前缀），默认财务目标使用稳定模板 ID（goal-…），都不是 UUID。
     static let opaqueIDTables: Set<String> = ["panorama_themes", "finance_accounts", "finance_balance_observations", "finance_goals"]
@@ -89,6 +89,7 @@ enum PackageLayout {
         "action_focus": ["action_id"],
         "source_reading_states": ["source_id"],
         "note_reading_states": ["expression_key"],
+        "note_reading_guides": ["note_id"],
         "claim_notes": ["claim_id"],
         "topic_claim_confirmations": ["topic_id", "claim_id"],
         "source_capture_metadata": ["source_id"],
@@ -167,6 +168,7 @@ enum PackageLayout {
         case 61: return version61Tables
         case 62: return version62Tables
         case 63: return version63Tables
+        case 64: return version63Tables + ["note_reading_guides"]
         default: return tables
         }
     }
@@ -321,6 +323,7 @@ extension VoiceOSStore {
         guard manifest.version >= 61 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn61Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带投资活动记录") }
         guard manifest.version >= 62 || !manifest.files.contains(where: { $0.path.hasSuffix(".jsonl") && PackageLayout.addedIn62Tables.contains(String($0.path.dropLast(6))) }) else { throw VoiceOSError("旧迁移格式不能携带财务目标记录") }
         guard manifest.version >= 63 || !manifest.files.contains(where: { $0.path == "finance_channel_statements.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带渠道月报") }
+        guard manifest.version >= 64 || !manifest.files.contains(where: { $0.path == "note_reading_guides.jsonl" }) else { throw VoiceOSError("旧迁移格式不能携带笔记阅读导引") }
         var tables = PackageLayout.tables(for: manifest.version)
         // A newer package can be relabeled as an older compatibility fixture. The
         // additive queue table is safe to carry through that validation path.

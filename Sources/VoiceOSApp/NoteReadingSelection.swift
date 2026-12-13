@@ -119,6 +119,7 @@ struct NoteSelectableText: NSViewRepresentable {
     var sourceLabel: String?
     var openSource: (() -> Void)?
     var discuss: (() -> Void)?
+    var focusPassage: (() -> Void)?
 
     func makeNSView(context: Context) -> NoteReadingTextView {
         let view = NoteReadingTextView(usingTextLayoutManager: false)
@@ -148,6 +149,7 @@ struct NoteSelectableText: NSViewRepresentable {
         view.sourceLabel = sourceLabel
         view.openSource = openSource
         view.discuss = discuss
+        view.focusPassage = focusPassage
     }
 
     static func dismantleNSView(_ view: NoteReadingTextView, coordinator: ()) {
@@ -165,6 +167,7 @@ final class NoteReadingTextView: NSTextView {
     var sourceLabel: String?
     var openSource: (() -> Void)?
     var discuss: (() -> Void)?
+    var focusPassage: (() -> Void)?
     private(set) var readingText: NSAttributedString?
     private var trackingSelection = false
     private var measuredHeights: [CGFloat: CGFloat] = [:]
@@ -231,6 +234,7 @@ final class NoteReadingTextView: NSTextView {
         guard trackingSelection else { super.mouseUp(with: event); return }
         trackingSelection = false
         selection?.extend(to: event.locationInWindow, in: self)
+        if selection?.hasSelection == false, !event.modifierFlags.contains(.shift) { focusPassage?() }
     }
 
     override func copy(_ sender: Any?) {
