@@ -2,7 +2,7 @@ import Foundation
 
 // Confined to the Store actor. No SQLite transaction spans an await.
 final class Database {
-    static let schemaVersion = 93
+    static let schemaVersion = 94
     private let connection: SQLiteConnection
     /// Counts rows changed on this connection, so a statement that matches no
     /// rows leaves context validation cached. Every write passes through `execute`.
@@ -1930,6 +1930,23 @@ final class Database {
                 }
                 try execute("CREATE INDEX IF NOT EXISTS finance_payment_account ON finance_transactions(payment_account,day)")
                 try execute("PRAGMA user_version=93")
+            }
+        case 93:
+            try transaction {
+                try execute("""
+                CREATE TABLE IF NOT EXISTS finance_channel_statements (
+                  month TEXT NOT NULL CHECK(month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]' AND substr(month,6,2) BETWEEN '01' AND '12'),
+                  channel TEXT NOT NULL CHECK(length(trim(channel)) > 0),
+                  income_cents INTEGER CHECK(income_cents >= 0),
+                  expense_cents INTEGER CHECK(expense_cents >= 0),
+                  transfer_out_cents INTEGER CHECK(transfer_out_cents >= 0 AND expense_cents IS NOT NULL AND transfer_out_cents <= expense_cents),
+                  source TEXT NOT NULL CHECK(length(trim(source)) > 0),
+                  note TEXT,
+                  CHECK(income_cents IS NOT NULL OR expense_cents IS NOT NULL),
+                  PRIMARY KEY(month,channel)
+                )
+                """)
+                try execute("PRAGMA user_version=94")
             }
         default:
             throw VoiceOSError("资料库缺少版本 \(version) 的迁移步骤")

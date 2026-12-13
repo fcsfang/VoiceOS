@@ -52,7 +52,7 @@ struct FinanceHomeView: View {
             } else if let data {
                 switch tab {
                 case .overview: overview(data)
-                case .ledger: FinanceSpendingBoard(store: model.store, month: $month, refresh: refreshToken)
+                case .ledger: FinanceSpendingBoard(store: model.store, month: $month, refresh: refreshToken, data: data) { manage(.ledger) }
                 case .assets: FinanceHoldingsBoard(data: data, compact: compact) { manage(.assets) }
                 case .planning: FinanceScheduleBoard(data: data) { manage(.assets) }
                 }
@@ -99,13 +99,14 @@ struct FinanceOverview: View {
                     .frame(maxWidth: compact ? .infinity : 376)
             }
             VStack(alignment: .leading, spacing: 14) {
-                BoardHeading(title: "最近流水", link: "月度收支") {
+                BoardHeading(title: data.recent.isEmpty ? "收支记录" : "最近流水", link: "查看收支") {
                     month = TimestampFormatting.monthString(Date())
                     tab = .ledger
                 }
                 if data.recent.isEmpty {
-                    Label("暂无流水，账户余额和计划款项单独展示", systemImage: "tray")
-                        .foregroundStyle(.secondary)
+                    let months = Set(data.statements.map(\.month)).count
+                    Label(months > 0 ? "已收录 \(months) 个月的渠道月报，逐笔账单待补" : "逐笔账单待补，余额与计划单独展示",
+                          systemImage: "chart.bar.xaxis").foregroundStyle(.secondary)
                 }
                 ForEach(data.recent) { row in
                     HStack {
