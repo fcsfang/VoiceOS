@@ -1,5 +1,6 @@
 # 项目状态
 
+- [记账文本输入](tasks/20261213-finance-input/TASK.md) 基于 3fea3df9 开发中。
 - [快速记账与动态总览](tasks/20261213-finance-quick/TASK.md) 已通过 PR #305 合入 c326fdda，签名日常版已更新。
 - 2026-12-13 [发薪前现金流与固定支出核对](tasks/20261213-finance-payday/TASK.md) 已通过 #303 合入 fc2aab90，签名日常版已更新。
 
