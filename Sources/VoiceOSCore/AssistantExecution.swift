@@ -54,6 +54,9 @@ public struct AssistantTaskInput: Codable, Sendable {
     public let policyVersions: [String: Int]
     public let references: [ClaimReference]
     public let mode: AssistantMode
+    func deliveryKind(for assessment: AssistantAssessment) -> AssistantTaskKind {
+        mode == .analysis ? .draft : assessment.kind
+    }
     public init(actionID: String, actionVersion: Int, claimID: String, claimReviewVersion: Int, title: String, note: String, instruction: String, context: LocalTranscriptContext, policyVersions: [String: Int], references: [ClaimReference], mode: AssistantMode = .execution) {
         self.actionID = actionID; self.actionVersion = actionVersion; self.claimID = claimID; self.claimReviewVersion = claimReviewVersion
         self.title = title; self.note = note; self.instruction = instruction; self.context = context
@@ -466,7 +469,7 @@ extension VoiceOSStore {
             try Task.checkCancellation()
             try validateAssistantInput(input, destination: port.configuration.destination)
             try requireAssistantRunning(id)
-            try Self.validateAssistantResult(result, kind: assessment.intent == .analysis ? .draft : assessment.kind)
+            try Self.validateAssistantResult(result, kind: input.deliveryKind(for: assessment))
             try db.transaction {
                 let sourceID = try saveAssistantResultSource(result, executionID: id, allowsCloud: port.configuration.destination == .cloud)
                 try db.execute("UPDATE assistant_executions SET state='completed',result_json=?,result_source_id=?,updated_at=? WHERE id=?", [try Self.relevanceJSON(result),sourceID,Self.now(),id])
@@ -550,7 +553,9 @@ extension VoiceOSStore {
         guard let text = String(data: data, encoding: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VoiceOSError("AI 交付原文不是有效 UTF-8 文本") }
         return MediaInfo(duration: 0, kind: "ai_text")
     }
-    static func validateStoredAssistantExecutions(_ database: Database) throws {
+    static func validateStoredAssistantExecutions(
+        _ database: Database, quarantine: ((String, String) throws -> Void)? = nil
+    ) throws {
         guard try database.query("SELECT sequence FROM assistant_executions GROUP BY sequence HAVING COUNT(*)>1").isEmpty else { throw VoiceOSError("助理委托顺序重复") }
         for row in try database.query("SELECT * FROM assistant_executions") {
             guard let sequence = row["sequence"].flatMap(Int64.init), sequence >= 1 else { throw VoiceOSError("助理委托缺少有效顺序") }
@@ -590,9 +595,16 @@ extension VoiceOSStore {
             if let json = row["result_json"] {
                 let result = try JSONDecoder().decode(AssistantExecutionResult.self, from: Data(json.utf8))
                 let assessment = try JSONDecoder().decode(AssistantAssessment.self, from: Data((row["assessment_json"] ?? "").utf8))
-                try validateAssistantResult(result, kind: assessment.kind)
                 guard let sourceID = row["result_source_id"],let source = try database.query("SELECT s.*,t.text FROM sources s JOIN transcripts t ON t.source_id=s.id WHERE s.id=?", [sourceID]).first,
                       source["kind"] == "ai_text",source["origin"] == "ai",source["speaker"] == "assistant",source["text"] == result.markdown,source["expected_hash"] == relevanceHash(Data(result.markdown.utf8)),source["expected_bytes"] == String(Data(result.markdown.utf8).count),source["input_fingerprint"] == "assistant-text-v1:"+relevanceHash(Data(result.markdown.utf8)) else { throw VoiceOSError("助理交付归属与原文不一致") }
+                // Only isolate content failures after verifying ownership and the original text.
+                do {
+                    try validateAssistantResult(result, kind: input.deliveryKind(for: assessment))
+                } catch {
+                    if row["validity"] == "frozen", source["state"] == "quarantined" { continue }
+                    guard let quarantine, let id = row["id"] else { throw error }
+                    try quarantine(id, sourceID)
+                }
             } else if row["state"] == "completed" || row["result_source_id"] != nil { throw VoiceOSError("已完成的助理委托缺少交付") }
         }
         for source in try database.query("SELECT id FROM sources WHERE kind='ai_text'") {
