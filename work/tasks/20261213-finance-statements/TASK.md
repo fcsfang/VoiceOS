@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/finance-channel-statements-20261213
@@ -12,6 +12,6 @@ owner: Codex
 ## 决策
 未去重平台数字不进流水、余额或预测。缺失值留空，历史资料只进本机。手机补账待后续。
 ## 当前状态
-已完成隔离验证，PR #310 待合并。
+PR #310 已合入 99268d4a，签名日常版已安装。
 ## 下一步
-核对远端后合并，安装并回读日常版月报。
+手机补账延期，月报展示与发布已完成。
