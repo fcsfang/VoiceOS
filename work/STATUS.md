@@ -1,6 +1,6 @@
 # 项目状态
 
-- [快速记账与动态总览](tasks/20261213-finance-quick/TASK.md) PR #305 审查中，基于 c8aee63e。
+- [快速记账与动态总览](tasks/20261213-finance-quick/TASK.md) 已通过 PR #305 合入 c326fdda，签名日常版已更新。
 - 2026-12-13 [发薪前现金流与固定支出核对](tasks/20261213-finance-payday/TASK.md) 已通过 #303 合入 fc2aab90，签名日常版已更新。
 
 - 2026-12-13 财务币种修复已通过 PR #301 合入主线，见[任务卡](tasks/20261213-finance-currency/TASK.md)。
