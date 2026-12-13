@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/finance-payday-20261213
@@ -17,6 +17,6 @@ owner: Codex
 ## 当前状态
 已完成界面与匹配规则修改。候选通过现有表单确认。
 ## 下一步
-待审查与合并授权。
+已合并并在签名日常版验证。
 ## 验证
 swift test --filter Finance 通过 101 项。独立应用验证总览、月度空状态及候选取消与保存。
