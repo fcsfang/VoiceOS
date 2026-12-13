@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/finance-channel-statements-20261213
-pr: -
+pr: 310
 owner: Codex
 ---
 # 收支页分渠道月报
@@ -12,6 +12,6 @@ owner: Codex
 ## 决策
 未去重平台数字不进流水、余额或预测。缺失值留空，历史资料只进本机。手机补账待后续。
 ## 当前状态
-从 b0e7aff3 开始。
+已完成隔离验证，PR #310 待合并。
 ## 下一步
-隔离验证，备份后合并安装并核对日常版。
+核对远端后合并，安装并回读日常版月报。
