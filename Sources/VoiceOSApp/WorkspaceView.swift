@@ -594,6 +594,9 @@ struct WorkspaceView: View {
                 }
                 else if !path.isEmpty { back() }
             }
+            .onChange(of: model.financeJump, initial: true) { _, jump in
+                if jump { openSidebarPage(.finance) }
+            }
             .onChange(of:model.pendingWorkspacePageRequest) { _, request in
                 guard let request else { return }
                 model.pendingWorkspacePageRequest = nil

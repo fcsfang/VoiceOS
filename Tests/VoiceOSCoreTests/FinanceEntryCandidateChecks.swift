@@ -48,6 +48,7 @@ final class FinanceEntryCandidateChecks: XCTestCase {
     func testQuickExpenseFromCheckThroughReconciliation() async throws {
         let store = try await openStore()
         let cash = try await store.createFinanceAccount(name: "微信零钱", kind: .cash)
+        let fund = try await store.createFinanceAccount(name: "微信零钱通", kind: .cash)
         let bank = try await store.createFinanceAccount(name: "招商银行", kind: .cash)
         let credit = try await store.createFinanceAccount(name: "花呗", kind: .liability)
         let now = try timestamp("2026-12-03T05:30:00Z")
@@ -56,6 +57,7 @@ final class FinanceEntryCandidateChecks: XCTestCase {
             _ = try await store.recordFinanceBalanceObservation(accountID: account.id, day: day,
                 amountCents: 10000, recordedAt: now.addingTimeInterval(-60))
         }
+        _ = try await store.recordFinanceBalanceObservation(accountID: fund.id, day: day, amountCents: 0, recordedAt: now)
         let first = try await store.quickExpense("微信买了瓶可乐，三块五。", at: now)
         XCTAssertEqual(first.amountCents, 350)
         XCTAssertEqual(first.purpose, "可乐")

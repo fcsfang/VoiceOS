@@ -129,6 +129,11 @@ struct MonthlyFinanceView: View {
             .accessibilityLabel("财务视图")
             switch tab {
             case .overview:
+                FinanceQuickBar(model: model)
+                if pendingPairCount > 0 {
+                    Button("核对可能重复的账单（\(pendingPairCount)）") { showingPairReview = true }
+                        .buttonStyle(.workspaceSecondaryCompact)
+                }
                 FinanceHomeView(model: model, tab: $tab,
                                 openImport: { showingImport = true },
                                 openLedger: { month = currentMonth; tab = .ledger },
@@ -150,8 +155,10 @@ struct MonthlyFinanceView: View {
         .task(id: month) { await loadLedger() }
         .task(id: savingsTaskKey) { await loadSavingsState() }
         .task(id: financeRefresh) { await loadPendingPairCount() }
+        .onChange(of: model.financeJump) { _, jump in if jump { tab = .overview } }
+        .onChange(of: model.financeRevision) { _, _ in Task { await refreshAfterLedgerChange() } }
         .sheet(isPresented: $showingImport) { importSheet }
-        .sheet(isPresented: $showingCapture) { captureSheet }
+        .sheet(isPresented: $showingCapture, onDismiss: { Task { await refreshAfterLedgerChange() } }) { captureSheet }
         .sheet(isPresented: $showingPairReview) {
             ScrollView {
                 FinancePairReviewView(store: model.store, onChange: refreshAfterLedgerChange)
