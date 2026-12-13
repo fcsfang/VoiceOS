@@ -10,6 +10,8 @@ struct FinanceRecurringEventsSection: View {
     private let amountHidden: Bool
     private let onChange: () -> Void
 
+    @State private var suggestions: [FinanceRecurringSuggestion] = []
+    @State private var reviewingSuggestion = false
     @State private var events: [FinanceRecurringEvent] = []
     @State private var loadState: LoadState = .loading
     @State private var editorTarget: EditorTarget?
@@ -112,6 +114,30 @@ struct FinanceRecurringEventsSection: View {
     }
 
     @ViewBuilder private var loadedContent: some View {
+        if reviewingSuggestion, editorTarget != nil {
+            editorForm
+        } else if !amountHidden && !suggestions.isEmpty {
+            Text("可能的固定支出 · 连续三个月同额，保存后才参与推演")
+                .vosFont(WorkspaceText.meta)
+                .padding(.horizontal, WorkspaceMetrics.rowInset)
+            ForEach(suggestions) { item in
+                WorkspaceSettingsRow(title: item.name + " · ¥" + recurringYuanText(item.amountCents),
+                                     subtitle: item.days.joined(separator: " / ")) {
+                    Button("核对并添加") {
+                        beginCreate()
+                        reviewingSuggestion = true
+                        form.name = item.name
+                        form.kind = .other
+                        form.direction = .expense
+                        form.amount = recurringYuanText(item.amountCents)
+                        form.dayOfMonth = item.dayOfMonth
+                        form.startDay = TimestampFormatting.dayDate(item.startDay) ?? Date()
+                    }
+                    .disabled(editorTarget != nil)
+                    .buttonStyle(.workspaceSecondaryCompact)
+                }
+            }
+        }
         if events.isEmpty {
             WorkspaceSettingsRow(title: "还没有周期款项",
                                  subtitle: "记录工资、房租、订阅与还款，现金流推演与账单提醒才有事件依据。",
@@ -132,7 +158,7 @@ struct FinanceRecurringEventsSection: View {
         if let billID = orphanedBillID {
             orphanNotice(billID)
         }
-        if editorTarget != nil {
+        if editorTarget != nil && !reviewingSuggestion {
             editorForm
         }
         if syncBillID != nil {
@@ -417,12 +443,14 @@ struct FinanceRecurringEventsSection: View {
     }
 
     private func beginCreate() {
+        reviewingSuggestion = false
         editorTarget = EditorTarget(event: nil)
         form = RecurringEventForm()
         formError = ""
     }
 
     private func beginEdit(_ event: FinanceRecurringEvent) {
+        reviewingSuggestion = false
         var next = RecurringEventForm()
         next.name = event.name
         next.kind = event.kind
@@ -514,7 +542,9 @@ struct FinanceRecurringEventsSection: View {
         if events.isEmpty { loadState = .loading }
         do {
             let loaded = try await store.financeRecurringEvents()
+            let candidates = try await store.financeRecurringSuggestions()
             guard !Task.isCancelled else { return }
+            suggestions = candidates
             events = loaded
             loadState = .loaded
         } catch {

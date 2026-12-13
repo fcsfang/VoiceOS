@@ -196,3 +196,53 @@ extension VoiceOSStore {
                                      source: source)
     }
 }
+
+/// 同一收款方、同额且每月仅一笔的连续支出。保留日期供核对，不自动创建计划。
+public struct FinanceRecurringSuggestion: Identifiable, Sendable {
+    public let name: String
+    public let amountCents: Int64
+    public let days: [String]
+    public let dayOfMonth: Int
+    public let startDay: String
+    public var id: String { "\(amountCents):\(name)" }
+}
+
+extension VoiceOSStore {
+    public func financeRecurringSuggestions(asOf: Date = Date()) throws -> [FinanceRecurringSuggestion] {
+        struct Key: Hashable {
+            let name: String
+            let cents: Int64
+        }
+        let today = TimestampFormatting.dayString(asOf)
+        let month = TimestampFormatting.monthString(asOf)
+        guard let first = TimestampFormatting.monthDate(month),
+              let start = Calendar.current.date(byAdding: .month, value: -3, to: first) else { return [] }
+        let months = FinanceCashFlow.months(spanning: TimestampFormatting.dayString(start), through: today)
+        let history = try months.flatMap { try financeCountedTransactions(inMonth: $0) }.filter { $0.day <= today }
+        let refunded = Set(history.filter { $0.kind == .refund }.compactMap(\.originalTransactionID))
+        let existing = try financeRecurringEvents().filter {
+            $0.currency == FinanceLedger.currency && $0.direction == .expense && ($0.endDay ?? today) >= today
+        }
+        var groups: [Key: [String: [String]]] = [:]
+        for row in history where row.kind == .expense && !refunded.contains(row.transactionID) {
+            let merchant = row.detail?.components(separatedBy: " · ").first ?? row.category
+            guard !merchant.isEmpty, merchant != "未分类", row.amountCents < 0 else { continue }
+            let key = Key(name: merchant, cents: Int64(clamping: row.amountCents.magnitude))
+            groups[key, default: [:]][String(row.day.prefix(7)), default: []].append(row.day)
+        }
+        var suggestions: [FinanceRecurringSuggestion] = []
+        for (key, byMonth) in groups {
+            let recent = (byMonth[month] == nil ? months.dropLast() : months[...]).suffix(3)
+            let days = recent.compactMap { byMonth[$0]?.count == 1 ? byMonth[$0]?.first : nil }
+            let dates = days.compactMap { Int($0.suffix(2)) }.sorted()
+            guard dates.count == 3, dates[2] - dates[0] <= 4,
+                  !existing.contains(where: {
+                      $0.amountCents == key.cents && $0.name == key.name
+                  }),
+                  let lastMonth = recent.last, let next = FinanceLedger.nextMonthKey(lastMonth) else { continue }
+            suggestions.append(.init(name: key.name, amountCents: key.cents, days: days,
+                                     dayOfMonth: dates[1], startDay: max(today, next + "-01")))
+        }
+        return suggestions.sorted { $0.id < $1.id }
+    }
+}

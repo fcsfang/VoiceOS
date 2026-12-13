@@ -86,6 +86,9 @@ struct FinanceCashflowDetailView: View {
                 loadingRow
             case .failed(let message):
                 failure(message)
+            case .loaded where entries.isEmpty:
+                WorkspaceSettingsRow(title: "本月暂无流水", subtitle: "导入账单或补录后再统计收支。周期计划不会计入实际收支。",
+                                     showsDivider: false) { EmptyView() }
             case .loaded:
                 topCard
                 ViewThatFits(in: .horizontal) {

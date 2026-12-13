@@ -72,6 +72,10 @@ struct FinanceHomeView: View {
     private func overview(_ content: FinanceHomeContent) -> some View {
         WorkspaceCard {
             VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
+                if content.allocation?.cashCents != nil {
+                    paydayTile(content)
+                    WorkspaceListDivider()
+                }
                 hero(content)
                 if !content.hasBalanceData {
                     setupEntry(content)
@@ -85,6 +89,21 @@ struct FinanceHomeView: View {
                 insightSection(content)
             }
         }
+    }
+
+    private func paydayTile(_ content: FinanceHomeContent) -> some View {
+        let low = content.payday
+        let amount = low.map { FinanceMoney.currencyText(cents: $0.balance, currency: "CNY", hidden: amountsHidden) }
+        let detail = low.map {
+            "预计 " + dayLabel($0.day) + " 最低 · 下次发薪 " + dayLabel($0.salary)
+            + "（不含当天） · 仅按已登记的流水与计划推演，未扣额外预留和未登记开销"
+        } ?? "请在资产页同日核对人民币现金，再到规划页检查工资日期。推演从余额核对日起算 92 天。"
+        let deficit = (low?.balance ?? 0) < 0
+        return FinanceKeyTile(caption: "发薪前预计最低余额", value: amount ?? "待核对",
+                              footnote: detail, tone: deficit ? palette.danger : nil,
+                              showsGapMark: deficit, action: { tab = .planning },
+                              accessibilityLabel: "发薪前预计最低余额，" + (amount ?? "待核对") + "，" + detail,
+                              accessibilityHint: "查看现金流规划")
     }
 
     private func hero(_ content: FinanceHomeContent) -> some View {
@@ -172,7 +191,7 @@ struct FinanceHomeView: View {
             Text(content.accountCount == 0 ? "先添加账户" : "先核对账户余额")
                 .vosFont(WorkspaceText.rowTitle)
             Text(content.accountCount == 0
-                 ? "净资产、可分配资金和待还款要等账户有余额后才能计算。"
+                 ? "净资产、扣除预留后余额和待还款要等账户有余额后才能计算。"
                  : "已有账户缺少余额观测；待确定的金额不会按零填入。")
                 .vosFont(WorkspaceText.body)
                 .foregroundStyle(palette.secondaryText)
@@ -220,15 +239,15 @@ struct FinanceHomeView: View {
 
     private func allocationTile(_ content: FinanceHomeContent) -> some View {
         let allocation = content.allocation
-        let allocatable = allocation?.allocatableCents
-        let hasGap = (allocatable ?? 0) < 0
+        let cash = allocation?.cashCents
+        let hasGap = (cash ?? 0) < 0
         let currency = FinanceLedger.currency
-        let value = allocatable.map {
+        let value = cash.map {
             FinanceMoney.currencyText(cents: $0, currency: currency, hidden: amountsHidden)
         } ?? "待核对"
         var footnote = "人民币现金尚未核对"
         if let allocation, allocation.cashCents != nil {
-            footnote = hasReservedFunds(allocation) ? "已扣除登记的预留" : "当前没有登记的预留"
+            footnote = "未扣待还款和预留"
             if hasGap { footnote = "资金缺口 · " + footnote }
             if allocation.gaps.contains(.incompleteAccounts) {
                 footnote += " · 部分现金账户未核对"
@@ -238,13 +257,13 @@ struct FinanceHomeView: View {
         let canOpen = allocation?.cashCents != nil
         let openAllocation: (() -> Void)? = canOpen ? { showingAllocation = true } : nil
         return FinanceKeyTile(
-            caption: "可分配资金",
+            caption: "已核对现金",
             value: value,
             footnote: footnote,
             tone: hasGap ? palette.danger : nil,
             showsGapMark: hasGap,
             action: openAllocation,
-            accessibilityLabel: "可分配资金，" + value + "，" + footnote,
+            accessibilityLabel: "已核对现金，" + value + "，" + footnote,
             accessibilityHint: canOpen ? "查看预留来源" : nil)
             .popover(isPresented: $showingAllocation, arrowEdge: .bottom) {
                 allocationPopover(content)
@@ -258,7 +277,7 @@ struct FinanceHomeView: View {
     private func allocationPopover(_ content: FinanceHomeContent) -> some View {
         let currency = FinanceLedger.currency
         return VStack(alignment: .leading, spacing: 10) {
-            Text("可分配资金").vosFont(WorkspaceText.rowTitle)
+            Text("扣除预留后余额").vosFont(WorkspaceText.rowTitle)
             if let allocation = content.allocation {
                 amountRow("已核对现金", cents: allocation.cashCents, currency: currency, emphasized: true)
                 WorkspaceListDivider()
@@ -267,7 +286,7 @@ struct FinanceHomeView: View {
                 amountRow("应急储备", cents: allocation.emergencyFundCents == 0 ? 0 : -allocation.emergencyFundCents,
                           currency: currency)
                 WorkspaceListDivider()
-                amountRow("可分配资金", cents: allocation.allocatableCents, currency: currency, emphasized: true)
+                amountRow("扣除预留后余额", cents: allocation.allocatableCents, currency: currency, emphasized: true)
                 Text("同一账单的多来源预留只扣一次。")
                     .vosFont(WorkspaceText.caption)
                     .foregroundStyle(palette.tertiaryText)
@@ -295,10 +314,15 @@ struct FinanceHomeView: View {
 
     private func spendingTile(_ content: FinanceHomeContent) -> some View {
         let currency = "CNY"
+        if !content.hasLedger {
+            return FinanceKeyTile(caption: "本月已支出", value: "暂无流水", footnote: "导入账单或补录后统计",
+                                  tone: nil, showsGapMark: false, action: openLedger,
+                                  accessibilityLabel: "本月暂无流水", accessibilityHint: "打开月度收支")
+        }
         let spent = -content.spendingCents
         let value = FinanceMoney.currencyText(cents: spent, currency: currency, hidden: amountsHidden)
         var footnote: String
-        if let budget = content.budgetCents {
+        if content.hasLedger, let budget = content.budgetCents {
             footnote = "月度预算 " + FinanceMoney.currencyText(cents: budget, currency: currency, hidden: amountsHidden)
         } else {
             footnote = "未设置月度预算"
@@ -349,7 +373,7 @@ struct FinanceHomeView: View {
             value = "待核对"
             footnote = "尚未登记账户"
         } else if content.liabilityAccountCount == 0 {
-            value = FinanceMoney.currencyText(cents: 0, currency: currency, hidden: amountsHidden)
+            value = "未登记"
             footnote = "没有负债账户"
         } else {
             value = figure.cents.map {
@@ -365,13 +389,13 @@ struct FinanceHomeView: View {
         if figure.missingCount > 0 { footnote += " · \(figure.missingCount) 个负债账户未核对" }
         if content.multiCurrency { footnote += " · 仅按 " + currency + " 计算" }
         return FinanceKeyTile(
-            caption: "负债余额",
+            caption: "全部待还",
             value: value,
             footnote: footnote,
             tone: nil,
             showsGapMark: false,
             action: { tab = .assets },
-            accessibilityLabel: "负债余额，" + value + "，" + footnote,
+            accessibilityLabel: "全部待还，" + value + "，" + footnote,
             accessibilityHint: "查看负债账户")
     }
 
@@ -402,18 +426,18 @@ struct FinanceHomeView: View {
     private func insightText(_ content: FinanceHomeContent) -> String {
         if !content.hasBalanceData {
             return content.accountCount == 0
-                ? "还没有账户。先添加账户或导入账单，净资产与可分配资金才有依据。"
-                : "还有账户没有余额观测，暂时无法计算可分配资金。先核对余额，未知金额不会按零处理。"
+                ? "还没有账户。先添加账户或导入账单，净资产与扣除预留后余额才有依据。"
+                : "还有账户没有余额观测，暂时无法计算扣除预留后余额。先核对余额，未知金额不会按零处理。"
         }
         let currency = "CNY"
         if let allocation = content.allocation, let allocatable = allocation.allocatableCents {
             if allocatable < 0 {
-                return "可分配资金为 " + FinanceMoney.currencyText(cents: allocatable, currency: currency,
+                return "扣除预留后余额为 " + FinanceMoney.currencyText(cents: allocatable, currency: currency,
                                                                 hidden: amountsHidden)
                     + "，预留总额超出已核对现金 "
                     + FinanceMoney.currencyText(cents: -allocatable, currency: currency, hidden: amountsHidden) + "。"
             }
-            if let budget = content.budgetCents {
+            if content.hasLedger, let budget = content.budgetCents {
                 let remainder = budget + content.spendingCents
                 if remainder < 0 {
                     return "本月已支出 " + FinanceMoney.currencyText(cents: -content.spendingCents,
@@ -423,17 +447,17 @@ struct FinanceHomeView: View {
                 }
                 return "本月预算还剩 " + FinanceMoney.currencyText(cents: remainder, currency: currency,
                                                               hidden: amountsHidden)
-                    + "；当前可分配资金为 "
+                    + "；当前扣除预留后余额为 "
                     + FinanceMoney.currencyText(cents: allocatable, currency: currency, hidden: amountsHidden) + "。"
             }
             if hasReservedFunds(allocation) {
-                return "已扣除登记的预留；当前可分配资金为 "
+                return "扣除已登记的预留后余额为 "
                     + FinanceMoney.currencyText(cents: allocatable, currency: currency, hidden: amountsHidden) + "。"
             }
             return "当前没有登记的预留。已核对现金为 "
                 + FinanceMoney.currencyText(cents: allocatable, currency: currency, hidden: amountsHidden) + "。"
         }
-        return "人民币现金尚未核对，暂时无法计算可分配资金。"
+        return "人民币现金尚未核对，暂时无法计算扣除预留后余额。"
     }
 
     private func dayLabel(_ day: String) -> String {
@@ -457,7 +481,10 @@ struct FinanceHomeView: View {
             let reservations = try await store.financeReservations()
             let totals = try await store.financeMonthlyTotals(inMonth: month)
             let settings = try await store.financeMonthSettings(month: month)
+            let hasLedger = try await !store.financeTransactions(inMonth: month).isEmpty
+            let input = try await store.financeCashFlowInput(horizon: .quarter)
             let content = FinanceHomeBuilder.content(month: month, accounts: accounts,
+                                                     payday: PaydayLow(input), hasLedger: hasLedger,
                                                      observations: observations,
                                                      reservations: reservations, totals: totals,
                                                      settings: settings)
@@ -619,7 +646,43 @@ private struct FinanceFigure {
     let missingCount: Int
 }
 
+private struct PaydayLow {
+    let salary: String
+    let day: String
+    let balance: Int64
+
+    init?(_ input: FinanceCashFlowInput) {
+        let today = TimestampFormatting.dayString(Date())
+        guard let opening = input.openingBalanceCents, input.openingDay <= today else { return nil }
+        for gap in input.gaps {
+            switch gap {
+            case .cashAccountMissingObservation, .observationDaysDiffer, .balanceStale: return nil
+            default: continue
+            }
+        }
+        let salaries = Set(input.events.filter {
+            $0.kind == .salary && $0.direction == .income && $0.currency == input.currency
+        }.map(\.id))
+        let days = FinanceCashFlow.forecast(input).days
+        var minimum = (today, opening)
+        for point in days {
+            if point.day < today { continue }
+            if point.day > today, point.entries.contains(where: { salaries.contains($0.eventID ?? "") }) {
+                salary = point.day
+                (day, balance) = minimum
+                return
+            }
+            if point.day == today || point.closingBalanceCents < minimum.1 {
+                minimum = (point.day, point.closingBalanceCents)
+            }
+        }
+        return nil
+    }
+}
+
 private struct FinanceHomeContent {
+    let payday: PaydayLow?
+    let hasLedger: Bool
     let netWorthGroups: [FinanceCurrencyNetWorth]
     let primaryCurrency: String?
     let allocation: FinanceAllocationBreakdown?
@@ -642,6 +705,7 @@ private struct FinanceHomeContent {
 
 private enum FinanceHomeBuilder {
     static func content(month: String, accounts: [FinanceAccount],
+                        payday: PaydayLow?, hasLedger: Bool,
                         observations: [String: [FinanceBalanceObservation]],
                         reservations: [FinanceReservation],
                         totals: FinanceMonthlyTotals,
@@ -710,6 +774,7 @@ private enum FinanceHomeBuilder {
         let delta = currentNetWorth.flatMap { current in previousValue.map { current - $0 } }
 
         return FinanceHomeContent(
+            payday: payday, hasLedger: hasLedger,
             netWorthGroups: groups,
             primaryCurrency: primary,
             allocation: allocation,

@@ -236,7 +236,7 @@ struct FinanceAssistantSpendDeltaCard: View {
     }
 }
 
-// MARK: - 可分配额度卡
+// MARK: - 扣除预留后余额卡
 
 struct FinanceAssistantAllocatableCard: View {
     @Environment(\.workspacePalette) private var palette
@@ -246,11 +246,11 @@ struct FinanceAssistantAllocatableCard: View {
 
     var body: some View {
         WorkspaceSettingsCard(
-            title: "可分配额度",
-            subtitle: "已核对现金减待付账单、近期必要生活费与应急储备；各币种不折算汇率。") {
+            title: "扣除预留后余额",
+            subtitle: "仅扣除已登记的账单、生活费和应急预留。未预留的还款与周期款项仍需另计。") {
             switch state {
             case .loading:
-                FinanceAssistantCardLoading(text: "正在读取可分配额度…")
+                FinanceAssistantCardLoading(text: "正在读取扣除预留后余额…")
             case .failed(let message):
                 FinanceAssistantCardFailure(message: message, retry: retry)
             case .ready(let evidence):
@@ -279,7 +279,7 @@ struct FinanceAssistantAllocatableCard: View {
 
     private func hero(_ report: FinanceAllocatableReport, currency: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("可分配额")
+            Text("扣除预留后余额")
                 .vosFont(WorkspaceText.meta)
                 .foregroundStyle(palette.secondaryText)
             Text(report.allocatableCents.map {
@@ -323,7 +323,7 @@ struct FinanceAssistantAllocatableCard: View {
                                     value: financeAssistantMoney(report.emergencyFundCents,
                                                                  currency: currency,
                                                                  hidden: amountHidden))
-            FinanceAssistantFactRow(label: "可分配额", value: report.allocatableCents.map {
+            FinanceAssistantFactRow(label: "扣除预留后余额", value: report.allocatableCents.map {
                 financeAssistantMoney($0, currency: currency, hidden: amountHidden)
             } ?? "无法计算")
             FinanceAssistantFactRow(label: "数据日期", value: report.dataDay ?? "未设置")
