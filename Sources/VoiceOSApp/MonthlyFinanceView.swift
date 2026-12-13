@@ -96,66 +96,109 @@ struct MonthlyFinanceView: View {
         func menuLabel(hidden: Bool) -> String { title + " · 当前 " + currentText(hidden: hidden) }
     }
 
+    @State private var management: FinanceManagement?
+    @State private var showQuick = false
+
+    private var pendingCount: Int { model.phonePending.count + pendingPairCount + (model.phoneIssue.isEmpty ? 0 : 1) }
+
+    private var navigation: some View {
+        HStack(spacing: 14) {
+            if let management {
+                Button { self.management = nil } label: { Label("看板", systemImage: "chevron.left") }
+                Text(management.rawValue).font(.headline)
+            } else {
+                ForEach(FinanceTab.allCases) { item in
+                    Button {
+                        if item == .ledger { month = currentMonth }
+                        tab = item
+                    } label: {
+                        Text(item.rawValue).font(.system(size: 14, weight: tab == item ? .bold : .medium))
+                            .foregroundStyle(tab == item ? Color.primary : Color.secondary)
+                            .padding(.vertical, 10).padding(.horizontal, 3)
+                            .overlay(alignment: .bottom) {
+                                if tab == item { Capsule().fill(BoardInk.jade).frame(height: 3) }
+                            }
+                    }.accessibilityAddTraits(tab == item ? .isSelected : [])
+                }
+            }
+            Spacer(minLength: 0)
+            if pendingCount > 0 && management == nil && !amountsHidden {
+                Button("待核对 \(pendingCount)") { showQuick.toggle() }
+                    .foregroundStyle(.orange).font(.callout.weight(.medium))
+            }
+            WorkspaceIconButton(systemImage: amountsHidden ? "eye.slash" : "eye",
+                                label: amountsHidden ? "显示金额" : "隐藏金额") {
+                model.financeAmountsHidden.toggle()
+            }
+            .accessibilityIdentifier("finance.amounts.toggle")
+            .accessibilityValue(amountsHidden ? "金额已隐藏" : "金额可见")
+            Menu {
+                Button("记一笔") { openQuick() }.disabled(amountsHidden)
+                Button("补录") { showingCapture = true }.accessibilityIdentifier("finance.entry.open")
+                Button("导入账单") { showingImport = true }.accessibilityIdentifier("finance.add")
+                Divider()
+                ForEach(FinanceManagement.allCases) { section in
+                    Button(section.rawValue) { management = section }
+                }
+                Divider()
+                Button("刷新账本") { Task { await refreshAfterLedgerChange() } }
+            } label: {
+                Label("管理", systemImage: "slider.horizontal.3").font(.callout.weight(.medium))
+            }.menuStyle(.borderlessButton).fixedSize()
+        }
+        .buttonStyle(.plain).frame(height: 40)
+
+    }
+
+    private func openQuick() {
+        management = nil
+        showQuick = true
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
-            WorkspacePageHeading(title: "财务", subtitle: currentMonthLabel) {
-                HStack(spacing: 6) {
-                    WorkspaceIconButton(systemImage: amountsHidden ? "eye.slash" : "eye",
-                                        label: amountsHidden ? "显示金额" : "隐藏金额") {
-                        model.financeAmountsHidden.toggle()
+        VStack(spacing: 12) {
+            navigation.frame(maxWidth: 1100)
+            if management == nil && (showQuick || !model.expenseNotice.isEmpty) && !amountsHidden {
+                VStack(alignment: .leading) {
+                    HStack {
+                        if pendingPairCount > 0 {
+                            Button("核对可能重复的账单（\(pendingPairCount)）") { showingPairReview = true }
+                        }
+                        Spacer()
+                        Button("收起") { showQuick = false; model.expenseNotice = "" }
                     }
-                    .accessibilityIdentifier("finance.amounts.toggle")
-                    .accessibilityValue(amountsHidden ? "金额已隐藏" : "金额可见")
-                    WorkspaceIconButton(systemImage: "square.and.pencil", label: "补录") {
-                        showingCapture = true
-                    }
-                    .accessibilityIdentifier("finance.entry.open")
-                    .help("补录账单")
-                    WorkspaceIconButton(systemImage: "plus.circle", label: "添加账单") {
-                        showingImport = true
-                    }
-                    .accessibilityIdentifier("finance.add")
-                }
+                    FinanceQuickBar(model: model)
+                }.frame(maxWidth: 1100)
             }
-            Picker("财务视图", selection: $tab) {
-                ForEach(FinanceTab.allCases) { section in
-                    Text(section.rawValue).tag(section)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 420)
-            .accessibilityIdentifier("finance.tabs")
-            .accessibilityLabel("财务视图")
-            switch tab {
-            case .overview:
-                FinanceQuickBar(model: model)
-                if pendingPairCount > 0 {
-                    Button("核对可能重复的账单（\(pendingPairCount)）") { showingPairReview = true }
-                        .buttonStyle(.workspaceSecondaryCompact)
-                }
-                FinanceHomeView(model: model, tab: $tab,
-                                openImport: { showingImport = true },
-                                openLedger: { month = currentMonth; tab = .ledger },
-                                refreshToken: financeRefresh)
-            case .ledger:
-                ledgerContent
-            case .assets:
-                FinanceAssetsDetailView(model: model, amountHidden: amountsHidden)
-            case .investment:
-                FinanceInvestmentView(model: model, amountHidden: amountsHidden,
-                                      openAssets: { tab = .assets })
-            case .planning:
-                PlanningTabView(model: model, amountHidden: amountsHidden,
-                                openAssets: { tab = .assets })
+            GeometryReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
+                        switch management {
+                        case .ledger: ledgerContent
+                        case .assets: FinanceAssetsDetailView(model: model, amountHidden: amountsHidden)
+                        case .investment:
+                            FinanceInvestmentView(model: model, amountHidden: amountsHidden, openAssets: { management = .assets })
+                        case .planning:
+                            PlanningTabView(model: model, amountHidden: amountsHidden, openAssets: { management = .assets })
+                        case nil:
+                            FinanceHomeView(model: model, tab: $tab, month: $month, refreshToken: financeRefresh,
+                                            compact: proxy.size.width < 620, manage: { management = $0 })
+                        }
+                    }
+                    .frame(maxWidth: 1100, alignment: .leading)
+                    .padding(.bottom, 24).frame(maxWidth: .infinity)
+                }.id(management?.id ?? tab.id)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 22).padding(.top, 6)
+        .background(BoardInk.canvas)
         .environment(\.financeAmountsHidden, amountsHidden)
         .task(id: month) { await loadLedger() }
         .task(id: savingsTaskKey) { await loadSavingsState() }
         .task(id: financeRefresh) { await loadPendingPairCount() }
-        .onChange(of: model.financeJump) { _, jump in if jump { tab = .overview } }
+        .onChange(of: amountsHidden) { _, hidden in if hidden { showQuick = false; model.expenseNotice = "" } }
+        .onChange(of: model.financeJump, initial: true) { _, jump in if jump { openQuick() } }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in financeRefresh = UUID() }
         .onChange(of: model.financeRevision) { _, _ in
             financeRefresh = UUID()
             Task { await loadLedger(keepDrafts: true) }
@@ -177,11 +220,6 @@ struct MonthlyFinanceView: View {
             .workspaceModalSurface()
             .environment(\.financeAmountsHidden, amountsHidden)
         }
-    }
-
-    private var currentMonthLabel: String {
-        guard let date = TimestampFormatting.monthDate(currentMonth) else { return currentMonth }
-        return WorkspaceDateLabels.yearMonth(date)
     }
 
     @ViewBuilder private var ledgerContent: some View {

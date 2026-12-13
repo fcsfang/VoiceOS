@@ -1075,7 +1075,7 @@ struct WorkspaceView: View {
         case .goals:
             scrolled { WorkspaceGoalsView(model: model, goals: currentGoals, openGoal: { go(.task($0)) }) }
         case .finance:
-            scrolled { MonthlyFinanceView(model: model) }
+            MonthlyFinanceView(model: model)
         case .initiate: TaskInitiationView(model:model,openSource:{ go(.source($0)) })
         case .source(let id):
             HStack(spacing:0) {
