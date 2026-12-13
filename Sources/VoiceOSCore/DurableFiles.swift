@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import Darwin
 
 // Held for the store lifetime; separate instances/processes cannot process the same jobs.
@@ -32,11 +31,7 @@ enum DurableFiles {
                      changedSeconds: info.st_ctimespec.tv_sec, changedNanoseconds: info.st_ctimespec.tv_nsec)
     }
     static func hash(_ url: URL) throws -> (Int64, String) {
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        var hasher = SHA256(); var bytes: Int64 = 0
-        while let data = try file.read(upToCount: 1024 * 1024), !data.isEmpty { hasher.update(data: data); bytes += Int64(data.count) }
-        return (bytes, Digest.hex(of: hasher.finalize()))
+        try Digest.sha256(file: url)
     }
     static func syncDirectory(_ url: URL) throws {
         let fd = open(url.path, O_RDONLY)
@@ -52,10 +47,12 @@ enum DurableFiles {
         let writer = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
         defer { try? writer.close() }
         var first = true
-        while let chunk = try reader.read(upToCount: 65536), !chunk.isEmpty {
+        while try autoreleasepool(invoking: {
+            guard let chunk = try reader.read(upToCount: 65536), !chunk.isEmpty else { return false }
             try writer.write(contentsOf: chunk)
             if first { try writer.synchronize(); try checkpoint(.copyChunk); first = false }
-        }
+            return true
+        }) {}
         try writer.synchronize()
         try syncDirectory(output.deletingLastPathComponent())
     }
