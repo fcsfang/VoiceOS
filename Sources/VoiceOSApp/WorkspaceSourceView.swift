@@ -622,24 +622,33 @@ struct WorkspaceSourceView: View {
         VStack(spacing: 0) {
             readingControls
             WorkspaceListDivider()
-            ScrollViewReader { reader in
-                readingScrollView
-                    .scrollPosition(readingTab == .original ? scroll ?? $auxiliaryScroll : $auxiliaryScroll)
-                    .id(readingTab)
-                    .task(id: folds.originalTarget) {
-                        guard let anchor = folds.originalTarget else { return }
-                        selectedReadingTab = .original
-                        reader.scrollTo("source-original", anchor: .top)
-                        if anchor != "source-original" {
-                            try? await Task.sleep(for: .milliseconds(120))
-                            guard !Task.isCancelled, folds.originalTarget == anchor else { return }
-                            let paragraph = transcriptParagraphs.first { paragraph in
-                                anchor.hasPrefix("source-span-") && paragraph.spanIDs.contains(String(anchor.dropFirst("source-span-".count)))
+            if readingTab == .note {
+                if !error.isEmpty { WorkspaceNoticeText(message: error, severity: .danger) }
+                MaterialNoteReadingView(model: model, source: source, openSource: openSource,
+                                        openSourceAnchor: openSourceAnchor, openTask: openTask,
+                                        openDiscussion: openDiscussion, hasNote: .constant(false),
+                                        materialReadingWidth: readingWidth)
+                    .id(source.id)
+            } else {
+                ScrollViewReader { reader in
+                    readingScrollView
+                        .scrollPosition(readingTab == .original ? scroll ?? $auxiliaryScroll : $auxiliaryScroll)
+                        .id(readingTab)
+                        .task(id: folds.originalTarget) {
+                            guard let anchor = folds.originalTarget else { return }
+                            selectedReadingTab = .original
+                            reader.scrollTo("source-original", anchor: .top)
+                            if anchor != "source-original" {
+                                try? await Task.sleep(for: .milliseconds(120))
+                                guard !Task.isCancelled, folds.originalTarget == anchor else { return }
+                                let paragraph = transcriptParagraphs.first { paragraph in
+                                    anchor.hasPrefix("source-span-") && paragraph.spanIDs.contains(String(anchor.dropFirst("source-span-".count)))
+                                }
+                                reader.scrollTo(paragraph.map { "source-span-" + $0.id } ?? anchor, anchor: .center)
                             }
-                            reader.scrollTo(paragraph.map { "source-span-" + $0.id } ?? anchor, anchor: .center)
+                            folds.originalTarget = nil
                         }
-                        folds.originalTarget = nil
-                    }
+                }
             }
         }
     }
@@ -763,8 +772,7 @@ struct WorkspaceSourceView: View {
                 case .original:
                     originalSection
                 case .note:
-                    MaterialNoteReadingView(model: model, source: source, openSource: openSource,
-                                            openSourceAnchor: openSourceAnchor, openTask: openTask, openDiscussion: openDiscussion, hasNote: .constant(false), materialReader: true)
+                    EmptyView()
                 case .results:
                     extractionResults
                 }

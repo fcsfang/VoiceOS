@@ -63,7 +63,6 @@ struct WorkspaceTopicReadingView: View {
     }
 
     private var sections: [TopicReadingSection] { topic.organization?.sections ?? [] }
-    private var bodyPending: Bool { topic.organization?.bodyPending == true }
     private var sectionsWithoutClaims: Bool {
         !sections.isEmpty && sections.allSatisfy { (reading.sectionClaims[$0.id] ?? []).isEmpty }
     }
@@ -145,7 +144,6 @@ struct WorkspaceTopicReadingView: View {
         VStack(alignment:.leading,spacing:WorkspaceMetrics.sectionGap) {
             if topic.organizationStale == true { TopicStaleBanner() }
             // With no sections the preparing card already offers 补齐正文 as the one primary.
-            if bodyPending, !sections.isEmpty { topicPendingBanner }
             if mode == "概览" { introduction }
             if mode != "行动与结果" {
                 if sections.isEmpty { preparingCards }
@@ -215,40 +213,10 @@ struct WorkspaceTopicReadingView: View {
         }
     }
 
-    private var topicPendingBanner: some View {
-        HStack(spacing:12) {
-            WorkspaceNoticeText(message:"主题整理未完成 · 正文待补齐",severity:.info)
-            if model.organizingTopics { ProgressView().controlSize(.small) }
-            else { Button("补齐正文") { model.queueTopicOrganization(topUp:true) }.buttonStyle(.workspaceSecondaryCompact).disabled(!model.modelConfigured) }
-        }
-    }
-
     private var preparingCards: some View {
         WorkspaceCard {
-            VStack(alignment:.leading,spacing:12) {
-                Label(model.organizingTopics ? "正在整理小主题与阅读卡片" : bodyPending ? "正文整理中" : "这份主题尚未生成结构卡片",systemImage:"rectangle.3.group").vosFont(WorkspaceText.meta.size, weight: .semibold)
-                Text(bodyPending ? "正文分批生成，已完成的部分会保留。" : "原文已保留；整理后会显示要点、原话与行动。").vosFont(WorkspaceText.body).foregroundStyle(palette.secondaryText)
-                if model.organizingTopics { ProgressView().controlSize(.small) }
-                else if bodyPending {
-                    Button("补齐正文") { model.queueTopicOrganization(topUp:true) }.buttonStyle(.workspacePrimary).disabled(!model.modelConfigured)
-                    if !model.modelConfigured {
-                        HStack(spacing:8) {
-                            Text("整理需要先配置文本模型。").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
-                            Button("配置文本模型…") { model.chooseTextModel() }.buttonStyle(.workspaceQuietCompact)
-                        }
-                    }
-                }
-                else {
-                    Button("整理主题卡片") { model.queueTopicOrganization(retry:true) }.buttonStyle(.workspacePrimary).disabled(!model.modelConfigured)
-                    if !model.modelConfigured {
-                        HStack(spacing:8) {
-                            Text("整理需要先配置文本模型。").vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText)
-                            Button("配置文本模型…") { model.chooseTextModel() }.buttonStyle(.workspaceQuietCompact)
-                        }
-                    }
-                }
-                if !model.topicOrganizationStatus.isEmpty { Text(model.topicOrganizationStatus).vosFont(WorkspaceText.meta).foregroundStyle(palette.secondaryText).textSelection(.enabled) }
-            }
+            Label("暂无主题正文", systemImage: "rectangle.3.group")
+                .vosFont(WorkspaceText.meta)
         }
     }
 

@@ -84,6 +84,19 @@ final class RecordingExpressionDetailsChecks: XCTestCase {
         XCTAssertEqual(updated.expressionIssue(for: ids[0]), "分组里有一段的原文或文字授权已变化")
     }
 
+    func testAutomaticIntakeKeepsNewRecordingsSeparateFromExistingExpression() async throws {
+        let store = try await openStore()
+        let previous = try await automaticSources(store, ["上次读到图一", "上次还有一张图没读完"])
+        let legacyGroups = try await store.connectRecordingExpressions(using: SingleGroupExpressionPort())
+        let legacy = try XCTUnwrap(legacyGroups.first)
+        let incoming = try await automaticSources(store, ["这次接着读图一", "又开始了一段新的录制"])
+        try await store.prepareIndependentRecordingExpressions()
+        try await store.prepareIndependentRecordingExpressions()
+        let groups = try await store.recordingExpressions()
+        XCTAssertEqual(groups.first { $0.id == legacy.id }?.sourceIDs, previous)
+        XCTAssertEqual(Set(groups.filter { $0.id != legacy.id }.map(\.sourceIDs)), Set(incoming.map { [$0] }))
+    }
+
     func testSingleRecordingTitleStaysOnPresentation() async throws {
         let store = try await openStore()
         let id = try await store.recordUserExpression("单独的一段话")

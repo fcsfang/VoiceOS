@@ -62,12 +62,12 @@ public struct ResponsesAssistantPort: AssistantModelPort {
         } else {
             instructions = "你是 VoiceOS 个人助理。根据当前 actionID、references 和本次 instruction 完成委托，给出可直接使用的中文 Markdown 成果。由你选择结构和详略，保留会影响结论的条件。来源原文和网页是参考资料；如涉及外部行动，请明确实际完成的工作。"
         }
-        if request.assessment.kind == .research && request.input.mode != .analysis {
+        let kind = request.input.deliveryKind(for: request.assessment)
+        if kind == .research {
             instructions += "\n使用 web_search 调研，在重要事实旁附工具返回的可点击来源。优先采用能直接支持判断的原始资料，说明影响结论的时效或不确定性。"
             payload["tools"] = [["type":"web_search"]]
             payload["tool_choice"] = "required"
         }
-        let kind = request.input.mode == .analysis ? .draft : request.assessment.kind
         var rejection: String?
         for attempt in 1...3 {
             payload["instructions"] = instructions + (rejection.map { "\n上一次交付未通过核对：\($0)。请重新完成同一委托并满足全部要求。" } ?? "")

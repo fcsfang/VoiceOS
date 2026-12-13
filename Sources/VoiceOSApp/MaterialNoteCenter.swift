@@ -38,7 +38,8 @@ extension ControlCenter {
     /// own run once that run finishes.
     func requestMaterialNote(sourceID: String, force: Bool = false, replacingEdited revisionID: String? = nil) async {
         // 单飞按「一篇笔记」键控：同一表达从任一分段进入都加入同一次运行。
-        let runKey = materialNoteMemberIDs(sourceID: sourceID).sorted().joined(separator: "|")
+        let memberIDs = independentNoteMemberIDs(sourceID: sourceID)
+        let runKey = VoiceOSStore.materialNoteExpressionKey(memberIDs)
         if let run = Self.materialNoteRuns[runKey] {
             await run.task.value
             guard !Task.isCancelled else { return }
@@ -50,16 +51,15 @@ extension ControlCenter {
         }
         guard !Task.isCancelled else { return }
         let token = UUID()
-        let task = Task { await self.runMaterialNoteRequest(sourceID: sourceID, runKey: runKey, token: token, force: force, replacingEdited: revisionID) }
+        let task = Task { await self.runMaterialNoteRequest(sourceID: sourceID, memberIDs: memberIDs, runKey: runKey, token: token, force: force, replacingEdited: revisionID) }
         Self.materialNoteRuns[runKey] = MaterialNoteRun(token: token, force: force, entrySourceID: sourceID, task: task)
         await task.value
         if Self.materialNoteRuns[runKey]?.token == token { Self.materialNoteRuns[runKey] = nil }
     }
 
-    private func runMaterialNoteRequest(sourceID: String, runKey: String, token: UUID,
+    private func runMaterialNoteRequest(sourceID: String, memberIDs: [String], runKey: String, token: UUID,
                                         force: Bool, replacingEdited revisionID: String?) async {
         guard let store else { materialNoteStates[sourceID] = .unavailable("资料库尚未打开"); return }
-        let memberIDs = materialNoteMemberIDs(sourceID: sourceID)
         do {
             let base = try await store.latestMaterialNote(memberSourceIDs: memberIDs)
             if let base, base.note.manuallyEdited == true, base.id != revisionID {
@@ -215,16 +215,24 @@ extension ControlCenter {
 
     /// The newest saved note for the expression that contains this material,
     /// with currentness judged against the member versions in the library now.
-    func materialNoteForDisplay(sourceID: String) async -> (note: StoredMaterialNote, isCurrent: Bool)? {
+    func materialNoteForDisplay(sourceID: String, expressionKey: String? = nil) async -> (note: StoredMaterialNote, isCurrent: Bool)? {
         guard let store else { return nil }
-        let memberIDs = materialNoteMemberIDs(sourceID: sourceID)
+        let independentIDs = expressionKey.map { $0.split(separator: "|").map(String.init) } ?? independentNoteMemberIDs(sourceID: sourceID)
         do {
-            guard let stored = try await store.latestMaterialNote(memberSourceIDs: memberIDs) else {
+            let independent = try await store.latestMaterialNote(memberSourceIDs: independentIDs)
+            let legacyIDs = legacyNoteMemberIDs(sourceID: sourceID)
+            let legacy = if expressionKey == nil, independent == nil, let legacyIDs {
+                try await store.latestMaterialNote(memberSourceIDs: legacyIDs)
+            } else {
+                nil as StoredMaterialNote?
+            }
+            guard let stored = independent ?? legacy else {
                 materialNotePresence[sourceID] = false
                 return nil
             }
+            let memberIDs = independent != nil ? independentIDs : legacyIDs ?? independentIDs
             materialNotePresence[sourceID] = true
-            materialNoteRows[VoiceOSStore.materialNoteExpressionKey(memberIDs)] = stored
+            materialNoteRows[stored.expressionKey] = stored
             let catalog = Dictionary(try await store.sourceRecords(ids: memberIDs).map { ($0.id, $0) },
                                      uniquingKeysWith: { first, _ in first })
             let current = await store.materialNoteIsCurrent(stored, currentTranscriptVersions: MaterialNoteGating.transcriptVersions(memberIDs: memberIDs, catalog: catalog))
@@ -232,17 +240,23 @@ extension ControlCenter {
         } catch { return nil }
     }
 
-    /// 参与一篇笔记的成员：本人各段在前，配对的外部来源（访谈对方/节目轨）
-/// 按 sourceID 排序随后；与表达级讨论、知识核查的展开口径一致。
     func materialNoteMemberIDs(sourceID: String) -> [String] {
-        if let expression = sourcePageIndex.expression(for: sourceID) {
-            let external = (expression.externalVersions ?? [:]).keys.sorted()
-            return expression.sourceIDs + external.filter { !expression.sourceIDs.contains($0) }
-        }
+        let ids = independentNoteMemberIDs(sourceID: sourceID)
+        if materialNoteRows[VoiceOSStore.materialNoteExpressionKey(ids)] == nil,
+           let legacy = legacyNoteMemberIDs(sourceID: sourceID) { return legacy }
+        return ids
+    }
+
+    func independentNoteMemberIDs(sourceID: String) -> [String] {
         if let pair = MaterialNoteGating.recordingContext(sourceID: sourceID, catalog: sourcePageIndex.recordsByID) {
             return [sourceID, pair.externalSourceID]
         }
         return [sourceID]
+    }
+
+    private func legacyNoteMemberIDs(sourceID: String) -> [String]? {
+        guard let expression = sourcePageIndex.expression(for: sourceID), expression.sourceIDs.count > 1 else { return nil }
+        return expression.sourceIDs + (expression.externalVersions ?? [:]).keys.sorted()
     }
 
     private func materialNoteSpans(for record: SourceRecord) -> [MaterialNoteSpan] {

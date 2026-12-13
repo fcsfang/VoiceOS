@@ -13,11 +13,11 @@ enum WorkspaceErrorRetry: Equatable {
 }
 
 enum WorkspaceRoute: Equatable {
-    case actions, search, settings, discussion, weeklyReview
+    case actions, search, settings, discussion, weeklyReview, note(String)
 }
 
 enum WorkspacePageRequest: Equatable {
-    case home, themes, materials, notes, actions, monitor, initiate, back, processing
+    case home, materials, notes, actions, monitor, initiate, back, processing
 }
 
 /// Which workspace segments one refresh publishes. Interactive keeps the fast
@@ -998,90 +998,14 @@ final class ControlCenter: ObservableObject {
     @Published var workspaceTopics: [ReflectionQuestion] = []
     @Published var workspaceTopicSources: [String: [String]] = [:]
     @Published private(set) var topicsRevision = 0
-    @Published var organizingTopics = false
-    @Published var topicOrganizationStatus = ""
-    private let topicCooldown = TopicOrganizationCooldown()
-    private var topicWorker: Task<Void, Never>?
-    private var topicAttemptDigest: String?
-    private var topicPending = false
-    private var topicForcePending = false
-    private var topicTopUpPending = false
     @Published var materialNoteStates: [String: MaterialNoteState] = [:]
+    @Published var materialNoteEdits: [String: MaterialNoteEditDraft] = [:]
     @Published var materialNoteDrafts: [String: [String]] = [:]
     /// 会话内同步的「该材料已有可读笔记」缓存，供页头首帧决定版式。
     @Published var materialNotePresence: [String: Bool] = [:]
     /// 首页批量笔记读取的会话级缓存：视图重建时首帧就能用笔记标题与预览，
     /// 不再先按旧标题渲染再跳变。按表达键存放每条最新一版，只增不减。
     @Published var materialNoteRows: [String: StoredMaterialNote] = [:]
-    private var topicDomainBackfillStarted = false
-    /// 升级后旧主题还没有人生维度：启动时用一次低成本归类补齐，不重跑整套
-    /// 主题整理。每个运行期只尝试一次；失败就等下次启动或下次整理。
-    private func startTopicDomainBackfillIfNeeded() {
-        guard !topicDomainBackfillStarted, initialized, let store, let port = textModels?.topics else { return }
-        topicDomainBackfillStarted = true
-        Task {
-            do {
-                let written = try await store.backfillTopicDomains(using: port)
-                if written > 0 { await refresh() }
-            } catch {
-                // 模型暂时不可用：复位标志，模型重配或下一次全量刷新时再试。
-                topicDomainBackfillStarted = false
-            }
-        }
-    }
-    func queueTopicOrganization(retry: Bool = false, topUp: Bool = false) {
-        guard initialized, textModels?.topics != nil else { return }
-        topicForcePending = topicForcePending || retry
-        topicTopUpPending = topicTopUpPending || topUp
-        if topicWorker != nil { topicPending = true; return }
-        if retry || topUp { topicAttemptDigest = nil }
-        topicWorker = Task {
-            defer { topicWorker = nil; organizingTopics = false }
-            repeat {
-                topicPending = false
-                let force = topicForcePending, top = !force && topicTopUpPending
-                topicForcePending = false; topicTopUpPending = false
-                do {
-                    guard let store, let port = textModels?.topics, let input = try await store.prepareTopicOrganization() else { return }
-                    if !force && !top, try await !store.needsTopicOrganizationRefresh() { return }
-                    if !force && !top, let waiting = topicCooldown.waitingMessage() { topicOrganizationStatus = waiting; return }
-                    topicAttemptDigest = input.digest
-                    organizingTopics = true; topicOrganizationStatus = "AI 正在先整理主题骨架，再分批写正文…"
-                    _ = try await store.organizeTopics(using: port, force: force, topUp: top)
-                    topicCooldown.recordSuccess()
-                    topicOrganizationStatus = "主题与首页简报已更新"
-                    await refresh()
-                } catch let incomplete as TopicOrganizationIncomplete {
-                    topicCooldown.recordFailure(reason: incomplete.localizedDescription)
-                    topicOrganizationStatus = incomplete.localizedDescription
-                    await refresh()
-                } catch {
-                    if Task.isCancelled || error is CancellationError {
-                        topicOrganizationStatus = "主题整理已取消；已完成的主题会保留"
-                    } else {
-                        topicCooldown.recordFailure(reason: error.localizedDescription)
-                        topicOrganizationStatus = TopicOrganizationCooldown.failureMessage(reason: error.localizedDescription)
-                        await refresh()
-                    }
-                }
-            } while topicPending && !Task.isCancelled
-        }
-    }
-    /// Views read this instead of the topic page's corner text. A pending body
-    /// or an active cooldown both belong in the processing/home attention list.
-    var topicOrganizationPendingTopicCount: Int {
-        workspaceTopics.filter { $0.organization?.bodyPending == true }.count
-    }
-    var topicOrganizationNeedsAttention: Bool {
-        topicOrganizationPendingTopicCount > 0 || topicCooldown.remainingSeconds() != nil
-    }
-    var topicOrganizationAttentionText: String? {
-        let pending = topicOrganizationPendingTopicCount
-        if pending > 0 { return "主题整理未完成 · \(pending) 个主题待补齐" }
-        guard let waiting = topicCooldown.waitingMessage() else { return nil }
-        return waiting
-    }
-
     @Published var dictationBusy = false
     @Published var dictationActive = false
     @Published private(set) var dictationStarting = false
@@ -1400,7 +1324,6 @@ final class ControlCenter: ObservableObject {
     private var refreshWorker: Task<Bool, Never>?
     private var pendingRefreshPlan: RefreshPlan?
     func refresh(_ scope: RefreshScope = .interactive) async {
-        if scope == .full { startTopicDomainBackfillIfNeeded() }
         let request = RefreshPlan(scope)
         if var pending = pendingRefreshPlan { pending.merge(request); pendingRefreshPlan = pending }
         else { pendingRefreshPlan = request }
@@ -1797,7 +1720,6 @@ final class ControlCenter: ObservableObject {
         catch { status = error.localizedDescription }
         await StartupTrace.measureAsync("reload.discussion") { await refreshDiscussion() }
         resumeAssistantExecutions(snapshot: contextsFroze ? nil : assistantSnapshot)
-        queueTopicOrganization()
         lastFullReloadGeneration = await store.dataGeneration
         return true
     }
@@ -1962,14 +1884,11 @@ final class ControlCenter: ObservableObject {
                                        configurationName: String, resume: Bool,
                                        importedFrom file: URL? = nil) {
         relevance.cancel()
-        topicAttemptDigest = nil
-        topicDomainBackfillStarted = false
         textConfigurationFile = file
         textModelSettings = settings
         modelConfigIssue = nil
         textModels = suite
         followupsPausedForModelAccess = false
-        startTopicDomainBackfillIfNeeded()
         modelSummary = configurationName + " · " + suite.cognition.configuration.provider.replacingOccurrences(of: "responses:", with: "")
         status = "文本模型已就绪 · 只处理你选择并授权的文字"
         // 之前因配置未就绪而暂缓的录音，现在立刻续上，不等暂缓间隔到期。
@@ -1986,7 +1905,6 @@ final class ControlCenter: ObservableObject {
             resumeRecordingFollowups()
             resumeAssistantExecutions()
             resumeKnowledgeReviews()
-            queueTopicOrganization()
         }
     }
     /// Clears every model port so AI entries read as unconfigured, and remembers
@@ -2000,7 +1918,6 @@ final class ControlCenter: ObservableObject {
             return
         }
         relevance.cancel()
-        topicAttemptDigest = nil
         textModels = nil
         textModelSettings = nil
         textConfigurationFile = nil
@@ -2169,20 +2086,20 @@ final class ControlCenter: ObservableObject {
                     }
                     if !sourceIDs.isEmpty {
                         do {
-                            setFullRecordingStatus("正在核对已就绪录音的连续性…")
+                            setFullRecordingStatus("正在准备已就绪的录音…")
                             try await preparePendingCorrectedRecordingContexts()
-                            _ = try await store.connectRecordingExpressions(using: grouping)
-                            // Newly grouped members must be visible before choosing the note inputs.
+                            try await store.prepareIndependentRecordingExpressions()
+                            // Publish paired recording members before selecting note inputs.
                             await refresh()
                             let failures = try await processRecordingExpressions(
                                 store: store, speech: speech, grouping: grouping, modelEnvironment: configuration,
                                 script: script, intake: intake, limitingTo: sourceIDs
-                            ) { expression, digests in
+                            ) { sourceID, digests in
                                 for digest in digests { outcomes[digest] = .completed }
                                 savedCount += 1
-                                if fullRecordingCompletedSourceID == nil, let firstID = expression.sourceIDs.first {
-                                    fullRecordingCompletedSourceID = firstID
-                                    LocalNotice.post(title: "录音笔记已保存", body: "可在笔记页阅读。", sourceID: firstID)
+                                if fullRecordingCompletedSourceID == nil {
+                                    fullRecordingCompletedSourceID = sourceID
+                                    LocalNotice.post(title: "录音笔记已保存", body: "点击打开这篇笔记。", sourceID: sourceID, opensNote: true)
                                 }
                             }
                             for failure in failures {
@@ -2208,7 +2125,6 @@ final class ControlCenter: ObservableObject {
             }
             requestReminderRefresh()
             queueRecordingTitles()
-            queueTopicOrganization()
             for entry in batch where outcomes[entry.digest] == nil {
                 outcomes[entry.digest] = Task.isCancelled ? .deferred("整理已停止，原件保留，可继续")
                     : .retryableFailure("录音尚未完成连续表达整理，请重试")
@@ -2281,8 +2197,7 @@ final class ControlCenter: ObservableObject {
         return PreparedInboxRecording(entry: entry, sourceID: id, recordedAt: date)
     }
 
-    /// Once per launch, recover imported recordings that predate continuity
-    /// metadata, and resume saved groups interrupted before whole-expression analysis.
+    /// Once per launch, recover older imports and resume their saved work.
     @discardableResult
     private func resumeSavedRecordingExpressions() async -> Task<Void, Never>? {
         guard !resumedSavedRecordingExpressions,organizingSourceID == nil,worker == nil,understandingWorker == nil,!dictationActive,!dictationBusy,let store,
@@ -2294,25 +2209,26 @@ final class ControlCenter: ObservableObject {
         do {
             try await store.enrollPreviouslyImportedAutomaticRecordings()
             let corrected = try await store.pendingRecordingContextReview().hasPendingGroup
-            // Repair saved pair versions before asking for fresh semantic grouping.
-            let newInput = corrected ? nil : try await store.prepareRecordingExpressions()
+            // Repair saved pair versions before preparing independent recordings.
+            let hasUnassigned = try await store.hasUnassignedAutomaticRecordings()
             let expressions = try await store.recordingExpressions()
             intake = try await savedRecordingIntake(store: store)
             let recoverable = expressions.contains { expression in
                 expression.state != "completed" || expression.sourceIDs.contains { intake[$0] != nil }
             }
-            guard newInput != nil || recoverable || corrected else { return nil }
+            guard hasUnassigned || recoverable || corrected else { return nil }
         } catch { setFullRecordingStatus(error.localizedDescription);return nil }
         fullRecordingBusy=true;fullRecordingCount=nil
         let task=Task {
             let refreshTask=watchFullRecording()
             defer { refreshTask.cancel();fullRecordingBusy=false;fullRecordingWorker=nil;fullRecordingLog=nil;fullRecordingSourceID=nil;scheduleProcessing();resumeRecordingFollowups();resumeKnowledgeReviews() }
             do {
-                setFullRecordingStatus("正在为已接收录音补充连续表达判断，复用完整转写…")
+                setFullRecordingStatus("正在复用已接收录音的完整转写…")
                 try await preparePendingCorrectedRecordingContexts()
-                _ = try await store.connectRecordingExpressions(using:grouping)
+                try await store.prepareIndependentRecordingExpressions()
+                await refresh()
                 let failures = try await processRecordingExpressions(store:store,speech:speech,grouping:grouping,modelEnvironment:configuration,script:script,intake:intake)
-                requestReminderRefresh();queueRecordingTitles();queueTopicOrganization()
+                requestReminderRefresh();queueRecordingTitles()
                 if failures.isEmpty {
                     setFullRecordingStatus("已接收录音的连续表达已整理，原始分段保留")
                 } else {
@@ -2355,7 +2271,7 @@ final class ControlCenter: ObservableObject {
                                              grouping: ResponsesRecordingExpressionPort, modelEnvironment: [String: String],
                                              script: URL, intake: [String: [String]],
                                              limitingTo sourceIDs: Set<String>? = nil,
-                                             onNoteSaved: (RecordingExpression, [String]) -> Void = { _, _ in })
+                                             onNoteSaved: (String, [String]) -> Void = { _, _ in })
         async throws -> [(expression: RecordingExpression, error: Error)] {
         let root = await store.root
         let expressions = try await store.recordingExpressions().filter { expression in
@@ -2375,11 +2291,13 @@ final class ControlCenter: ObservableObject {
                     await refresh()
                 }
                 let pendingDigests = Set(recordingInbox.pendingItems.map(\.id))
-                let digests = expression.sourceIDs.flatMap { intake[$0] ?? [] }.filter { pendingDigests.contains($0) }
-                guard !digests.isEmpty, let sourceID = expression.sourceIDs.first else { continue }
-                try await saveRecordingExpressionNote(expression, sourceID: sourceID, store: store)
-                for digest in digests { recordingInbox.acknowledgeCompleted(digest) }
-                onNoteSaved(expression, digests)
+                for sourceID in expression.sourceIDs {
+                    let digests = (intake[sourceID] ?? []).filter { pendingDigests.contains($0) }
+                    guard !digests.isEmpty else { continue }
+                    try await saveRecordingNote(sourceID: sourceID, store: store)
+                    for digest in digests { recordingInbox.acknowledgeCompleted(digest) }
+                    onNoteSaved(sourceID, digests)
+                }
             } catch is CancellationError { throw CancellationError() }
             catch {
                 NSLog("VoiceOS recording recovery %@: %@", expression.id, error.localizedDescription)
@@ -2389,8 +2307,8 @@ final class ControlCenter: ObservableObject {
         return failures
     }
 
-    private func saveRecordingExpressionNote(_ expression: RecordingExpression, sourceID: String, store: VoiceOSStore) async throws {
-        if try await store.hasCurrentRecordingNote(expression) { return }
+    private func saveRecordingNote(sourceID: String, store: VoiceOSStore) async throws {
+        let ids = independentNoteMemberIDs(sourceID: sourceID)
         fullRecordingLog = nil
         fullRecordingSourceID = sourceID
         setFullRecordingStatus("正在将录音整理成笔记…")
@@ -2398,7 +2316,10 @@ final class ControlCenter: ObservableObject {
         try Task.checkCancellation()
         if case .failed(let reason) = materialNoteStates[sourceID] { throw VoiceOSError(reason) }
         if case .unavailable(let reason) = materialNoteStates[sourceID] { throw VoiceOSError(reason) }
-        guard try await store.hasCurrentRecordingNote(expression) else { throw VoiceOSError("录音笔记尚未保存，请重试") }
+        guard let saved = try await store.latestMaterialNote(memberSourceIDs: ids),
+              await store.materialNoteIsCurrent(saved, currentTranscriptVersions: MaterialNoteGating.transcriptVersions(memberIDs: ids, catalog: sourcePageIndex.recordsByID)) else {
+            throw VoiceOSError("录音笔记尚未保存，请重试")
+        }
     }
 
     private func understandRecordingExpression(_ expression: RecordingExpression, root: URL, store: VoiceOSStore, speech: LocalQwenSpeechPort, grouping: ResponsesRecordingExpressionPort, modelEnvironment: [String:String], script: URL) async throws {
@@ -4491,7 +4412,7 @@ enum LocalNotice {
     static let openSourceAction = "voiceos.openSource.action"
     private static var authorizationRequested = false
     private static var openSourceCategoryRegistered = false
-    static func post(title: String, body: String, sourceID: String? = nil) {
+    static func post(title: String, body: String, sourceID: String? = nil, opensNote: Bool = false) {
         guard Bundle.main.bundleIdentifier != nil else { return }
         Task {
             let center = UNUserNotificationCenter.current()
@@ -4513,8 +4434,8 @@ enum LocalNotice {
                     let open = UNNotificationAction(identifier: openSourceAction, title: "打开材料", options: [.foreground])
                     center.setNotificationCategories([UNNotificationCategory(identifier: openSourceCategory, actions: [open], intentIdentifiers: [], options: [])])
                 }
-                content.categoryIdentifier = openSourceCategory
-                content.userInfo = ["sourceID": sourceID]
+                if !opensNote { content.categoryIdentifier = openSourceCategory }
+                content.userInfo = ["sourceID": sourceID, "opensNote": opensNote]
             }
             try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
         }
@@ -4531,7 +4452,9 @@ final class NoticeDelegate: NSObject, UNUserNotificationCenterDelegate {
             await MainActor.run {
                 (NSApp.delegate as? ApplicationDelegate)?.openMainWindow()
                 // 整理/导入完成的通知点开就回到这次内容，不用先去列表里找。
-                if let sourceID { ControlCenter.primary?.requestWorkspaceSource(sourceID) }
+                if let sourceID, response.notification.request.content.userInfo["opensNote"] as? Bool == true {
+                    ControlCenter.primary?.pendingWorkspaceRoute = .note(sourceID)
+                } else if let sourceID { ControlCenter.primary?.requestWorkspaceSource(sourceID) }
                 else { ControlCenter.primary?.pendingWorkspacePageRequest = .processing }
             }
         } else if response.actionIdentifier == LocalNotice.openSourceAction, let sourceID {
@@ -4998,7 +4921,6 @@ struct VoiceOSApp: App {
                     Button("记录想法") { delegate.openCaptureComposer() }
                     Divider()
                     Button("笔记") { delegate.openWorkspacePage(.home) }.keyboardShortcut("1")
-                    Button("主题") { delegate.openWorkspacePage(.themes) }.keyboardShortcut("2")
                     Button("材料") { delegate.openWorkspacePage(.materials) }.keyboardShortcut("3")
                     Button("行动") { delegate.openWorkspacePage(.actions) }.keyboardShortcut("4")
                     Button("启动") { delegate.openWorkspacePage(.initiate) }.keyboardShortcut("5")
@@ -5869,7 +5791,6 @@ extension ControlCenter {
         } catch { discussionStatus=error.localizedDescription }
         attachDiscussionFinanceEvidence(from: toolPort)
         await refreshDiscussion()
-        queueTopicOrganization()
     }
     private func attachDiscussionFinanceEvidence(from port: FinanceAssistantDiscussionPort?) {
         guard let port,let attemptID=port.evidence.lastAttemptID() else { return }

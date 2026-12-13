@@ -8,7 +8,7 @@ public struct NoteBlock: Codable, Sendable, Equatable, Identifiable {
     public let kind: String
     public var heading: String?
     public var paragraphs: [MaterialNote.Paragraph]?
-    public let annotation: MaterialNote.Annotation?
+    public var annotation: MaterialNote.Annotation?
     public let actionID: String?
     public let claimID: String?
     public let sourceID: String?

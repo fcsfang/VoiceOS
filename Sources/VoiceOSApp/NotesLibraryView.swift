@@ -10,7 +10,7 @@ struct NotesLibraryView: View {
     @ObservedObject var model: ControlCenter
     @Binding var readingFilter: SourceReadingState?
     /// 打开纯笔记阅读页（文章本体），不是完整的材料页。
-    let openNote: (String) -> Void
+    let openNote: (String, String?) -> Void
     /// 去材料页看全部来源。
     var openMaterials: () -> Void = {}
 
@@ -161,7 +161,7 @@ struct NotesLibraryView: View {
                                 .buttonStyle(.plain)
                                 .help(selectedPending.contains(record.id) ? "取消选择" : "选择这份材料")
                                 .accessibilityLabel(selectedPending.contains(record.id) ? "取消选择" : "选择这份材料")
-                            Button { openNote(record.id) } label: {
+                            Button { openNote(record.id, nil) } label: {
                                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                                     Text(record.displayTitle)
                                         .vosFont(WorkspaceText.meta)
@@ -316,12 +316,12 @@ struct NotesLibraryView: View {
             if let expression = index.expression(for: id),
                VoiceOSStore.materialNoteExpressionKey(expression.sourceIDs + Array((expression.externalVersions ?? [:]).keys)) == stored.expressionKey,
                let personalID = expression.sourceIDs.first {
-                openNote(personalID)
+                openNote(personalID, stored.expressionKey)
                 return
             }
         }
         if let id = ids.first(where: { index.recordsByID[$0]?.origin == "user" }) ?? ids.first {
-            openNote(id)
+            openNote(id, stored.expressionKey)
         }
     }
 }

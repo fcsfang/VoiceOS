@@ -54,6 +54,9 @@ public struct AssistantTaskInput: Codable, Sendable {
     public let policyVersions: [String: Int]
     public let references: [ClaimReference]
     public let mode: AssistantMode
+    func deliveryKind(for assessment: AssistantAssessment) -> AssistantTaskKind {
+        mode == .analysis ? .draft : assessment.kind
+    }
     public init(actionID: String, actionVersion: Int, claimID: String, claimReviewVersion: Int, title: String, note: String, instruction: String, context: LocalTranscriptContext, policyVersions: [String: Int], references: [ClaimReference], mode: AssistantMode = .execution) {
         self.actionID = actionID; self.actionVersion = actionVersion; self.claimID = claimID; self.claimReviewVersion = claimReviewVersion
         self.title = title; self.note = note; self.instruction = instruction; self.context = context
@@ -466,7 +469,7 @@ extension VoiceOSStore {
             try Task.checkCancellation()
             try validateAssistantInput(input, destination: port.configuration.destination)
             try requireAssistantRunning(id)
-            try Self.validateAssistantResult(result, kind: assessment.intent == .analysis ? .draft : assessment.kind)
+            try Self.validateAssistantResult(result, kind: input.deliveryKind(for: assessment))
             try db.transaction {
                 let sourceID = try saveAssistantResultSource(result, executionID: id, allowsCloud: port.configuration.destination == .cloud)
                 try db.execute("UPDATE assistant_executions SET state='completed',result_json=?,result_source_id=?,updated_at=? WHERE id=?", [try Self.relevanceJSON(result),sourceID,Self.now(),id])
@@ -550,13 +553,36 @@ extension VoiceOSStore {
         guard let text = String(data: data, encoding: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VoiceOSError("AI 交付原文不是有效 UTF-8 文本") }
         return MediaInfo(duration: 0, kind: "ai_text")
     }
-    static func validateStoredAssistantExecutions(_ database: Database) throws {
+    static func validateStoredAssistantExecutions(
+        _ database: Database, quarantine: ((String, String) throws -> Void)? = nil
+    ) throws {
         guard try database.query("SELECT sequence FROM assistant_executions GROUP BY sequence HAVING COUNT(*)>1").isEmpty else { throw VoiceOSError("助理委托顺序重复") }
         for row in try database.query("SELECT * FROM assistant_executions") {
             guard let sequence = row["sequence"].flatMap(Int64.init), sequence >= 1 else { throw VoiceOSError("助理委托缺少有效顺序") }
             guard let json = row["input_json"],let input = try? JSONDecoder().decode(AssistantTaskInput.self, from: Data(json.utf8)),input.actionID == row["action_id"],String(input.actionVersion) == row["action_version"],
-                  try database.query("SELECT claim_id FROM actions WHERE id=?", [input.actionID]).first?["claim_id"] == input.claimID,
                   input.policyVersions.keys.sorted() == input.context.sources.map(\.sourceID).sorted() else { throw VoiceOSError("助理委托的输入身份不一致") }
+            guard let action = try database.query("SELECT claim_id,intent_json,command_id FROM actions WHERE id=?", [input.actionID]).first else {
+                throw VoiceOSError("助理委托的输入身份不一致")
+            }
+            if action["claim_id"] != input.claimID {
+                let history = try action["intent_json"].map {
+                    try JSONDecoder().decode(ActionIntentMetadata.self, from: Data($0.utf8))
+                }?.expressionHistory ?? []
+                guard row["validity"] == "frozen" else { throw VoiceOSError("助理委托的输入身份不一致") }
+                if !history.contains(where: { $0.fromClaimID == input.claimID }) {
+                    // Older frozen deliveries can predate the action's saved adoption history.
+                    guard let claim = try database.query("SELECT validity,review_version,refs_json,attempt_id,ordinal FROM claims WHERE id=?", [input.claimID]).first,
+                          claim["validity"] == "frozen",
+                          let attemptID = claim["attempt_id"], let ordinal = claim["ordinal"],
+                          action["command_id"] == "extracted:\(attemptID):\(ordinal)",
+                          let reviewVersion = claim["review_version"].flatMap(Int.init),
+                          (0...reviewVersion).contains(input.claimReviewVersion),
+                          let references = claim["refs_json"],
+                          try JSONDecoder().decode([ClaimReference].self, from: Data(references.utf8)) == input.references else {
+                        throw VoiceOSError("助理委托的输入身份不一致")
+                    }
+                }
+            }
             for source in input.context.sources {
                 guard let stored = try database.query("SELECT v.*,t.current_version_id,s.version_id,s.origin,s.speaker,s.policy_version,t.source_id FROM transcript_versions v JOIN transcripts t ON t.id=v.transcript_id JOIN sources s ON s.id=t.source_id WHERE v.id=?", [source.transcriptVersionID]).first,
                       stored["source_id"] == source.sourceID,stored["version_id"] == source.sourceVersionID,stored["origin"] == source.origin,stored["speaker"] == source.speaker,
@@ -569,9 +595,16 @@ extension VoiceOSStore {
             if let json = row["result_json"] {
                 let result = try JSONDecoder().decode(AssistantExecutionResult.self, from: Data(json.utf8))
                 let assessment = try JSONDecoder().decode(AssistantAssessment.self, from: Data((row["assessment_json"] ?? "").utf8))
-                try validateAssistantResult(result, kind: assessment.kind)
                 guard let sourceID = row["result_source_id"],let source = try database.query("SELECT s.*,t.text FROM sources s JOIN transcripts t ON t.source_id=s.id WHERE s.id=?", [sourceID]).first,
                       source["kind"] == "ai_text",source["origin"] == "ai",source["speaker"] == "assistant",source["text"] == result.markdown,source["expected_hash"] == relevanceHash(Data(result.markdown.utf8)),source["expected_bytes"] == String(Data(result.markdown.utf8).count),source["input_fingerprint"] == "assistant-text-v1:"+relevanceHash(Data(result.markdown.utf8)) else { throw VoiceOSError("助理交付归属与原文不一致") }
+                // Only isolate content failures after verifying ownership and the original text.
+                do {
+                    try validateAssistantResult(result, kind: input.deliveryKind(for: assessment))
+                } catch {
+                    if row["validity"] == "frozen", source["state"] == "quarantined" { continue }
+                    guard let quarantine, let id = row["id"] else { throw error }
+                    try quarantine(id, sourceID)
+                }
             } else if row["state"] == "completed" || row["result_source_id"] != nil { throw VoiceOSError("已完成的助理委托缺少交付") }
         }
         for source in try database.query("SELECT id FROM sources WHERE kind='ai_text'") {

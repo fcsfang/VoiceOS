@@ -125,11 +125,12 @@ struct MaterialNoteReadingView: View {
     @Environment(\.vosTextScale) private var textScale
     @ObservedObject var model: ControlCenter
     let source: SourceRecord
+    var expressionKey: String? = nil
     var openSource: (String) -> Void = { _ in }
     var openSourceAnchor: ((MaterialNote.Anchor) -> Void)? = nil
     var openTask: (String) -> Void = { _ in }
     var openDiscussion: (String) -> Void = { _ in }
-    var openHistoryNote: ((String) -> Void)? = nil
+    var openHistoryNote: ((String, String?) -> Void)? = nil
     var backToNotes: (() -> Void)? = nil
     var relatedActions: [ActionRecord] = []
     var relatedDiscussions: [ConversationRecord] = []
@@ -137,10 +138,12 @@ struct MaterialNoteReadingView: View {
     var sidebar: Binding<NoteSidebarTab?>? = nil
     var discussionPanel: AnyView? = nil
     var discussParagraph: ((String) -> Void)? = nil
-    var materialReader = false
+    var materialReadingWidth: CGFloat? = nil
+    private var materialReader: Bool { materialReadingWidth != nil }
 
     @State private var display: MaterialNoteDisplay?
-    @State private var editing: StoredMaterialNote?
+    private var editing: MaterialNoteEditDraft? { model.materialNoteEdits[positionKey] }
+    @FocusState private var focusedEditField: String?
     @State private var replacement: StoredMaterialNote?
     @State private var requested = false
     @State private var loadedOnce = false
@@ -159,11 +162,14 @@ struct MaterialNoteReadingView: View {
     private var catalog: [String: SourceRecord] { model.sourcePageIndex.recordsByID }
     private var expression: RecordingExpression? { model.sourcePageIndex.expression(for: source.id) }
     private var memberIDs: [String] {
-        guard let expression else { return [source.id] }
-        let external = (expression.externalVersions ?? [:]).keys.sorted()
-        return expression.sourceIDs + external.filter { !expression.sourceIDs.contains($0) }
+        if let note = display?.note { return NoteHistoryMemory.members(note) }
+        return model.materialNoteMemberIDs(sourceID: source.id)
     }
     private var memberRecords: [SourceRecord] { memberIDs.compactMap { catalog[$0] } }
+    private var isLegacyCombinedNote: Bool {
+        guard let note = display?.note else { return false }
+        return NoteHistoryMemory.members(note).filter { catalog[$0]?.origin == "user" }.count > 1
+    }
     private var noteState: MaterialNoteState? { model.materialNoteStates[source.id] }
     private var waitsForMaterialReview: Bool {
         materialReader && memberRecords.contains(where: \.hasProvisionalRecordingTranscript)
@@ -193,23 +199,7 @@ struct MaterialNoteReadingView: View {
         Group {
             if let backToNotes {
                 HStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
-                            HStack {
-                                Button("所有笔记", systemImage: "arrow.left", action: backToNotes)
-                                    .buttonStyle(.workspaceQuietCompact)
-                                Spacer()
-                                Button("查看材料与原文", systemImage: "books.vertical") { openSource(source.id) }
-                                    .buttonStyle(.workspaceQuietCompact)
-                            }
-                            readingContent(history: history)
-                        }
-                        .scrollTargetLayout()
-                        .frame(maxWidth: WorkspaceMetrics.pageWidth, alignment: .leading)
-                        .padding(WorkspaceMetrics.pagePadding)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                    }
-                    .scrollPosition($articlePosition)
+                    articleScroll(history: history, backToNotes: backToNotes)
                     .transformAnchorPreference(key: HistoryConnectorAnchors.self, value: .bounds) { value, anchor in
                         if !history.isEmpty { value[.articleViewport] = anchor }
                     }
@@ -241,11 +231,38 @@ struct MaterialNoteReadingView: View {
                     if !history.isEmpty { historyConnectors(endpoints, history: history) }
                 }
             } else {
-                readingContent(history: [])
+                articleScroll(history: [], backToNotes: nil)
             }
         }
         .onChange(of: historyPresented) { _, presented in
             if !presented { historySelection = nil }
+        }
+    }
+
+    private func articleScroll(history: [NoteHistoryAnnotation], backToNotes: (() -> Void)?) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
+                if let backToNotes {
+                    HStack {
+                        Button("所有笔记", systemImage: "arrow.left", action: backToNotes)
+                            .buttonStyle(.workspaceQuietCompact)
+                        Spacer()
+                        Button("查看材料与原文", systemImage: "books.vertical") { openSource(source.id) }
+                            .buttonStyle(.workspaceQuietCompact)
+                    }
+                }
+                readingContent(history: history)
+            }
+            .scrollTargetLayout()
+            .frame(maxWidth: materialReadingWidth ?? WorkspaceMetrics.pageWidth, alignment: .leading)
+            .padding(.horizontal, WorkspaceMetrics.pagePadding)
+            .padding(.top, materialReader ? 16 : WorkspaceMetrics.pagePadding)
+            .padding(.bottom, WorkspaceMetrics.pagePadding)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .scrollPosition($articlePosition)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let editing { editControls(editing) }
         }
     }
 
@@ -266,7 +283,7 @@ struct MaterialNoteReadingView: View {
                     statusRows
                 }
             }
-            if let paragraphs = model.materialNoteDrafts[VoiceOSStore.materialNoteExpressionKey(model.materialNoteMemberIDs(sourceID: source.id))], !paragraphs.isEmpty {
+            if editing == nil, let paragraphs = model.materialNoteDrafts[VoiceOSStore.materialNoteExpressionKey(model.independentNoteMemberIDs(sourceID: source.id))], !paragraphs.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("草稿")
                         .vosFont(WorkspaceText.meta)
@@ -276,7 +293,7 @@ struct MaterialNoteReadingView: View {
                     }
                 }
                 .accessibilityIdentifier("note.live-draft")
-            } else if let display {
+            } else if let display = editingDisplay {
                 article(display, history: history)
             }
         }
@@ -288,14 +305,6 @@ struct MaterialNoteReadingView: View {
         .task(id: historyReadKey) { await loadHistory() }
         .task(id: historyRun) { if historyRun { await generateHistory() } }
         .task(id: requestKey) { await requestNote() }
-        .sheet(item: $editing) { base in
-            MaterialNoteEditor(base: base) { draft in
-                guard let store = model.store else { throw VoiceOSError("资料库尚未打开") }
-                let saved = try await store.editMaterialNote(draft, replacing: base)
-                model.materialNoteRows[saved.expressionKey] = saved
-                model.materialNoteDidSave()
-            }
-        }
         .alert("重新整理并替换手改笔记？", isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }), presenting: replacement) { base in
             Button("保留当前笔记", role: .cancel) {}
             Button("重新整理", role: .destructive) {
@@ -310,6 +319,11 @@ struct MaterialNoteReadingView: View {
             probeBox.pendingSave = nil
             recordReadingPosition()
         }
+    }
+
+    private var editingDisplay: MaterialNoteDisplay? {
+        guard let editing, editing.base.id != display?.note.id else { return display }
+        return MaterialNoteDisplay(note: editing.base, isCurrent: false)
     }
 
     // MARK: - 阅读位置
@@ -336,7 +350,7 @@ struct MaterialNoteReadingView: View {
 
     private func readingPositionProbe(_ anchor: String, noteID: String) -> NoteReadingPositionProbe {
         NoteReadingPositionProbe(noteID: noteID) { position in
-            guard position.noteID == display?.note.id else { return }
+            guard position.noteID == (editing?.base.id ?? display?.note.id) else { return }
             if position.hasReachedTop { probeBox.reached.insert(anchor) }
             else { probeBox.reached.remove(anchor) }
             scheduleReadingPosition()
@@ -356,7 +370,7 @@ struct MaterialNoteReadingView: View {
     }
 
     private func recordReadingPosition() {
-        guard hasRestored, let display,
+        guard hasRestored, editing == nil, let display,
               let pick = display.readingAnchors.last(where: { probeBox.reached.contains($0) }),
               pick != probeBox.lastAnchor else { return }
         probeBox.lastAnchor = pick
@@ -397,7 +411,7 @@ struct MaterialNoteReadingView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         noteHeading(display.note.note)
                         Spacer(minLength: 0)
-                        noteActions
+                        noteControls
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
@@ -410,11 +424,22 @@ struct MaterialNoteReadingView: View {
                         metaLine
                     }
                 }
-                if let lead = normalized(display.note.note.lead) {
+                if let editing {
+                    @Bindable var draft = editing
+                    editField("导语", text: $draft.lead, id: "note.lead")
+                } else if let lead = normalized(display.note.note.lead) {
                     articleProse(lead)
                 }
-                ForEach(display.blocks) { block in
-                    blockView(block, noteID: display.note.id, markers: markers)
+                ForEach(editing?.blocks ?? display.blocks) { block in
+                    blockView(block, noteID: display.note.id, markers: markers, draft: editableBlock(block.id))
+                }
+                if let editing {
+                    Button("添加段落", systemImage: "plus") {
+                        let id = editing.appendParagraph()
+                        focusedEditField = "note.b.\(id).p0"
+                    }
+                    .buttonStyle(.workspaceQuietCompact)
+                    .disabled(editing.saving)
                 }
                 KeyResultSuggestionsSection(model: model, sourceID: source.id, openSource: openSource)
                 if !materialReader { relatedSection }
@@ -424,32 +449,79 @@ struct MaterialNoteReadingView: View {
         .textSelection(.enabled)
     }
 
-    private func noteHeading(_ note: MaterialNote) -> some View {
-        articleProse(articleTitle(note), style: WorkspaceText.pageTitle)
-            .accessibilityLabel(articleTitle(note))
-            .accessibilityAddTraits(.isHeader)
-            .id("note.title")
+    private func editableBlock(_ id: String) -> Binding<NoteBlock>? {
+        guard let editing, let index = editing.blocks.firstIndex(where: { $0.id == id }) else { return nil }
+        @Bindable var draft = editing
+        return $draft.blocks[index]
     }
 
-    private func paragraphView(_ paragraph: MaterialNote.Paragraph, anchor: String, markers: [String: Int]) -> some View {
+    private func editField(_ label: String, text: Binding<String>, id: String,
+                           style: WorkspaceTextStyle = WorkspaceText.noteBody, color: Color? = nil) -> some View {
+        TextField(label, text: text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .vosFont(style)
+            .foregroundStyle(color ?? palette.text)
+            .lineSpacing(style.size * textScale * 0.36)
+            .focusEffectDisabled()
+            .focused($focusedEditField, equals: id)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .alignmentGuide(.firstTextBaseline) { _ in style.size * textScale }
+            .background {
+                if focusedEditField == id {
+                    RoundedRectangle(cornerRadius: WorkspaceMetrics.chipRadius)
+                        .strokeBorder(palette.border, lineWidth: 1)
+                        .padding(-5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .accessibilityLabel(label)
+            .accessibilityIdentifier("note.edit.field." + id)
+            .disabled(editing?.saving == true)
+    }
+
+    private func noteHeading(_ note: MaterialNote) -> some View {
+        Group {
+            if let editing {
+                @Bindable var draft = editing
+                editField("标题", text: $draft.title, id: "note.title", style: WorkspaceText.pageTitle)
+            } else {
+                articleProse(articleTitle(note), style: WorkspaceText.pageTitle)
+                    .accessibilityLabel(articleTitle(note))
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+        .id("note.title")
+    }
+
+    private func paragraphView(_ paragraph: MaterialNote.Paragraph, anchor: String, markers: [String: Int],
+                               draft: Binding<MaterialNote.Paragraph>?) -> some View {
         let selected = !markers.isEmpty && historySelection == anchor
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 let evidence = paragraph.anchors.first(where: { $0.spanID != nil }) ?? paragraph.anchors.first
-                NoteSelectableText(text: articleText(paragraph.text, marks: paragraph.marks ?? []),
-                                   selection: readingSelection,
-                                   sourceLabel: evidence.map { $0.spanID == nil ? "查看原文" : "查看这一段原文" },
-                                   openSource: evidence.flatMap { anchor in openSourceAnchor.map { open in { open(anchor) } } },
-                                   discuss: discussParagraph.map { discuss in { discuss(paragraph.text) } })
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(NoteEvidenceControl(evidence: evidence, open: openSourceAnchor))
-                    .background {
-                        if selected {
-                            RoundedRectangle(cornerRadius: WorkspaceMetrics.chipRadius)
-                                .fill(palette.selection)
-                                .padding(-5)
-                        }
+                Group {
+                    if let draft {
+                        editField("正文段落", text: draft.text, id: anchor)
+                            .padding(.trailing, evidence != nil && openSourceAnchor != nil ? 28 : 0)
+                    } else {
+                        NoteSelectableText(text: articleText(paragraph.text, marks: paragraph.marks ?? []),
+                                           selection: readingSelection,
+                                           sourceLabel: evidence.map { $0.spanID == nil ? "查看原文" : "查看这一段原文" },
+                                           openSource: evidence.flatMap { anchor in openSourceAnchor.map { open in { open(anchor) } } },
+                                           discuss: discussParagraph.map { discuss in { discuss(paragraph.text) } })
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .modifier(NoteEvidenceControl(evidence: evidence, open: openSourceAnchor))
+                            .background {
+                                if selected {
+                                    RoundedRectangle(cornerRadius: WorkspaceMetrics.chipRadius)
+                                        .fill(palette.selection)
+                                        .padding(-5)
+                                }
+                            }
                     }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if !markers.isEmpty {
                     Group {
                         if let number = markers[anchor] {
@@ -480,6 +552,11 @@ struct MaterialNoteReadingView: View {
                 NoteVisualView(visual: visual) {
                     articlePosition.scrollTo(id: anchor, anchor: .top)
                 }
+                if let draft {
+                    Button("移除图解") { draft.visual.wrappedValue = nil }
+                        .buttonStyle(.workspaceQuietCompact)
+                        .disabled(editing?.saving == true)
+                }
             }
             if paragraph.inferred == true {
                 Text("整理时补充的关联")
@@ -487,7 +564,11 @@ struct MaterialNoteReadingView: View {
                     .foregroundStyle(palette.tertiaryText)
                     .accessibilityLabel("这一段包含整理时补充的关联")
             }
-            if annotationsVisible, let annotations = paragraph.annotations, !annotations.isEmpty {
+            if let draft, let annotations = Binding(draft.annotations) {
+                ForEach(annotations) { $annotation in
+                    annotationView(annotation, text: $annotation.text, editID: anchor + "." + annotation.id)
+                }
+            } else if annotationsVisible, let annotations = paragraph.annotations {
                 ForEach(annotations) { annotation in
                     annotationView(annotation)
                 }
@@ -495,9 +576,12 @@ struct MaterialNoteReadingView: View {
         }
     }
 
-    private func annotationView(_ annotation: MaterialNote.Annotation) -> some View {
-        let tint = annotationTint(annotation.kind)
+    private func annotationView(_ annotation: MaterialNote.Annotation, text: Binding<String>? = nil,
+                                editID: String = "") -> some View {
+        let isReply = annotation.kind == "reply"
+        let tint = isReply ? palette.noteGreen : annotationTint(annotation.kind)
         return VStack(alignment: .leading, spacing: 6) {
+            if !isReply {
                 HStack(spacing: 6) {
                     Text("AI 批注").vosFont(WorkspaceText.caption.size, weight: .semibold)
                         .foregroundStyle(tint.ink)
@@ -508,13 +592,19 @@ struct MaterialNoteReadingView: View {
                         Text("· " + voice).vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
                     }
                 }
-                articleProse(annotation.text, style: WorkspaceText.noteAnnotation)
-                if let source = normalized(annotation.source) {
-                    Text("来源：" + source)
-                        .vosFont(WorkspaceText.caption)
-                        .foregroundStyle(palette.tertiaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            }
+            let style = isReply ? WorkspaceText.noteBody : WorkspaceText.noteAnnotation
+            if let text {
+                editField(isReply ? "回应" : "批注", text: text, id: editID, style: style)
+            } else {
+                articleProse(annotation.text, style: style)
+            }
+            if !isReply, let source = normalized(annotation.source) {
+                Text("来源：" + source)
+                    .vosFont(WorkspaceText.caption)
+                    .foregroundStyle(palette.tertiaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(WorkspaceMetrics.containerPadding)
         .padding(.leading, 8)
@@ -529,7 +619,7 @@ struct MaterialNoteReadingView: View {
                 .accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("AI 批注" + (Self.annotationKindLabel(annotation.kind).map { "，" + $0 } ?? ""))
+        .accessibilityLabel(isReply ? "回应" : "AI 批注" + (Self.annotationKindLabel(annotation.kind).map { "，" + $0 } ?? ""))
     }
 
     private func annotationTint(_ kind: String) -> WorkspacePalette.NoteTint {
@@ -559,44 +649,48 @@ struct MaterialNoteReadingView: View {
     /// 一块板的组件渲染。引用块（todo/claim/quote）解析到实时记录；目标
     /// 不存在的引用降级显示模型写下的文字；未知 kind 以降级卡片呈现。
     @ViewBuilder
-    private func blockView(_ block: NoteBlock, noteID: String, markers: [String: Int]) -> some View {
+    private func blockView(_ block: NoteBlock, noteID: String, markers: [String: Int], draft: Binding<NoteBlock>?) -> some View {
         switch block.kind {
         case "todo":
-            todoBlockView(block)
+            todoBlockView(block, draft: draft)
         case "claim":
-            claimBlockView(block)
+            claimBlockView(block, draft: draft)
         case "quote":
-            quoteBlockView(block)
+            quoteBlockView(block, draft: draft)
         case "insight":
-            insightBlockView(block)
+            insightBlockView(block, draft: draft)
         case "callout":
-            calloutBlockView(block)
+            calloutBlockView(block, draft: draft)
         default:
             if let paragraphs = block.paragraphs, !paragraphs.isEmpty || block.heading != nil {
-                textBlockView(block, noteID: noteID, markers: markers)
+                textBlockView(block, noteID: noteID, markers: markers, draft: draft)
             } else {
-                unknownBlockView(block)
+                unknownBlockView(block, draft: draft)
             }
         }
     }
 
     @ViewBuilder
-    private func textBlockView(_ block: NoteBlock, noteID: String, markers: [String: Int]) -> some View {
+    private func textBlockView(_ block: NoteBlock, noteID: String, markers: [String: Int], draft: Binding<NoteBlock>?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let heading = normalized(block.heading) {
+            if normalized(block.heading) != nil || (draft != nil && block.heading != nil) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     RoundedRectangle(cornerRadius: 1)
                         .fill(palette.warning.opacity(0.4))
                         .frame(width: 3, height: 14 * vosLayoutScale(textScale))
                         .accessibilityHidden(true)
-                    articleProse(heading, style: WorkspaceText.noteSectionTitle)
-                        .accessibilityAddTraits(.isHeader)
+                    if let draft, let heading = Binding(draft.heading) {
+                        editField("小标题", text: heading, id: block.id + ".heading", style: WorkspaceText.noteSectionTitle)
+                    } else if let heading = normalized(block.heading) {
+                        articleProse(heading, style: WorkspaceText.noteSectionTitle)
+                            .accessibilityAddTraits(.isHeader)
+                    }
                 }
             }
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(Array((block.paragraphs ?? []).enumerated()), id: \.offset) { index, paragraph in
                     let anchor = MaterialNoteDisplay.paragraphAnchor(block, index)
-                    paragraphView(paragraph, anchor: anchor, markers: markers)
+                    paragraphView(paragraph, anchor: anchor, markers: markers, draft: draft.flatMap { Binding($0.paragraphs) }?[index])
                         .id(anchor)
                         .modifier(readingPositionProbe(anchor, noteID: noteID))
                 }
@@ -605,7 +699,7 @@ struct MaterialNoteReadingView: View {
     }
 
     @ViewBuilder
-    private func todoBlockView(_ block: NoteBlock) -> some View {
+    private func todoBlockView(_ block: NoteBlock, draft: Binding<NoteBlock>?) -> some View {
         if let actionID = block.actionID, let action = model.sourcePageIndex.allAction(for: actionID), action.validity == "current", action.state != "dismissed" {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Button {
@@ -640,7 +734,7 @@ struct MaterialNoteReadingView: View {
     }
 
     @ViewBuilder
-    private func claimBlockView(_ block: NoteBlock) -> some View {
+    private func claimBlockView(_ block: NoteBlock, draft: Binding<NoteBlock>?) -> some View {
         if let claimID = block.claimID, let claim = model.sourcePageIndex.claim(for: claimID), claim.validity == "current", claim.reviewState != "rejected" {
             VStack(alignment: .leading, spacing: 5) {
                 articleProse(claim.statement)
@@ -657,35 +751,46 @@ struct MaterialNoteReadingView: View {
     }
 
     @ViewBuilder
-    private func quoteBlockView(_ block: NoteBlock) -> some View {
-        if let quote = normalized(block.quote) ?? normalized(block.text) {
+    private func quoteBlockView(_ block: NoteBlock, draft: Binding<NoteBlock>?) -> some View {
+        if let quote = normalized(block.quote) ?? normalized(block.text) ?? (draft?.wrappedValue.text != nil ? "" : nil) {
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1)
                     .fill(palette.secondaryText.opacity(0.25))
                     .frame(width: 2)
                     .accessibilityHidden(true)
-                articleProse(quote, color: palette.secondaryText)
+                if block.quote == nil, let draft, let text = Binding(draft.text) {
+                    editField("引文", text: text, id: block.id + ".text", color: palette.secondaryText)
+                } else {
+                    articleProse(quote, color: palette.secondaryText)
+                }
             }
             .padding(.leading, 2)
         }
     }
 
     @ViewBuilder
-    private func insightBlockView(_ block: NoteBlock) -> some View {
-        if annotationsVisible, let annotation = block.annotation {
+    private func insightBlockView(_ block: NoteBlock, draft: Binding<NoteBlock>?) -> some View {
+        if (annotationsVisible || draft != nil), let annotation = block.annotation {
             VStack(alignment: .leading, spacing: 6) {
                 if let title = normalized(annotation.title) ?? normalized(block.titleOverride) {
                     articleProse(title, style: WorkspaceText.sectionTitle)
                 }
-                annotationView(annotation)
+                annotationView(annotation, text: draft.flatMap { Binding($0.annotation) }?.text,
+                               editID: block.id + ".annotation")
             }
         }
     }
 
     @ViewBuilder
-    private func calloutBlockView(_ block: NoteBlock) -> some View {
-        if let text = normalized(block.text) ?? normalized(block.titleOverride) {
-            articleProse(text)
+    private func calloutBlockView(_ block: NoteBlock, draft: Binding<NoteBlock>?) -> some View {
+        if let text = normalized(block.text) ?? normalized(block.titleOverride) ?? (draft?.wrappedValue.text != nil ? "" : nil) {
+            Group {
+                if let draft, let text = Binding(draft.text) {
+                    editField("正文", text: text, id: block.id + ".text")
+                } else {
+                    articleProse(text)
+                }
+            }
                 .padding(WorkspaceMetrics.containerPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(markTint(block.tone).fill, in: RoundedRectangle(cornerRadius: WorkspaceMetrics.controlRadius))
@@ -694,13 +799,17 @@ struct MaterialNoteReadingView: View {
 
     /// 引用失效或未知组件的降级卡片：保留模型写下的文字，不丢内容。
     @ViewBuilder
-    private func unknownBlockView(_ block: NoteBlock) -> some View {
-        if let text = normalized(block.titleOverride) ?? normalized(block.text) ?? normalized(block.quote) {
+    private func unknownBlockView(_ block: NoteBlock, draft: Binding<NoteBlock>?) -> some View {
+        if let text = normalized(block.titleOverride) ?? normalized(block.text) ?? normalized(block.quote) ?? (draft?.wrappedValue.text != nil ? "" : nil) {
             VStack(alignment: .leading, spacing: 4) {
                 if !block.kind.isEmpty {
                     Text("AI 的 " + block.kind).vosFont(WorkspaceText.caption).foregroundStyle(palette.tertiaryText)
                 }
-                articleProse(text)
+                if normalized(block.titleOverride) == nil, let draft, let text = Binding(draft.text) {
+                    editField("正文", text: text, id: block.id + ".text")
+                } else {
+                    articleProse(text)
+                }
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -760,8 +869,83 @@ struct MaterialNoteReadingView: View {
                 .foregroundStyle(palette.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            noteActions
+            noteControls
         }
+    }
+
+    private var noteControls: some View {
+        HStack(spacing: 8) {
+            if editing == nil, let note = display?.note {
+                Button {
+                    readingSelection.clear()
+                    model.materialNoteEdits[note.expressionKey] = MaterialNoteEditDraft(base: note)
+                } label: {
+                    Label("编辑", systemImage: "pencil")
+                }
+                .buttonStyle(.workspaceQuietCompact)
+                .accessibilityLabel("编辑笔记")
+                .accessibilityIdentifier("note.edit")
+            }
+            if editing == nil { noteActions }
+        }
+    }
+
+    private func editControls(_ draft: MaterialNoteEditDraft) -> some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 10) {
+                if let failure = draft.failure {
+                    Text(failure).vosFont(WorkspaceText.meta).foregroundStyle(palette.danger)
+                } else {
+                    Label("编辑笔记", systemImage: "pencil")
+                        .vosFont(WorkspaceText.meta)
+                        .foregroundStyle(palette.secondaryText)
+                }
+                Spacer(minLength: 8)
+                Button("取消") { finishEditing(draft) }
+                    .buttonStyle(.workspaceQuietCompact)
+                    .disabled(draft.saving)
+                Button("保存") { Task { await saveEdit(draft) } }
+                    .buttonStyle(.workspacePrimary)
+                    .keyboardShortcut("s", modifiers: .command)
+                    .accessibilityIdentifier("note.edit.save")
+                    .disabled(!draft.canSave)
+            }
+            .frame(maxWidth: materialReadingWidth ?? WorkspaceMetrics.pageWidth)
+            .padding(.horizontal, WorkspaceMetrics.pagePadding)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+        }
+        .background(palette.canvas)
+    }
+
+    private func saveEdit(_ draft: MaterialNoteEditDraft) async {
+        guard draft.canSave else { return }
+        draft.saving = true
+        draft.failure = nil
+        defer { draft.saving = false }
+        do {
+            guard let store = model.store else { throw VoiceOSError("资料库尚未打开") }
+            let saved = try await store.editMaterialNote(draft.materialNote(), replacing: draft.base)
+            if positionKey == saved.expressionKey {
+                let next = MaterialNoteDisplay(note: saved, isCurrent: display?.isCurrent ?? false)
+                if let anchor = next.readingAnchors.last(where: { probeBox.reached.contains($0) }) {
+                    MaterialNoteReadingPosition.record(anchor, for: saved.expressionKey, noteID: saved.id)
+                }
+                resetReadingProbes()
+                display = next
+            }
+            model.materialNoteRows[saved.expressionKey] = saved
+            finishEditing(draft)
+            model.materialNoteDidSave()
+        } catch {
+            draft.failure = error.localizedDescription
+        }
+    }
+
+    private func finishEditing(_ draft: MaterialNoteEditDraft) {
+        focusedEditField = nil
+        model.materialNoteEdits[draft.base.expressionKey] = nil
     }
 
     private var noteActions: some View {
@@ -777,12 +961,13 @@ struct MaterialNoteReadingView: View {
                 }
                 Divider()
             }
-            Button("编辑笔记…") { editing = display?.note }
-            Button(annotationsVisible ? "隐藏 AI 批注" : "显示 AI 批注") {
+            Button(annotationsVisible ? "隐藏回应与批注" : "显示回应与批注") {
                 annotationsVisible.toggle()
             }
-            Button("重新整理笔记") { retry() }
-                .disabled(noteState == .generating || waitsForMaterialReview)
+            if !isLegacyCombinedNote {
+                Button("重新整理笔记") { retry() }
+                    .disabled(noteState == .generating || waitsForMaterialReview)
+            }
         } label: {
             Image(systemName: "ellipsis.circle")
                 .vosFont(WorkspaceText.meta.size)
@@ -799,7 +984,8 @@ struct MaterialNoteReadingView: View {
 
     private var metaText: String {
         var parts = [source.recordingSubtitle]
-        if memberIDs.count > 1 { parts.append("本次表达 \(memberIDs.count) 段") }
+        let recordingCount = memberRecords.filter { $0.origin == "user" }.count
+        if recordingCount > 1 { parts.append("本次表达 \(recordingCount) 段") }
         if let key = display?.note.expressionKey {
             parts.append((model.noteReadingStates[key] ?? .unread).noteLabel)
         }
@@ -873,8 +1059,10 @@ struct MaterialNoteReadingView: View {
                 .foregroundStyle(palette.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("重新整理") { retry() }
-                .buttonStyle(.workspaceQuietCompact)
+            if !isLegacyCombinedNote {
+                Button("重新整理") { retry() }
+                    .buttonStyle(.workspaceQuietCompact)
+            }
         }
     }
 
@@ -1109,12 +1297,18 @@ struct MaterialNoteReadingView: View {
                 if let title = validHistory?.sourceTitles[id] {
                     Button {
                         sidebar?.wrappedValue = nil
-                        openHistoryNote?(id)
+                        openHistoryNote?(id, validHistory?.sourceExpressionKeys?[id])
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: "doc.text")
-                            Text(title).fixedSize(horizontal: false, vertical: true)
-                                .multilineTextAlignment(.leading)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(title).fixedSize(horizontal: false, vertical: true)
+                                    .multilineTextAlignment(.leading)
+                                if let date = validHistory?.sourceDates?[id] {
+                                    Text(date.formatted(.dateTime.year().month().day()))
+                                        .vosFont(WorkspaceText.caption).foregroundStyle(palette.secondaryText)
+                                }
+                            }
                             Spacer(minLength: 0)
                             Image(systemName: "arrow.up.right")
                                 .accessibilityHidden(true)
@@ -1174,7 +1368,8 @@ struct MaterialNoteReadingView: View {
         guard openHistoryNote != nil, let root = model.libraryRoot else { return }
         guard let displayed = display, displayed.isCurrent, let store = model.store else { return }
         let key = historyReadKey
-        let cached = NoteHistoryResult.read(root: root, sourceID: source.id)
+        let cached = NoteHistoryResult.read(root: root, sourceID: displayed.note.id)
+            ?? NoteHistoryResult.read(root: root, sourceID: source.id)
         if let cached, cached.noteID == displayed.note.id,
            await historyVersionsMatch(cached, store: store),
            key == historyReadKey, !Task.isCancelled {
@@ -1224,22 +1419,37 @@ struct MaterialNoteReadingView: View {
             let query = [articleTitle(displayed.note.note), displayed.note.note.lead,
                          String(NoteHistoryMemory.body(displayed.note.note).prefix(2000))]
                 .compactMap { $0 }.joined(separator: "\n")
-            let documents = try await memory.recalledDocuments(query: query)
+            let matches = try await memory.recall(query: query)
+            var documentIDs: [String] = []
+            var excerpts: [String: [String]] = [:]
+            for match in matches {
+                guard let id = match.document_id,
+                      let text = match.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { continue }
+                if excerpts[id] == nil { documentIDs.append(id) }
+                if excerpts[id]?.contains(text) != true { excerpts[id, default: []].append(text) }
+            }
             let candidates = try await store.recentMaterialNotes(limit: nil).filter {
                 $0.id != displayed.note.id && NoteHistoryMemory.canIndex($0, catalog: indexed)
             }
             let byDocument = Dictionary(uniqueKeysWithValues: candidates.map { (NoteHistoryMemory.documentID($0), $0) })
             var evidence: [NoteHistoryEvidence] = []
-            for document in documents {
-                guard let prior = byDocument[document] else { continue }
+            var sourceDates: [String: Date] = [:]
+            var sourceExpressionKeys: [String: String] = [:]
+            let currentStart = NoteHistoryMemory.recordingDates(displayed.note, catalog: indexed).min()
+            let baseSet = Set(baseIDs)
+            for document in documentIDs {
+                guard let prior = byDocument[document], let facts = excerpts[document] else { continue }
                 let ids = NoteHistoryMemory.members(prior)
-                guard let sourceID = ids.first(where: { indexed[$0]?.speaker == "user" }) ?? ids.first,
-                      Set(baseIDs).isDisjoint(with: ids) else { continue }
-                let body = NoteHistoryMemory.body(prior.note)
-                guard !body.isEmpty else { continue }
-                let date = ids.compactMap { indexed[$0]?.expressedDate }.min()
-                    .map { $0.formatted(date: .numeric, time: .omitted) } ?? ""
-                evidence.append(.init(sourceID: sourceID, title: prior.note.title, date: date, text: body))
+                guard let sourceID = ids.first(where: { indexed[$0]?.origin == "user" }) ?? ids.first,
+                      baseSet.isDisjoint(with: ids), sourceExpressionKeys[sourceID] == nil else { continue }
+                let dates = NoteHistoryMemory.recordingDates(prior, catalog: indexed)
+                if let currentStart, let latest = dates.max(), latest >= currentStart { continue }
+                let date = dates.min()
+                sourceDates[sourceID] = date
+                sourceExpressionKeys[sourceID] = prior.expressionKey
+                evidence.append(.init(sourceID: sourceID, title: prior.note.title,
+                                      date: date?.formatted(date: .numeric, time: .omitted) ?? "",
+                                      text: facts.joined(separator: "\n\n")))
                 revisions[prior.expressionKey] = prior.id
                 usedRecords.formUnion(ids)
             }
@@ -1268,8 +1478,9 @@ struct MaterialNoteReadingView: View {
             }
             try Task.checkCancellation()
             let result = NoteHistoryResult(noteID: snapshot.noteID, sourceNoteIDs: revisions, sourceTitles: titles,
-                                           recordVersions: versions, annotations: annotations)
-            try result.save(root: root, sourceID: source.id)
+                                           recordVersions: versions, annotations: annotations,
+                                           sourceDates: sourceDates, sourceExpressionKeys: sourceExpressionKeys)
+            try result.save(root: root, sourceID: displayed.note.id)
             historyResult = result
             if annotations.isEmpty {
                 historyNotice = model.noteHistorySyncing ? "历史记忆正在同步，稍后可以再回看。" : "没有找到值得补充的前情。"
@@ -1293,7 +1504,7 @@ struct MaterialNoteReadingView: View {
     @MainActor
     private func load() async {
         let key = readKey
-        let result = await model.materialNoteForDisplay(sourceID: source.id)
+        let result = await model.materialNoteForDisplay(sourceID: source.id, expressionKey: expressionKey)
         guard key == readKey, !Task.isCancelled else { return }
         loadedOnce = true
         if let result {
@@ -1318,9 +1529,16 @@ struct MaterialNoteReadingView: View {
     }
 
     @MainActor
+    private var independentKey: String {
+        VoiceOSStore.materialNoteExpressionKey(model.independentNoteMemberIDs(sourceID: source.id))
+    }
+
     private func requestNote() async {
-        guard !waitsForMaterialReview else { return }
-        await model.requestMaterialNote(sourceID: source.id)
+        guard expressionKey == nil || expressionKey == independentKey, !waitsForMaterialReview else { return }
+        let existing = await model.materialNoteForDisplay(sourceID: source.id)
+        if existing == nil || existing?.isCurrent == false && existing?.note.expressionKey == independentKey {
+            await model.requestMaterialNote(sourceID: source.id)
+        }
         guard !Task.isCancelled else { return }
         requested = true
     }

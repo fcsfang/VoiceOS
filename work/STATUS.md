@@ -1,5 +1,13 @@
 # 项目状态
 
+- 2026-12-13 AI 交付校验修复 #299 已合入主线，签名日常版已启动验证。见[任务卡](tasks/20261213-assistant-startup/TASK.md)。
+
+- 2026-12-08 独立录制成篇与带日期的历史引用已合入主线并发布到本机日常版，云端召回待验。见[任务卡](tasks/20261208-recording-note-continuation/TASK.md)。
+
+- 2026-12-07 笔记原位编辑已在签名候选验证，见[任务卡](tasks/20261207-inline-note-editing/TASK.md)。
+
+- 2026-12-07 笔记可直接编辑和日常版替换，见[任务卡](tasks/20261207-note-editing/TASK.md)。
+
 - 2026-12-04 日常版已更新至主线应用提交 `56202999`，签名校验通过。纳入分段直写与正文深化（#286）、笔记阶段恢复（#288）、财务配对和币种口径（#287）。升级前后 schema 91、材料 361、笔记 50，实际启动后已载入笔记。
 
 
@@ -41,8 +49,10 @@
 ## 集成与日常版
 
 - 已集成的产品基线含笔记目录、统一侧栏及全库历史批注。架构治理 A01–A71 已集成到 `main`。合并时的验证见[项目进展](PROGRESS.md)及[治理任务卡](tasks/20261128-architecture-governance/TASK.md)。
-- 主线财务基线包含账单导入、资产、现金计划、目标与财务入口和笔记阅读状态。SQLite schema 91，资料迁移包格式 62。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
-- 已集成可视化、阅读和录音续跑改动。已安装签名日常版，入口为 `dist/VoiceOS.app`。更新前后核对了 374 份材料和 52 篇笔记的 ID，数据库完整性检查通过。新版实测长笔记可往返滚动，仍有偶发长停顿。
+- 主线财务基线包含账单导入、资产、现金计划、目标与财务入口和笔记阅读状态。SQLite schema 92，资料迁移包格式 62。版本定义分别在 [Database](../Sources/VoiceOSCore/Database.swift) 和 [PortablePackage](../Sources/VoiceOSCore/PortablePackage.swift)。
+- 本机签名日常版包含 #299 的启动修复，入口为 `dist/VoiceOS.app`。
+
+- 主线 `a72aec49` 已集成行内回应、笔记原位编辑、主题退场及 SVG 配图。
 
 ## 最近发布
 
