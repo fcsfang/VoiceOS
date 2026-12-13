@@ -1,6 +1,6 @@
 # 项目状态
 
-- [收支页分渠道月报](tasks/20261213-finance-statements/TASK.md) PR #310 审阅中。
+- [收支页分渠道月报](tasks/20261213-finance-statements/TASK.md) 已通过 PR #310 合入 99268d4a，日常版已更新。
 - [快速记账与动态总览](tasks/20261213-finance-quick/TASK.md) 已通过 PR #305 合入 c326fdda，签名日常版已更新。
 - [财务看板重做](tasks/20261213-finance-dashboard/TASK.md) 已开草稿 PR #308，等待审阅。
 - 2026-12-13 [发薪前现金流与固定支出核对](tasks/20261213-finance-payday/TASK.md) 已通过 #303 合入 fc2aab90，签名日常版已更新。
