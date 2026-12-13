@@ -79,6 +79,7 @@ public enum FinanceCashFlowGap: Equatable, Sendable {
     case salaryUnconfirmed(eventID: String, eventName: String)
     case dueDayClamped(eventID: String, month: String, dayOfMonth: Int, placedDay: String)
     case foreignCurrencyEvents(count: Int)
+    case ledgerCurrencyMismatch(ledgerCurrency: String)
     case scenarioItemOutsideWindow(itemID: String, day: String)
 }
 

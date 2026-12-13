@@ -59,6 +59,10 @@ public struct FinanceAllocationBreakdown: Equatable, Sendable {
 }
 
 public enum FinanceAllocation {
+    static func eligibleCashAccounts(in accounts: [FinanceAccount]) -> [FinanceAccount] {
+        accounts.filter { $0.status == .active && $0.kind == .cash && $0.currency == FinanceLedger.currency }
+    }
+
     /// 可分配资金 = 已核对现金 − 待付账单 − 近期必要生活费 − 尚未单独隔离的应急储备。
     /// 同一 boundBillID 的多来源预留只占一次，金额取最大的一条，宁可多留也不制造假缺口。
     /// emergencyFundExcludedFromBalance 为真表示起算余额已经排除应急储备，此时不再扣减。
@@ -66,7 +70,7 @@ public enum FinanceAllocation {
                                  latest: [String: FinanceBalanceObservation],
                                  reservations: [FinanceReservation],
                                  emergencyFundExcludedFromBalance: Bool = false) -> FinanceAllocationBreakdown {
-        let cashAccounts = accounts.filter { $0.status == .active && $0.kind == .cash }
+        let cashAccounts = eligibleCashAccounts(in: accounts)
         let observed = cashAccounts.compactMap { latest[$0.id] }
         let cashCents = observed.isEmpty ? nil : observed.reduce(Int64(0)) { $0 + $1.amountCents }
 

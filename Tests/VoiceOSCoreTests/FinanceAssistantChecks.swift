@@ -154,6 +154,34 @@ final class FinanceAssistantChecks: XCTestCase {
         XCTAssertEqual(noCash.gaps, [.noCashAccounts])
     }
 
+    func testForeignCashDoesNotFundLedgerReservationsOrRunway() async throws {
+        let store = try await openStore()
+        let cash = try await store.createFinanceAccount(name: "美元现金", kind: .cash, currency: "USD")
+        _ = try await store.recordFinanceBalanceObservation(accountID: cash.id, day: "2026-11-30",
+                                                            amountCents: 100_000)
+        _ = try await store.createFinanceReservation(kind: .bill, amountCents: 20_000,
+                                                     coverage: .init(startDay: "2026-12-05"), source: .manual)
+        _ = try await store.importFinanceCSV("""
+            transaction_id,date,kind,amount,category
+            expense,2026-11-04,expense,-400.00,餐饮
+            """)
+        _ = try await store.setFinanceTransactionNecessity(transactionID: "expense", necessity: .necessary)
+
+        let allocation = try await store.financeAssistantAllocatable()
+        XCTAssertEqual(allocation.currency, FinanceLedger.currency)
+        XCTAssertEqual(allocation.billCents, 20_000)
+        XCTAssertNil(allocation.allocatableCents)
+        XCTAssertTrue(allocation.cashBalances.isEmpty)
+        XCTAssertEqual(allocation.gaps, [
+            .otherCurrencyAccountsExcluded(currencies: ["USD"], usedCurrency: FinanceLedger.currency),
+            .noCashAccounts
+        ])
+        let runway = try await store.financeAssistantRunway(referenceMonth: "2026-11", sampleMonthCount: 1)
+        XCTAssertNil(runway.runwayMonths)
+        XCTAssertTrue(runway.cashObservationIDs.isEmpty)
+        XCTAssertEqual(runway.gaps, allocation.gaps)
+    }
+
     func testRunwayDividesCheckedCashByNecessarySpendSamples() async throws {
         let store = try await openStore()
         let card = try await store.createFinanceAccount(name: "工资卡", kind: .cash)

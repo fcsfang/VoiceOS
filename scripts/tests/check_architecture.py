@@ -9,6 +9,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 RULES = (
     (
+        (Path("Sources/VoiceOSApp/FinanceMoney.swift"),),
+        re.compile(r'\bcase\s+"CNY"\s*:\s*(?:return\s+)?"人民币"'),
+        "Finance currency display names belong in",
+    ),
+    (
         (Path("Sources/VoiceOSCore/SQLiteConnection.swift"),),
         re.compile(r"\bimport\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?CSQLite\b"),
         "CSQLite belongs in",

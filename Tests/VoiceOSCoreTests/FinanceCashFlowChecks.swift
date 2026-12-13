@@ -417,6 +417,44 @@ final class FinanceCashFlowChecks: XCTestCase {
         })
     }
 
+    func testForeignForecastUsesOnlyMatchingBalancesAndEvents() async throws {
+        let store = try await openStore()
+        let usd = try await store.createFinanceAccount(name: "美元现金", kind: .cash, currency: "USD")
+        let cny = try await store.createFinanceAccount(name: "人民币现金", kind: .cash)
+        for account in [usd, cny] {
+            _ = try await store.recordFinanceBalanceObservation(accountID: account.id, day: "2026-12-02",
+                                                                amountCents: 100_000)
+        }
+        _ = try await store.importFinanceCSV("""
+            transaction_id,date,kind,amount,category
+            expense,2026-12-05,expense,-10.00,订阅
+            """)
+        try await store.setFinanceMonthSettings(month: "2026-12", budgetCents: 15_000, savingsGoalCents: 5_000)
+        let subscription = try await store.createFinanceRecurringEvent(FinanceRecurringEventDraft(
+            name: "美元订阅", kind: .subscription, direction: .expense, amountCents: 1_000,
+            currency: "USD", dayOfMonth: 5, startDay: "2026-12-01"))
+
+        let day = try timestamp("2026-12-04T00:00:00Z")
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let foreignInput = try await store.financeCashFlowInput(currency: " usd ", asOf: day, timeZone: zone)
+        let foreign = FinanceCashFlow.forecast(foreignInput)
+        XCTAssertTrue(foreignInput.actuals.isEmpty)
+        XCTAssertTrue(foreignInput.monthSettings.isEmpty)
+        XCTAssertEqual(foreign.openingBalanceCents, 100_000)
+        let foreignEntries = foreign.days.flatMap(\.entries)
+        XCTAssertEqual(foreignEntries.map(\.eventID), [subscription.id])
+        XCTAssertEqual(foreignEntries.map(\.status), [.planned])
+        XCTAssertTrue(foreign.gaps.contains(.ledgerCurrencyMismatch(ledgerCurrency: FinanceLedger.currency)))
+        XCTAssertNil(foreign.monthSummaries.first?.budgetCents)
+
+        let ledgerInput = try await store.financeCashFlowInput(asOf: day, timeZone: zone)
+        let ledger = FinanceCashFlow.forecast(ledgerInput)
+        XCTAssertEqual(ledgerInput.actuals.map(\.transactionID), ["expense"])
+        XCTAssertEqual(ledger.monthSummaries.first?.budgetCents, 15_000)
+        XCTAssertEqual(ledger.monthSummaries.first?.savingsGoalCents, 5_000)
+        XCTAssertTrue(ledger.gaps.contains(.foreignCurrencyEvents(count: 1)))
+    }
+
     func testBudgetAndSavingsAreReadoutOnly() async throws {
         let fixture = try await figure6Fixture(includeSettings: false)
         let baseForecast = FinanceCashFlow.forecast(fixture.input)

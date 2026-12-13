@@ -43,7 +43,7 @@ struct FinanceCashFlowPlanView: View {
     }
 
     init(model: ControlCenter, amountHidden: Bool,
-         currency: String = "CNY",
+         currency: String = FinanceLedger.currency,
          openAssets: (() -> Void)? = nil) {
         _model = ObservedObject(wrappedValue: model)
         self.amountHidden = amountHidden
@@ -773,6 +773,8 @@ struct FinanceCashFlowPlanView: View {
                 + cashFlowDayLabel(placedDay) + " 推演。"
         case .foreignCurrencyEvents(let count):
             return "另有 \(count) 条非 " + currency + " 周期款项，未计入本次推演。"
+        case .ledgerCurrencyMismatch(let ledgerCurrency):
+            return "实收实付与预算以 " + ledgerCurrency + " 记账，本次只按 " + currency + " 余额和款项推演。"
         case .scenarioItemOutsideWindow(let itemID, let day):
             let name = scenarioItems.first { $0.id == itemID }?.name
             let label = name.map { "「" + $0 + "」" } ?? "情景项"

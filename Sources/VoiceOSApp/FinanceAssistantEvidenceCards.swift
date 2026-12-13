@@ -133,7 +133,7 @@ struct FinanceAssistantSpendDeltaCard: View {
                 tint: palette.text)
             FinanceAssistantStatColumn(
                 label: "差额",
-                value: financeAssistantSignedMoney(report.deltaCents, hidden: amountHidden),
+                value: FinanceMoney.signedCurrencyText(cents: report.deltaCents, hidden: amountHidden),
                 tint: deltaTint(report.deltaCents))
         }
         .padding(.horizontal, WorkspaceMetrics.rowInset)
@@ -209,7 +209,7 @@ struct FinanceAssistantSpendDeltaCard: View {
                         .vosFont(WorkspaceText.body)
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(financeAssistantSignedMoney(item.deltaCents, hidden: amountHidden))
+                    Text(FinanceMoney.signedCurrencyText(cents: item.deltaCents, hidden: amountHidden))
                         .vosFont(WorkspaceText.body, monospacedDigit: true)
                         .foregroundStyle(deltaTint(item.deltaCents))
                         .lineLimit(1)
@@ -307,7 +307,7 @@ struct FinanceAssistantAllocatableCard: View {
     private func facts(_ report: FinanceAllocatableReport, currency: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             FinanceAssistantFactRow(label: "主币种",
-                                    value: report.currency.map(financeAssistantCurrencyLabel)
+                                    value: report.currency.map(FinanceMoney.currencyLabel)
                                         ?? "未设置")
             FinanceAssistantFactRow(label: "已核对现金", value: report.cashCents.map {
                 financeAssistantMoney($0, currency: currency, hidden: amountHidden)
@@ -865,12 +865,6 @@ func financeAssistantMoney(_ cents: Int64, currency: String = "CNY", hidden: Boo
     FinanceMoney.currencyText(cents: cents, currency: currency, hidden: hidden)
 }
 
-func financeAssistantSignedMoney(_ cents: Int64, currency: String = "CNY", hidden: Bool) -> String {
-    guard !hidden else { return FinanceMoney.hiddenText }
-    let body = FinanceMoney.currencyText(cents: cents, currency: currency, hidden: false)
-    return cents > 0 ? "+" + body : body
-}
-
 func financeAssistantPercent(_ value: Decimal, hidden: Bool) -> String {
     guard !hidden else { return FinanceMoney.hiddenText }
     var percent = value * 100
@@ -924,7 +918,7 @@ func financeAssistantGapText(_ gap: FinanceAssistantGap) -> String {
     case .periodWithoutTransactions(let range):
         return "该期没有交易，未按零处理（" + financeAssistantRangeText(range) + "）"
     case .noCashAccounts:
-        return "没有进行中的现金账户"
+        return "没有可用于计算的" + FinanceMoney.currencyLabel(FinanceLedger.currency) + "现金账户"
     case .cashBalanceUnchecked:
         return "现金余额待核对"
     case .cashAccountsMissingObservation(let accountIDs):
@@ -951,17 +945,5 @@ func financeAssistantGoalGapText(_ gap: FinanceGoalGap) -> String {
     case .noIncludedAccounts: return "尚未选择计入账户"
     case .missingAccountBalances: return "计入账户缺当前余额"
     @unknown default: return "未知目标缺口"
-    }
-}
-
-func financeAssistantCurrencyLabel(_ code: String) -> String {
-    switch code {
-    case "CNY": return "人民币"
-    case "USD": return "美元"
-    case "EUR": return "欧元"
-    case "JPY": return "日元"
-    case "HKD": return "港币"
-    case "GBP": return "英镑"
-    default: return code
     }
 }

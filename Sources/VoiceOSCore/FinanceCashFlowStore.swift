@@ -2,7 +2,7 @@ import Foundation
 
 extension VoiceOSStore {
     /// 只读组装：现金账户余额、周期款项、已入账交易与月设置 → 纯函数输入。
-    public func financeCashFlowInput(currency: String = "CNY",
+    public func financeCashFlowInput(currency: String = FinanceLedger.currency,
                                      horizon: FinanceCashFlowHorizon = .month,
                                      asOf: Date = Date(),
                                      timeZone: TimeZone = .current) throws -> FinanceCashFlowInput {
@@ -62,22 +62,26 @@ extension VoiceOSStore {
         }
         let events = try financeRecurringEvents().filter { $0.status == .active }
         var actuals: [FinanceCashFlowActual] = []
-        for month in FinanceCashFlow.months(spanning: openingDay, through: endDay) {
-            for transaction in try financeCountedTransactions(inMonth: month)
-            where transaction.kind != .transfer && transaction.day <= endDay {
-                let name = (transaction.detail?.isEmpty == false ? transaction.detail! : transaction.category)
-                actuals.append(FinanceCashFlowActual(
-                    transactionID: transaction.transactionID, day: transaction.day, name: name,
-                    kind: transaction.kind,
-                    amountCents: Int64(clamping: transaction.amountCents.magnitude)))
-            }
-        }
         var monthSettings: [FinanceCashFlowMonthSetting] = []
-        for month in FinanceCashFlow.months(spanning: windowStartDay, through: endDay) {
-            let settings = try financeMonthSettings(month: month)
-            monthSettings.append(FinanceCashFlowMonthSetting(month: month,
-                                                             budgetCents: settings?.budgetCents,
-                                                             savingsGoalCents: settings?.savingsGoalCents))
+        if normalizedCurrency == FinanceLedger.currency {
+            for month in FinanceCashFlow.months(spanning: openingDay, through: endDay) {
+                for transaction in try financeCountedTransactions(inMonth: month)
+                where transaction.kind != .transfer && transaction.day <= endDay {
+                    let name = (transaction.detail?.isEmpty == false ? transaction.detail! : transaction.category)
+                    actuals.append(FinanceCashFlowActual(
+                        transactionID: transaction.transactionID, day: transaction.day, name: name,
+                        kind: transaction.kind,
+                        amountCents: Int64(clamping: transaction.amountCents.magnitude)))
+                }
+            }
+            for month in FinanceCashFlow.months(spanning: windowStartDay, through: endDay) {
+                let settings = try financeMonthSettings(month: month)
+                monthSettings.append(FinanceCashFlowMonthSetting(month: month,
+                                                                 budgetCents: settings?.budgetCents,
+                                                                 savingsGoalCents: settings?.savingsGoalCents))
+            }
+        } else {
+            gaps.append(.ledgerCurrencyMismatch(ledgerCurrency: FinanceLedger.currency))
         }
         return FinanceCashFlowInput(currency: normalizedCurrency, openingDay: openingDay,
                                     openingBalanceCents: openingBalanceCents, horizon: horizon,

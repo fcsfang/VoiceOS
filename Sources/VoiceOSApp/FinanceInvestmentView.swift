@@ -128,7 +128,7 @@ struct FinanceInvestmentView: View {
     }
 
     private func currencyHeader(_ currency: String) -> some View {
-        Text(investmentCurrencyLabel(currency) + " · " + currency)
+        Text(FinanceMoney.currencyLabel(currency) + " · " + currency)
             .vosFont(WorkspaceText.caption.size, weight: .semibold)
             .foregroundStyle(palette.tertiaryText)
             .padding(.horizontal, WorkspaceMetrics.rowInset)
@@ -223,7 +223,7 @@ struct FinanceInvestmentView: View {
     }
 
     private func accountAccessibilityLabel(_ position: FinanceInvestmentPosition) -> String {
-        var parts = [position.accountName, "投资账户", investmentCurrencyLabel(position.currency)]
+        var parts = [position.accountName, "投资账户", FinanceMoney.currencyLabel(position.currency)]
         if let cents = position.portfolioValueCents {
             parts.append("组合价值 " + investmentMoney(cents: cents, currency: position.currency,
                                                     hidden: amountHidden))
@@ -273,7 +273,7 @@ struct FinanceInvestmentView: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(position.accountName)
                 .vosFont(WorkspaceText.rowTitle)
-            WorkspaceBadge(text: investmentCurrencyLabel(position.currency), tone: .neutral)
+            WorkspaceBadge(text: FinanceMoney.currencyLabel(position.currency), tone: .neutral)
             Spacer(minLength: 12)
             if let day = position.valuationDay {
                 Text("估值日 " + day)
@@ -299,13 +299,13 @@ struct FinanceInvestmentView: View {
             factRow("费用", investmentMoney(cents: position.feeCents,
                                          currency: position.currency, hidden: amountHidden))
             factRow("累计盈亏", position.cumulativePnlCents.map {
-                investmentSignedMoney(cents: $0, currency: position.currency, hidden: amountHidden)
+                FinanceMoney.signedCurrencyText(cents: $0, currency: position.currency, hidden: amountHidden)
             } ?? "暂不计算")
             factRow("已实现盈亏", position.realizedPnlCents.map {
-                investmentSignedMoney(cents: $0, currency: position.currency, hidden: amountHidden)
+                FinanceMoney.signedCurrencyText(cents: $0, currency: position.currency, hidden: amountHidden)
             } ?? "待补")
             factRow("未实现盈亏", position.unrealizedPnlCents.map {
-                investmentSignedMoney(cents: $0, currency: position.currency, hidden: amountHidden)
+                FinanceMoney.signedCurrencyText(cents: $0, currency: position.currency, hidden: amountHidden)
             } ?? "待补")
             factRow("累计比例", position.cumulativeBps.map {
                 amountHidden ? FinanceMoney.hiddenText : investmentPercentText($0)
@@ -826,7 +826,7 @@ private struct InvestmentCurrencySummary: View {
     @State private var detailsExpanded = false
 
     var body: some View {
-        WorkspaceSettingsCard(title: "投资组合 · " + investmentCurrencyLabel(group.currency),
+        WorkspaceSettingsCard(title: "投资组合 · " + FinanceMoney.currencyLabel(group.currency),
                               subtitle: subtitle) {
             hero
             WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
@@ -901,7 +901,7 @@ private struct InvestmentCurrencySummary: View {
                        tint: palette.text)
             statColumn(label: "累计盈亏",
                        text: group.cumulativePnlCents.map {
-                           investmentSignedMoney(cents: $0, currency: group.currency, hidden: hidden)
+                           FinanceMoney.signedCurrencyText(cents: $0, currency: group.currency, hidden: hidden)
                        } ?? "暂不计算",
                        tint: pnlTint(group.cumulativePnlCents))
         }
@@ -1531,7 +1531,7 @@ private struct FinanceInvestmentChart: View {
 
     private func axisText(_ value: Double) -> String {
         let cents = Int64(value.rounded())
-        let symbol = currency == "CNY" ? "¥" : currency + " "
+        let symbol = FinanceMoney.currencySymbol(currency)
         let negative = cents < 0
         let magnitude = cents.magnitude
         let yuan = magnitude / 100
@@ -1567,22 +1567,6 @@ private struct FinanceInvestmentChart: View {
 }
 
 // MARK: - 文案与格式
-
-private func investmentCurrencyLabel(_ code: String) -> String {
-    switch code {
-    case "CNY": "人民币"
-    case "USD": "美元"
-    case "EUR": "欧元"
-    case "JPY": "日元"
-    case "HKD": "港币"
-    case "GBP": "英镑"
-    case "CHF": "瑞士法郎"
-    case "AUD": "澳元"
-    case "CAD": "加元"
-    case "SGD": "新加坡元"
-    default: code
-    }
-}
 
 private func investmentKindLabel(_ kind: FinanceInvestmentActivityKind) -> String {
     switch kind {
@@ -1631,12 +1615,6 @@ private func investmentDayLabel(_ day: String) -> String {
 
 private func investmentMoney(cents: Int64, currency: String, hidden: Bool) -> String {
     FinanceMoney.currencyText(cents: cents, currency: currency, hidden: hidden)
-}
-
-private func investmentSignedMoney(cents: Int64, currency: String, hidden: Bool) -> String {
-    guard !hidden else { return FinanceMoney.hiddenText }
-    let body = FinanceMoney.currencyText(cents: cents, currency: currency, hidden: false)
-    return cents > 0 ? "+" + body : body
 }
 
 private func investmentPercentText(_ bps: Int) -> String {

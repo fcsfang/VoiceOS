@@ -112,7 +112,7 @@ public struct FinanceAssistantCashBalance: Codable, Equatable, Sendable {
 }
 
 public struct FinanceAllocatableReport: Codable, Equatable, Sendable {
-    /// 主币种，与首页一致优先 CNY；没有活动账户时为 nil。
+    /// 与首页相同的账本币种；没有活动账户时为 nil。
     public let currency: String?
     public let cashCents: Int64?
     public let billCents: Int64
@@ -406,28 +406,26 @@ extension VoiceOSStore {
     public func financeAssistantAllocatable() throws -> FinanceAllocatableReport {
         let accounts = try financeAccounts()
         let active = accounts.filter { $0.status == .active }
-        var latest: [String: FinanceBalanceObservation] = [:]
-        for account in active {
-            if let observation = try latestFinanceBalanceObservation(accountID: account.id) {
-                latest[account.id] = observation
-            }
-        }
         let reservations = try financeReservations()
-        let groups = FinanceNetWorth.breakdown(accounts: accounts, latest: latest)
-        let currency = groups.first(where: { $0.currency == "CNY" })?.currency ?? groups.first?.currency
-        guard let currency else {
+        guard !active.isEmpty else {
             return FinanceAllocatableReport(currency: nil, cashCents: nil, billCents: 0, livingCostCents: 0,
                                             emergencyFundCents: 0, allocatableCents: nil, cashBalances: [],
                                             reservationIDs: reservations.map(\.id).sorted(), dataDay: nil,
                                             gaps: [.noCashAccounts, .cashBalanceUnchecked])
         }
+        let currency = FinanceLedger.currency
         var gaps: [FinanceAssistantGap] = []
         let excluded = Set(active.map(\.currency)).sorted().filter { $0 != currency }
         if !excluded.isEmpty {
             gaps.append(.otherCurrencyAccountsExcluded(currencies: excluded, usedCurrency: currency))
         }
-        let scoped = accounts.filter { $0.currency == currency }
-        let cashAccounts = scoped.filter { $0.status == .active && $0.kind == .cash }
+        let cashAccounts = FinanceAllocation.eligibleCashAccounts(in: accounts)
+        var latest: [String: FinanceBalanceObservation] = [:]
+        for account in cashAccounts {
+            if let observation = try latestFinanceBalanceObservation(accountID: account.id) {
+                latest[account.id] = observation
+            }
+        }
         let balances = cashAccounts.compactMap { account -> FinanceAssistantCashBalance? in
             guard let observation = latest[account.id] else { return nil }
             return FinanceAssistantCashBalance(accountID: account.id, accountName: account.name,
@@ -435,7 +433,7 @@ extension VoiceOSStore {
                                                amountCents: observation.amountCents)
         }.sorted { $0.accountID < $1.accountID }
         let missing = cashAccounts.filter { latest[$0.id] == nil }.map(\.id).sorted()
-        let allocation = FinanceAllocation.breakdown(accounts: scoped, latest: latest, reservations: reservations)
+        let allocation = FinanceAllocation.breakdown(accounts: cashAccounts, latest: latest, reservations: reservations)
         if cashAccounts.isEmpty {
             gaps.append(.noCashAccounts)
         } else if balances.isEmpty {

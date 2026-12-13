@@ -192,7 +192,7 @@ struct FinanceAssetsDetailView: View {
                 WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("净资产 · " + financeCurrencyLabel(group.currency))
+                Text("净资产 · " + FinanceMoney.currencyLabel(group.currency))
                     .vosFont(WorkspaceText.meta)
                     .foregroundStyle(palette.secondaryText)
                 if hasAnyObservation(currency: group.currency) {
@@ -307,7 +307,7 @@ struct FinanceAssetsDetailView: View {
                         if index > 0 {
                             WorkspaceListDivider().padding(.horizontal, WorkspaceMetrics.rowInset)
                         }
-                        Text(financeCurrencyLabel(group.currency) + " · " + group.currency)
+                        Text(FinanceMoney.currencyLabel(group.currency) + " · " + group.currency)
                             .vosFont(WorkspaceText.meta)
                             .foregroundStyle(palette.secondaryText)
                             .padding(.horizontal, WorkspaceMetrics.rowInset)
@@ -457,7 +457,7 @@ struct FinanceAssetsDetailView: View {
     }
 
     private func currencyHeader(_ currency: String) -> some View {
-        Text(financeCurrencyLabel(currency) + " · " + currency)
+        Text(FinanceMoney.currencyLabel(currency) + " · " + currency)
             .vosFont(WorkspaceText.caption.size, weight: .semibold)
             .foregroundStyle(palette.tertiaryText)
             .padding(.horizontal, WorkspaceMetrics.rowInset)
@@ -584,7 +584,7 @@ struct FinanceAssetsDetailView: View {
 
     private func accountSubtitle(_ account: FinanceAccount, observation: FinanceBalanceObservation?) -> String {
         let kind = financeAccountKindLabel(account.kind)
-        let currency = financeCurrencyLabel(account.currency)
+        let currency = FinanceMoney.currencyLabel(account.currency)
         if let observation {
             return "\(kind) · \(currency) · 最近核对 \(observation.day) · "
                 + financeBalanceSourceLabel(observation.source)
@@ -603,7 +603,7 @@ struct FinanceAssetsDetailView: View {
     private func accountAccessibilityLabel(_ account: FinanceAccount,
                                            observation: FinanceBalanceObservation?) -> String {
         var parts = [account.name, financeAccountKindLabel(account.kind),
-                     financeCurrencyLabel(account.currency)]
+                     FinanceMoney.currencyLabel(account.currency)]
         if let observation {
             parts.append(accountAmountText(account, observation: observation))
             parts.append("最近核对 " + observation.day)
@@ -657,7 +657,7 @@ struct FinanceAssetsDetailView: View {
         let observation = latest[account.id]
         return VStack(alignment: .leading, spacing: 6) {
             factRow("类型", financeAccountKindLabel(account.kind))
-            factRow("币种", financeCurrencyLabel(account.currency) + " · " + account.currency)
+            factRow("币种", FinanceMoney.currencyLabel(account.currency) + " · " + account.currency)
             factRow("最近核对", observation?.day ?? "—")
             factRow("最近余额", observation.map {
                 money(account.kind == .liability
@@ -1058,22 +1058,6 @@ struct FinanceAssetsDetailView: View {
             formError = "归档失败：" + error.localizedDescription
         }
         action = .idle
-    }
-}
-
-private func financeCurrencyLabel(_ code: String) -> String {
-    switch code {
-    case "CNY": "人民币"
-    case "USD": "美元"
-    case "EUR": "欧元"
-    case "JPY": "日元"
-    case "HKD": "港币"
-    case "GBP": "英镑"
-    case "CHF": "瑞士法郎"
-    case "AUD": "澳元"
-    case "CAD": "加元"
-    case "SGD": "新加坡元"
-    default: code
     }
 }
 
