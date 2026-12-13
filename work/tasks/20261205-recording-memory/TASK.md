@@ -1,9 +1,9 @@
 ---
-status: in_progress
+status: in_review
 started: 2026-12-05
 updated: 2026-12-13
 branch: codex/recording-memory-integration-20261213
-pr: -
+pr: 300
 owner: main-session
 ---
 
