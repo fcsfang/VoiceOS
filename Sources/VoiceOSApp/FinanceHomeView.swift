@@ -19,12 +19,12 @@ enum BoardInk {
 
 extension View {
     func boardCard() -> some View {
-        padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
+        padding(WorkspaceMetrics.cardPadding).frame(maxWidth: .infinity, alignment: .topLeading)
             .background(BoardInk.paper, in: RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.055)))
     }
     func figure(_ size: CGFloat = 15) -> some View {
-        font(.system(size: size, weight: .semibold, design: .rounded)).monospacedDigit()
+        vosFont(size / AppTextSize.standard.scale, weight: .semibold, design: .rounded, monospacedDigit: true)
             .lineLimit(1).minimumScaleFactor(0.6)
     }
 }
@@ -130,12 +130,12 @@ struct BoardHeading: View {
     var action: () -> Void
     var body: some View {
         HStack {
-            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(title).vosFont(WorkspaceText.rowTitle)
             Spacer()
             Button(action: action) {
                 HStack(spacing: 4) {
                     if !link.isEmpty { Text(link).font(.callout) }
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                    Image(systemName: "chevron.right").vosFont(WorkspaceText.caption.size, weight: .semibold)
                 }.foregroundStyle(.secondary)
             }.buttonStyle(.plain).accessibilityLabel(link.isEmpty ? "查看\(title)" : link)
         }
@@ -157,16 +157,16 @@ struct WealthBanner: View {
         let debt = rows.filter { $0.account.kind == .liability }
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("净资产").font(.system(size: 15, weight: .semibold))
+                Text("净资产").vosFont(WorkspaceText.rowTitle)
                 Text(currency).font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 3)
                     .background(.white.opacity(0.13), in: Capsule())
                 Spacer()
                 if linked && data.groups.count > 1 { Text("另有其他币种").font(.callout) }
-                if linked { Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .medium)) }
+                if linked { Image(systemName: "arrow.up.right").vosFont(13, weight: .medium) }
             }
             Text(complete ? FinanceMoney.currencyText(cents: group?.netWorthCents ?? 0, currency: currency, hidden: hidden) : "待核对")
                 .figure(hidden || !complete ? 30 : 44).frame(height: 56)
-            Text(status(rows)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.77))
+            Text(status(rows)).vosFont(WorkspaceText.caption).foregroundStyle(.white.opacity(0.77))
             Rectangle().fill(.white.opacity(0.18)).frame(height: 1).padding(.vertical, 15)
             HStack(spacing: 12) {
                 metric("现金", cash, BoardInk.mint)
@@ -174,7 +174,7 @@ struct WealthBanner: View {
                 metric("待还总额", debt, Color(red: 1, green: 0.75, blue: 0.5))
             }
         }
-        .foregroundStyle(.white).padding(.horizontal, 24).padding(.vertical, 20)
+        .foregroundStyle(.white).padding(.horizontal, WorkspaceMetrics.contentPadding).padding(.vertical, WorkspaceMetrics.cardPadding)
         .background { BanknoteLines() }.clipShape(RoundedRectangle(cornerRadius: 20))
         .contentShape(Rectangle())
     }
@@ -192,7 +192,7 @@ struct WealthBanner: View {
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Circle().fill(tint).frame(width: 7, height: 7)
-                Text(label).font(.system(size: 13)).foregroundStyle(.white.opacity(0.84))
+                Text(label).vosFont(WorkspaceText.meta).foregroundStyle(.white.opacity(0.84))
             }
             Text(values.count == rows.count && !data.holdings.isEmpty
                  ? FinanceMoney.currencyText(cents: values.reduce(0,+), currency: currency, hidden: hidden) : "—")

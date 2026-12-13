@@ -112,7 +112,7 @@ struct MonthlyFinanceView: View {
                         if item == .ledger { month = currentMonth }
                         tab = item
                     } label: {
-                        Text(item.rawValue).font(.system(size: 14, weight: tab == item ? .bold : .medium))
+                        Text(item.rawValue).vosFont(13, weight: tab == item ? .bold : .medium)
                             .foregroundStyle(tab == item ? Color.primary : Color.secondary)
                             .padding(.vertical, 10).padding(.horizontal, 3)
                             .overlay(alignment: .bottom) {

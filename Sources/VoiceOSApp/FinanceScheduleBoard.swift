@@ -69,11 +69,11 @@ private struct ScheduledRow: View {
     }
     var body: some View {
         HStack(spacing: 11) {
-            Text(String(title.prefix(1))).font(.system(size: 15, weight: .bold))
+            Text(String(title.prefix(1))).vosFont(WorkspaceText.rowTitle.size, weight: .bold)
                 .frame(width: 34, height: 34).foregroundStyle(title.contains("美团") ? Color.black : .white)
                 .background(color, in: RoundedRectangle(cornerRadius: 11))
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 14, weight: .medium)).lineLimit(1).help(title)
+                Text(title).vosFont(13, weight: .medium).lineLimit(1).help(title)
                 Text(boardDate(row.day) + (row.status == .estimated ? " · 预估" : ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
