@@ -1,5 +1,6 @@
 # 项目状态
 
+- [笔记阅读增强](tasks/20261213-note-reading/TASK.md) PR #312 审阅中。
 - [收支页分渠道月报](tasks/20261213-finance-statements/TASK.md) PR #310 审阅中。
 - [快速记账与动态总览](tasks/20261213-finance-quick/TASK.md) 已通过 PR #305 合入 c326fdda，签名日常版已更新。
 - [财务看板重做](tasks/20261213-finance-dashboard/TASK.md) 已开草稿 PR #308，等待审阅。

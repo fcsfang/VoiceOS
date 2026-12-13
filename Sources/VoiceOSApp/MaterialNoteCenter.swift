@@ -133,12 +133,44 @@ extension ControlCenter {
             // 新笔记立刻进入首页缓存，生成后第一次返回首页就能用笔记标题渲染。
             if let saved { materialNoteRows[VoiceOSStore.materialNoteExpressionKey(memberIDs)] = saved }
             if saved != nil { materialNotePresence[sourceID] = true }
-            if saved != nil { materialNoteDidSave() }
+            if let saved {
+                materialNoteDidSave()
+                analyzeReading(saved)
+            }
             materialNoteStates[sourceID] = saved == nil ? .failed("材料在生成期间有变化，请重试") : .idle
         } catch is CancellationError {
             materialNoteStates[sourceID] = .idle
         } catch {
             materialNoteStates[sourceID] = .failed(Self.materialNoteFailureMessage(error))
+        }
+    }
+
+    func restoreReadingGuide(_ note: StoredMaterialNote) async {
+        guard let store, readingGuides[note.id] == nil else { return }
+        do {
+            if let guide = try await store.readingGuide(for: note.id), readingGuides[note.id] == nil {
+                readingGuides[note.id] = guide
+            }
+        } catch {
+            readingFailures[note.id] = "无法读取保存的重点和路标，可重新分析"
+        }
+    }
+
+    func analyzeReading(_ note: StoredMaterialNote) {
+        guard let store, let port = textModels?.note else {
+            readingFailures[note.id] = "请先在设置中配置文本模型"
+            return
+        }
+        guard readingAnalyses.insert(note.id).inserted else { return }
+        readingFailures[note.id] = nil
+        Task {
+            defer { readingAnalyses.remove(note.id) }
+            do {
+                let guide = try await store.analyzeReading(note, using: port)
+                readingGuides[note.id] = guide
+            } catch {
+                readingFailures[note.id] = Self.materialNoteFailureMessage(error)
+            }
         }
     }
 

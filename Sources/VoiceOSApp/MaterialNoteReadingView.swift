@@ -60,17 +60,14 @@ private struct MaterialNoteDisplay: Equatable {
     let blocks: [NoteBlock]
     let readingAnchors: [String]
 
+    let passages: [NoteReadingPassage]
+
     init(note: StoredMaterialNote, isCurrent: Bool) {
         self.note = note
         self.isCurrent = isCurrent
         blocks = NoteBoardAdapting.blocks(for: note.note)
-        readingAnchors = ["note.title"] + blocks.flatMap { block in
-            (block.paragraphs ?? []).indices.map { Self.paragraphAnchor(block, $0) }
-        }
-    }
-
-    static func paragraphAnchor(_ block: NoteBlock, _ index: Int) -> String {
-        "note.b.\(block.id).p\(index)"
+        passages = NoteReadingPassage.passages(in: note.note)
+        readingAnchors = ["note.title"] + passages.map(\.anchor)
     }
 }
 
@@ -157,6 +154,12 @@ struct MaterialNoteReadingView: View {
     @State private var historySelection: String?
     private var historyPresented: Bool { sidebar?.wrappedValue == .history }
     @State private var readingSelection = NoteReadingSelection()
+    @State private var readerOpen = false
+    @State private var currentPassage = 0
+    @State private var focusedPassage: String?
+    @State private var viewportHeight: CGFloat = 0
+    @AppStorage("voiceos.note.reading.highlights") private var highlights = true
+    @AppStorage("voiceos.note.reading.signs") private var signs = true
     @State private var articlePosition = ScrollPosition(edge: .top)
 
     private var catalog: [String: SourceRecord] { model.sourcePageIndex.recordsByID }
@@ -240,6 +243,15 @@ struct MaterialNoteReadingView: View {
     }
 
     private func articleScroll(history: [NoteHistoryAnnotation], backToNotes: (() -> Void)?) -> some View {
+        VStack(spacing: 0) {
+            if readerOpen, editing == nil, let display, !display.passages.isEmpty {
+                readingToolbar(display)
+            }
+            scrollBody(history: history, backToNotes: backToNotes)
+        }
+    }
+
+    private func scrollBody(history: [NoteHistoryAnnotation], backToNotes: (() -> Void)?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: WorkspaceMetrics.sectionGap) {
                 if let backToNotes {
@@ -259,8 +271,20 @@ struct MaterialNoteReadingView: View {
             .padding(.top, materialReader ? 16 : WorkspaceMetrics.pagePadding)
             .padding(.bottom, WorkspaceMetrics.pagePadding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            .coordinateSpace(name: "readingArticle")
+            .padding(.vertical, focusedPassage == nil ? 0 : viewportHeight / 2)
         }
         .scrollPosition($articlePosition)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in
+            probeBox.scrollY = y
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            viewportHeight = height
+        }
+        .onScrollPhaseChange { old, phase in
+            if phase != .idle { probeBox.snap?.cancel() }
+            else if old != .animating { settleReading() }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let editing { editControls(editing) }
         }
@@ -312,9 +336,25 @@ struct MaterialNoteReadingView: View {
             }
         } message: { _ in Text("生成成功后，新笔记将成为阅读页显示的版本。") }
         .task(id: positionRestoreKey) { await restoreReadingPositionIfNeeded() }
-        .onChange(of: display?.note.id) { readingSelection.clear() }
+        .task(id: display?.note.id) {
+            guard let note = display?.note else { return }
+            await model.restoreReadingGuide(note)
+        }
+        .onChange(of: activeGuide != nil) { _, available in
+            if available { readerOpen = true }
+        }
+        .onChange(of: display?.note.id) {
+            readingSelection.clear()
+            currentPassage = 0
+            focusedPassage = nil
+            readerOpen = activeGuide != nil
+        }
+        .onChange(of: editing != nil) { _, editing in
+            if editing { endFocus() }
+        }
         .onDisappear {
             readingSelection.clear()
+            probeBox.snap?.cancel()
             probeBox.pendingSave?.cancel()
             probeBox.pendingSave = nil
             recordReadingPosition()
@@ -324,6 +364,102 @@ struct MaterialNoteReadingView: View {
     private var editingDisplay: MaterialNoteDisplay? {
         guard let editing, editing.base.id != display?.note.id else { return display }
         return MaterialNoteDisplay(note: editing.base, isCurrent: false)
+    }
+
+    private var activeGuide: NoteReadingGuide? {
+        guard let id = display?.note.id else { return nil }
+        return model.readingGuides[id]
+    }
+
+    private func readingToolbar(_ page: MaterialNoteDisplay) -> some View {
+        NoteReadingToolbar(passages: page.passages, current: currentPassage, guide: activeGuide,
+            busy: model.readingAnalyses.contains(page.note.id), failure: model.readingFailures[page.note.id],
+            focusing: focusedPassage != nil, highlights: $highlights, signs: $signs,
+            toggleFocus: {
+                if focusedPassage == nil { focus(closestPassage() ?? currentPassage) }
+                else { endFocus() }
+            }, jump: focus, analyze: { model.analyzeReading(page.note) }, close: closeReader)
+    }
+
+    private func closeReader() {
+        endFocus()
+        readerOpen = false
+    }
+
+    private func endFocus() {
+        probeBox.snap?.cancel()
+        guard focusedPassage != nil else { return }
+        let y = probeBox.scrollY - viewportHeight / 2
+        focusedPassage = nil
+        articlePosition.scrollTo(y: max(0, y))
+    }
+
+    private func closestPassage() -> Int? {
+        guard let passages = display?.passages else { return nil }
+        let center = probeBox.scrollY + (focusedPassage == nil ? viewportHeight / 2 : 0)
+        var closest: Int?
+        var distance = CGFloat.infinity
+        for (index, passage) in passages.enumerated() {
+            guard let rect = probeBox.frames[passage.anchor] else { continue }
+            let gap = max(0, rect.minY - center, center - rect.maxY)
+            if gap < distance { closest = index; distance = gap }
+        }
+        return closest
+    }
+
+    private func settleReading() {
+        guard readerOpen, editing == nil else { return }
+        probeBox.snap?.cancel()
+        probeBox.snap = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(170)) } catch { return }
+            guard !readingSelection.hasSelection, NSEvent.pressedMouseButtons == 0,
+                  let index = closestPassage(), let passage = display?.passages[index],
+                  let frame = probeBox.frames[passage.anchor] else { return }
+            currentPassage = index
+            guard focusedPassage != nil else { return }
+            if frame.height > viewportHeight || abs(frame.midY - probeBox.scrollY) > viewportHeight * 0.6 {
+                focusedPassage = passage.anchor
+            } else {
+                focus(index)
+            }
+        }
+    }
+
+    private func focus(_ index: Int) {
+        guard let passages = display?.passages, passages.indices.contains(index), editing == nil else { return }
+        let anchor = passages[index].anchor
+        guard let frame = probeBox.frames[anchor] else { return }
+        probeBox.snap?.cancel()
+        currentPassage = index
+        focusedPassage = anchor
+        // The extra half viewport at each end cancels the half-height offset.
+        let target = frame.minY + min(frame.height, viewportHeight) / 2
+        withAnimation(.easeInOut(duration: 0.23)) { articlePosition.scrollTo(y: target) }
+        scheduleReadingPosition()
+    }
+
+    private func passageText(_ text: String, anchor: String, marks: [MaterialNote.InlineMark] = [],
+                             evidence: MaterialNote.Anchor? = nil) -> some View {
+        let quotes = readerOpen && highlights ? activeGuide?.entries[anchor]?.quotes ?? [] : []
+        let active = focusedPassage == anchor
+        return NoteSelectableText(text: articleText(text, marks: marks, quotes: quotes),
+                                  selection: readingSelection,
+                                  sourceLabel: evidence.map { $0.spanID == nil ? "查看原文" : "查看这一段原文" },
+                                  openSource: evidence.flatMap { anchor in openSourceAnchor.map { open in { open(anchor) } } },
+                                  discuss: discussParagraph.map { discuss in { discuss(text) } },
+                                  focusPassage: focusedPassage == nil ? nil : {
+                                      if let index = display?.passages.firstIndex(where: { $0.anchor == anchor }) {
+                                          focus(index)
+                                      }
+                                  })
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(NotePassageFocus(active: active, dim: focusedPassage != nil && !active, marked: !quotes.isEmpty || !marks.isEmpty))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("readingArticle")) } action: { frame in
+                probeBox.frames[anchor] = frame
+                if active, let index = display?.passages.firstIndex(where: { $0.anchor == anchor }) {
+                    focus(index)
+                }
+            }
     }
 
     // MARK: - 阅读位置
@@ -343,6 +479,9 @@ struct MaterialNoteReadingView: View {
     // scrolling settles to keep preferences updates out of active scrolling.
     @MainActor
     private final class NoteReadingProbeBox {
+        var scrollY: CGFloat = 0
+        var frames: [String: CGRect] = [:]
+        var snap: Task<Void, Never>?
         var reached: Set<String> = []
         var lastAnchor: String?
         var pendingSave: Task<Void, Never>?
@@ -371,7 +510,7 @@ struct MaterialNoteReadingView: View {
 
     private func recordReadingPosition() {
         guard hasRestored, editing == nil, let display,
-              let pick = display.readingAnchors.last(where: { probeBox.reached.contains($0) }),
+              let pick = focusedPassage ?? display.readingAnchors.last(where: { probeBox.reached.contains($0) }),
               pick != probeBox.lastAnchor else { return }
         probeBox.lastAnchor = pick
         MaterialNoteReadingPosition.record(pick, for: positionKey, noteID: display.note.id)
@@ -389,6 +528,7 @@ struct MaterialNoteReadingView: View {
         try? await Task.sleep(for: .milliseconds(120))
         guard !Task.isCancelled else { return }
         articlePosition.scrollTo(id: anchor, anchor: .top)
+        currentPassage = display.passages.firstIndex(where: { $0.anchor == anchor }) ?? 0
         probeBox.lastAnchor = anchor
         hasRestored = true
     }
@@ -428,7 +568,9 @@ struct MaterialNoteReadingView: View {
                     @Bindable var draft = editing
                     editField("导语", text: $draft.lead, id: "note.lead")
                 } else if let lead = normalized(display.note.note.lead) {
-                    articleProse(lead)
+                    passageText(lead, anchor: "note.lead")
+                        .id("note.lead")
+                        .modifier(readingPositionProbe("note.lead", noteID: display.note.id))
                 }
                 ForEach(editing?.blocks ?? display.blocks) { block in
                     blockView(block, noteID: display.note.id, markers: markers, draft: editableBlock(block.id))
@@ -505,12 +647,7 @@ struct MaterialNoteReadingView: View {
                         editField("正文段落", text: draft.text, id: anchor)
                             .padding(.trailing, evidence != nil && openSourceAnchor != nil ? 28 : 0)
                     } else {
-                        NoteSelectableText(text: articleText(paragraph.text, marks: paragraph.marks ?? []),
-                                           selection: readingSelection,
-                                           sourceLabel: evidence.map { $0.spanID == nil ? "查看原文" : "查看这一段原文" },
-                                           openSource: evidence.flatMap { anchor in openSourceAnchor.map { open in { open(anchor) } } },
-                                           discuss: discussParagraph.map { discuss in { discuss(paragraph.text) } })
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        passageText(paragraph.text, anchor: anchor, marks: paragraph.marks ?? [], evidence: evidence)
                             .modifier(NoteEvidenceControl(evidence: evidence, open: openSourceAnchor))
                             .background {
                                 if selected {
@@ -683,13 +820,14 @@ struct MaterialNoteReadingView: View {
                         editField("小标题", text: heading, id: block.id + ".heading", style: WorkspaceText.noteSectionTitle)
                     } else if let heading = normalized(block.heading) {
                         articleProse(heading, style: WorkspaceText.noteSectionTitle)
+                            .opacity(focusedPassage == nil ? 1 : 0.48)
                             .accessibilityAddTraits(.isHeader)
                     }
                 }
             }
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(Array((block.paragraphs ?? []).enumerated()), id: \.offset) { index, paragraph in
-                    let anchor = MaterialNoteDisplay.paragraphAnchor(block, index)
+                    let anchor = NoteReadingPassage.anchor(block, index)
                     paragraphView(paragraph, anchor: anchor, markers: markers, draft: draft.flatMap { Binding($0.paragraphs) }?[index])
                         .id(anchor)
                         .modifier(readingPositionProbe(anchor, noteID: noteID))
@@ -824,7 +962,7 @@ struct MaterialNoteReadingView: View {
     }
 
     private func articleText(_ text: String, style: WorkspaceTextStyle = WorkspaceText.noteBody,
-                             color: Color? = nil, marks: [MaterialNote.InlineMark] = []) -> NSAttributedString {
+                             color: Color? = nil, marks: [MaterialNote.InlineMark] = [], quotes: [String] = []) -> NSAttributedString {
         let size = style.size * textScale
         let font = NSFont.systemFont(ofSize: size, weight: style.weight == .semibold ? .semibold : .regular)
         let paragraph = NSMutableParagraphStyle()
@@ -847,6 +985,17 @@ struct MaterialNoteReadingView: View {
                     attributed.addAttribute(.backgroundColor, value: NSColor(markTint(mark.tone).highlight), range: range)
                 }
                 search = found.upperBound..<text.endIndex
+            }
+        }
+        for quote in quotes {
+            guard let match = text.range(of: quote, options: .literal) else { continue }
+            let range = NSRange(match, in: text)
+            attributed.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue,
+                                      .underlineColor: NSColor(palette.noteAmber.ink)], range: range)
+            attributed.enumerateAttribute(.backgroundColor, in: range) { existing, part, _ in
+                if existing == nil {
+                    attributed.addAttribute(.backgroundColor, value: NSColor(palette.noteAmber.highlight), range: part)
+                }
             }
         }
         return attributed
@@ -876,6 +1025,18 @@ struct MaterialNoteReadingView: View {
     private var noteControls: some View {
         HStack(spacing: 8) {
             if editing == nil, let note = display?.note {
+                if display?.passages.isEmpty == false {
+                    Button {
+                        if readerOpen { closeReader() }
+                        else { readerOpen = true; currentPassage = closestPassage() ?? 0 }
+                    } label: {
+                        Image(systemName: readerOpen ? "book.fill" : "book")
+                    }
+                    .buttonStyle(.workspaceQuietCompact)
+                    .keyboardShortcut("r", modifiers: [.option, .shift])
+                    .accessibilityLabel("阅读增强")
+                    .help("阅读增强  ⌥⇧R")
+                }
                 Button {
                     readingSelection.clear()
                     model.materialNoteEdits[note.expressionKey] = MaterialNoteEditDraft(base: note)
@@ -938,6 +1099,9 @@ struct MaterialNoteReadingView: View {
             model.materialNoteRows[saved.expressionKey] = saved
             finishEditing(draft)
             model.materialNoteDidSave()
+            if model.readingGuides[draft.base.id] != nil || model.readingAnalyses.contains(draft.base.id) {
+                model.analyzeReading(saved)
+            }
         } catch {
             draft.failure = error.localizedDescription
         }
@@ -1269,7 +1433,11 @@ struct MaterialNoteReadingView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Button {
                 historySelection = annotation.id
-                articlePosition.scrollTo(id: annotation.paragraphID, anchor: .center)
+                if focusedPassage != nil, let index = display?.passages.firstIndex(where: { $0.anchor == annotation.paragraphID }) {
+                    focus(index)
+                } else {
+                    articlePosition.scrollTo(id: annotation.paragraphID, anchor: .center)
+                }
             } label: {
                 HStack(spacing: 8) {
                     historyIndex(number, selected: selected)
@@ -1468,7 +1636,7 @@ struct MaterialNoteReadingView: View {
                 .filter { !["todo", "claim", "quote", "insight", "callout"].contains($0.kind) }
                 .flatMap { block in
                     (block.paragraphs ?? []).enumerated().map { index, paragraph in
-                        NoteHistoryParagraph(id: MaterialNoteDisplay.paragraphAnchor(block, index), text: paragraph.text)
+                        NoteHistoryParagraph(id: NoteReadingPassage.anchor(block, index), text: paragraph.text)
                     }
                 }
             let annotations = try await port.historyAnnotations(paragraphs: paragraphs, evidence: evidence)
@@ -1524,6 +1692,7 @@ struct MaterialNoteReadingView: View {
     private func resetReadingProbes() {
         probeBox.pendingSave?.cancel()
         probeBox.pendingSave = nil
+        probeBox.snap?.cancel()
         probeBox.reached.removeAll()
         probeBox.lastAnchor = nil
     }
