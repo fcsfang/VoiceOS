@@ -30,7 +30,8 @@ def main():
     p.add_argument("--full", action="store_true", help="重放所选集合每一条完整音轨")
     p.add_argument("--cloud", action="store_true", help="仅向已配置服务发送三条内置虚构材料及其结果")
     p.add_argument("--repeat", type=int, default=1)
-    p.add_argument("--baseline", type=Path)
+    p.add_argument("--baseline", type=Path, help="明确指定对照报告，否则仅按相同范围寻找最近一次重放")
+    p.add_argument("--standalone", action="store_true", help="只测本次，不找对照")
     args = p.parse_args()
     if args.repeat < 1 or (args.command != "run" and (args.app or args.baseline or args.cloud or args.full or args.repeat != 1)):
         p.error("比较、重复与重放选项仅用于 run，轮数至少为 1")
@@ -38,6 +39,8 @@ def main():
     manifest = args.home / "cases.json"
     if args.command == "freeze":
         return freeze(args.library, manifest)
+    if args.standalone and args.baseline:
+        p.error("不能同时使用 --standalone 和 --baseline")
     base = json.loads(args.baseline.read_text()) if args.baseline else None
     if base is not None and (base.get("mode") != "run" or not base.get("scores") or not base.get("scope")):
         p.error("基线必须是 run 生成的 JSON 报告")
@@ -69,6 +72,16 @@ def main():
                                    wav=runs[0]["标准语音"].get("input"))
             report["models"] = [dict((k, r[k]) for k in ("model", "effort", "prompts", "provider", "backend") if k in r)
                                 for r in runs[0].values()]
+            if not args.standalone and not base:
+                for path in sorted(args.home.glob("run-*.json"), reverse=True):
+                    try:
+                        previous = json.loads(path.read_text())
+                    except (OSError, ValueError):
+                        continue
+                    if (isinstance(previous, dict) and previous.get("scope") == report["scope"]
+                            and previous.get("scores") and not previous.get("疑点")):
+                        base = previous
+                        break
     report["存量观察"].update(timing(args.library))
     markdown, issues = render(report, base)
     if base:

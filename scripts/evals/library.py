@@ -2,6 +2,7 @@
 import hashlib
 import json
 import sqlite3
+import subprocess
 from pathlib import Path
 
 LIBRARY = Path.home() / "Library/Application Support/VoiceOS"
@@ -49,6 +50,23 @@ def verified(root, row):
                 h.update(chunk)
         return h.hexdigest() == row["expected_hash"].lower()
     except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def silent(root, row):
+    """A failed decode, no frames, or a missing ffmpeg is never proof of silence."""
+    try:
+        cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-xerror", "-i", asset(root, row),
+               "-map", "0:a:0", "-f", "f32le", "-"]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            size = 0
+            for block in iter(lambda: process.stdout.read(1024*1024), b""):
+                size += len(block)
+                if block.count(b"\0") != len(block):
+                    process.terminate()
+                    return False
+            return process.wait() == 0 and size > 0
+    except (OSError, ValueError):
         return False
 
 
@@ -176,6 +194,7 @@ def audit(root, cases):
         good = sum(verified(root, r) for r in observed)
         if good < len(ids):
             result["疑点"].append(tag + " 原件待查")
+        silent_count = sum(not r["text"] and silent(root, r) for r in observed) if good == len(ids) else 0
         anchors = []
         current = 0
         for versions, note in notes:
@@ -192,6 +211,6 @@ def audit(root, cases):
                                             and a["quote"] in (rows[i]["text"] or "")
                                             and a.get("transcriptVersionID", versions[i]) == versions[i]))
         result["案例"].append(dict(代号=tag, 类别=c["group"], 分组=c["split"], 音轨=len(ids),
-                                   原件匹配=good, 有当前稿=sum(bool(r["text"]) for r in observed),
+                                   原件匹配=good, 全静音缺稿=silent_count, 有当前稿=sum(bool(r["text"]) for r in observed),
                                    当前版本笔记=current, 引用=len(anchors), 逐字定位=sum(anchors)))
     return result

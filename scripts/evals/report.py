@@ -67,7 +67,14 @@ def assess(report, base=None):
             review = value.get("review") or {}
             if any(review.get(k) is False for k in ("attributed", "faithful", "complete")):
                 issues.append(key+" 复核提示语义风险，尚未确认")
-    if base and report["scope"] != base["scope"]:
+    for row in report.get("案例", []):
+        if row["引用"] != row["逐字定位"]:
+            issues.append(row["代号"]+" 有引用不能定位")
+        if row["音轨"] - row["有当前稿"] > row.get("全静音缺稿", 0):
+            issues.append(row["代号"]+" 缺稿原因待查")
+    if report["存量观察"].get("同一行动多个已链接外部 ID"):
+        issues.append("同一行动存在多个外部链接，需核对")
+    if base and (report["scope"] != base["scope"] or report["疑点"] or base.get("疑点")):
         issues.append("比较条件不同，拒绝计算差值")
         base = None
     changes = {}
@@ -133,7 +140,11 @@ def render(report, base=None):
                   f'{total("有当前稿")} 条有当前稿，{total("当前版本笔记")} 篇版本对应的笔记，'
                   f'可定位引用 {total("逐字定位")}/{total("引用")}。无引用时未知。', "",
                   "逐字定位不证明语义正确。缺稿和引用不匹配的组如下。"]
-        lines.extend("- "+r["代号"] for r in rows if r["有当前稿"] != r["音轨"] or r["逐字定位"] != r["引用"])
+        for r in rows:
+            missing = r["音轨"] - r["有当前稿"]
+            unlocated = r["引用"] - r["逐字定位"]
+            if missing or unlocated:
+                lines.append(f'- {r["代号"]}　缺稿 {missing}，已证实全静音 {r.get("全静音缺稿", 0)}，未定位引用 {unlocated}')
     lines += ["", "## 日常库观察", "", "历史状态不参与候选打分。"]
     lines.extend(f"- {key}　{value}" for key, value in report["存量观察"].items())
     lines += ["", "## 未证实", "", "自然语音准确率、语义完整性、外部提醒送达、长期记忆更新、个人满意度及完整端到端成功率。"]
