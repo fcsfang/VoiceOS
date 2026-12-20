@@ -11,7 +11,7 @@ enum ProcessingMetrics {
         guard let root else { return }
         let interval = since?.duration(to: .now).components
         let timestamp = Date().timeIntervalSince1970
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "dev"
+        let build = Bundle.main.infoDictionary?["VoiceOSRevision"] as? String ?? "dev"
         writer.async {
             let file = root.appendingPathComponent("processing-metrics.jsonl")
             var event: [String: Any] = ["stage": stage, "status": status, "id": id.uuidString,

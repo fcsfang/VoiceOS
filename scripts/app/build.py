@@ -95,6 +95,12 @@ def assemble_bundle(app, semantic_model, signing_identity):
             generated_icon.replace(cached_icon)
     shutil.copy2(cached_icon, bundle_resources / 'AppIcon.icns')
     info = dict(CFBundleIdentifier='local.voiceos.app', CFBundleName='VoiceOS', CFBundleDisplayName='VoiceOS', CFBundleExecutable='VoiceOS', CFBundleIconFile='AppIcon', CFBundlePackageType='APPL', CFBundleShortVersionString='0.1.0', CFBundleVersion='1', LSMinimumSystemVersion='26.0', NSHighResolutionCapable=True, NSMicrophoneUsageDescription='VoiceOS 仅在你主动开始口述时录制麦克风，停止后封存原件并在本机转写；不会自动上传音频。', NSRemindersFullAccessUsageDescription='VoiceOS 在你明确选定的清单创建任务并回读完成状态；其他清单的任务不会读取或修改。')
+    if shutil.which('git') and (ROOT / '.git').exists():
+        revision = subprocess.run(['git', 'rev-parse', '--short=12', 'HEAD'], cwd=ROOT, capture_output=True, text=True)
+        if revision.returncode == 0:
+            dirty = subprocess.run(['git', 'status', '--porcelain', '--', 'Sources', 'scripts', 'Package.swift'],
+                                   cwd=ROOT, capture_output=True, text=True)
+            info['VoiceOSRevision'] = revision.stdout.strip() + ('+dirty' if dirty.stdout or dirty.returncode else '')
     if (ROOT / '.env').is_file(): info['VoiceOSModelConfigurationPath'] = str(ROOT / '.env')
     info['CFBundleURLTypes'] = [dict(CFBundleURLName='VoiceOS task', CFBundleURLSchemes=['voiceos'])]
     info['NSServices'] = [

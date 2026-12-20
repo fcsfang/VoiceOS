@@ -27,7 +27,7 @@ enum Evaluation {
             let hits = try await store.search(query: "青枫天文台", limit: 2)
             result["hits"] = Set(hits.map(\.refID)).intersection(Set(ids.prefix(2))).count
             result["empty"] = try await store.search(query: "红岩火山").isEmpty
-            guard let current = try await store.sources().first(where: { $0.id == ids[0] })?.transcriptVersionID else {
+            guard let current = try await store.sourceRecord(id: ids[0])?.transcriptVersionID else {
                 throw VoiceOSError("缺少待更正版本")
             }
             _ = try await store.correctTranscript(sourceID: ids[0], expectedVersionID: current, text: "青枫天文台要维护北侧棱镜。")
@@ -70,7 +70,7 @@ enum Evaluation {
                     }
                 }
             } catch { result["chainError"] = true }
-            let records = try await store.sources()
+            let records = try await store.sourceRecords(ids: [id])
             let catalog = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
             if let version = catalog[id]?.transcriptVersionID,
                MaterialNoteGating.unavailableReason(memberIDs: [id], catalog: catalog) == nil {
