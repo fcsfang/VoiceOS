@@ -66,7 +66,7 @@ def main():
             report["scope"] = dict(protocol=1, cases=digest(cases), system=platform.platform(),
                                    machine=subprocess.check_output(["sysctl", "-n", "hw.model"], text=True).strip(),
                                    plan=[args.full, args.cloud, args.repeat], inputs=list(runs[0]),
-                                   judge=digest([replay.PROBES, replay.SCRIPT,
+                                   judge=digest([Path(replay.__file__).read_text(), Path(launch.__file__).read_text(),
                                                  (replay.ROOT / "Sources/VoiceOSCheck/Evaluation.swift").read_text(),
                                                  (Path(__file__).parent / "report.py").read_text().split("def assess")[0]]),
                                    wav=runs[0]["标准语音"].get("input"))

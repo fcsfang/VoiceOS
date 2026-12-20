@@ -8,7 +8,7 @@ import unicodedata
 import wave
 from pathlib import Path
 
-from library import asset, connect, digest, fingerprint, sources, verified
+from library import asset, connect, digest, fingerprint, silent, sources, verified
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / ".build/debug/voiceos-check"
@@ -84,12 +84,14 @@ def real(root, case, index):
     row = rows[case["ids"][index]]
     if not verified(root, row):
         return dict(ok=False, reason="原件待查")
+    if not row["text"] and silent(root, row):
+        return dict(ok=True, silent=True)
     return speech(root, asset(root, row), row["duration"])
 
 
 def search():
     r = check("eval")
-    return dict(ok=r["integrity"] and r["empty"] and r["hits"] == 2, **r)
+    return dict(ok=r["integrity"] and r["empty"] and r["updated"] and r["hits"] == 2, **r)
 
 
 def writing(root, i):
@@ -113,7 +115,7 @@ def writing(root, i):
 def attempt(fn, *args):
     try:
         return fn(*args)
-    except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError, wave.Error) as exc:
+    except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError, wave.Error, EOFError, ZeroDivisionError) as exc:
         # Captured stderr can contain personal paths, service messages or source text.
         return dict(ok=False, reason=type(exc).__name__, code=getattr(exc, "returncode", None))
 

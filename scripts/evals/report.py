@@ -19,10 +19,12 @@ def metrics(runs):
         for name, r in trial.items():
             groups.setdefault(name, []).append(r)
     tasks = [r for k, items in groups.items() if k.startswith("表达") for r in items]
-    audio = [r for k, items in groups.items() if "-" in k for r in items]
+    audio = [r for k, items in groups.items() if "-" in k for r in items if not r.get("silent")]
     synth = groups["标准语音"]
     scores = {}
     for name, rows in groups.items():
+        if any(r.get("silent") for r in rows):
+            continue
         scores[name+" 执行成功率"] = [sum(x["ok"] for x in rows)/len(runs), "↑"]
     for name, rows in [("合成", synth), ("实录", audio)]:
         if rows and all(r["ok"] for r in rows):
@@ -86,7 +88,7 @@ def assess(report, base=None):
             delta = scores[k][0] - value
             changes[k] = delta
             if (direction == "↑" and delta < 0) or (direction == "↓" and delta > (0 if "CER" in k else value*.10)):
-                issues.append(k+" 退化，需复测")
+                issues.append(k+" 变化超过阈值，需复测")
     return list(dict.fromkeys(issues)), changes
 
 
@@ -101,7 +103,7 @@ def render(report, base=None):
     if runs:
         identities = list(dict.fromkeys(m.get("model", m.get("backend")) for m in report["models"] if m))
         lines += ["", "模型　"+" / ".join(identities)]
-        cases = list(runs[0])
+        cases = [k for k in runs[0] if not any(r[k].get("silent") for r in runs)]
         counts = [sum(run[k]["ok"] for run in runs) for k in cases]
         lines += ["", "## 隔离重放", "",
                   f"共 {len(cases)} 个不同任务，每项 {len(runs)} 轮。以下比例仅指技术执行，混合任务不代表产品成功率。",
@@ -119,13 +121,15 @@ def render(report, base=None):
                 prefix = f"- 第 {i} 轮 · {k}　"
                 if not r["ok"]:
                     lines.append(prefix+"未完成，"+r.get("reason", r.get("state", "未知")))
+                elif r.get("silent"):
+                    lines.append(prefix+"全静音，已核对输入，不计入转写重放")
                 elif "rtf" in r:
                     lines.append(prefix+f'音频 {r["duration"]} s，导入至转写命令结束 {r["seconds"]} s，RTF {r["rtf"]}'+
                                  (f'，编辑距离 {r["errors"]} / {r["chars"]} 字' if "chars" in r else ""))
                 elif "refresh" in r:
                     lines.append(prefix+f'启动到首次刷新 {r["refresh"]} ms，峰值 {r["peak"]} MiB，空闲 {r["idle"]} MiB，CPU {r["cpu"]}%')
                 elif "hits" in r:
-                    lines.append(prefix+f'前两项命中 {r["hits"]}/2，无匹配查询返回空集')
+                    lines.append(prefix+f'前两项命中 {r["hits"]}/2，无匹配查询返回空集，更正后旧词退出且新词命中')
                 else:
                     lines.append(prefix+f'待办匹配 {r["matched"]}，预期 {r["expected"]}，实际 {r["predicted"]}，笔记词项 {r["anchors"]}/{r["words"]}')
                     if r.get("review"):

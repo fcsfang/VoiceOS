@@ -27,6 +27,13 @@ enum Evaluation {
             let hits = try await store.search(query: "青枫天文台", limit: 2)
             result["hits"] = Set(hits.map(\.refID)).intersection(Set(ids.prefix(2))).count
             result["empty"] = try await store.search(query: "红岩火山").isEmpty
+            guard let current = try await store.sources().first(where: { $0.id == ids[0] })?.transcriptVersionID else {
+                throw VoiceOSError("缺少待更正版本")
+            }
+            _ = try await store.correctTranscript(sourceID: ids[0], expectedVersionID: current, text: "青枫天文台要维护北侧棱镜。")
+            let oldHits = try await store.search(query: "南侧镜片")
+            let newHits = try await store.search(query: "北侧棱镜")
+            result["updated"] = !oldHits.contains { $0.refID == ids[0] } && newHits.contains { $0.refID == ids[0] }
             result["integrity"] = try await store.integrityCheck()
         } else {
             guard let i = Int(args[1]), scenarios.indices.contains(i) else { throw VoiceOSError("未知案例") }
