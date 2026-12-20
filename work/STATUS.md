@@ -1,5 +1,7 @@
 # 项目状态
 
+- [VoiceOS 评估 v1](tasks/20261220-evals/TASK.md) 基于 201f6f8a 的四阶段首版已在本机验证，待交付审查。未发布日常应用。
+
 - [笔记阅读增强](tasks/20261213-note-reading/TASK.md) PR #312 审阅中。
 - [收支页分渠道月报](tasks/20261213-finance-statements/TASK.md) PR #310 审阅中。
 - [快速记账与动态总览](tasks/20261213-finance-quick/TASK.md) 已通过 PR #305 合入 c326fdda，签名日常版已更新。

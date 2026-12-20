@@ -62,6 +62,9 @@ extension ControlCenter {
             result[id] = processingTraces[id]?[stage]
         }
         let now = ContinuousClock.now
+        let measurementID = UUID()
+        let metricsRoot = libraryRoot
+        if !sources.isEmpty { ProcessingMetrics.record(metricsRoot, stage.rawValue, "running", id: measurementID) }
         let startedAt = Date()
         var started = processingTraces
         for id in sources {
@@ -74,6 +77,7 @@ extension ControlCenter {
         func finish(_ status: MaterialStageStatus) {
             guard !sources.isEmpty else { return }
             let ended = ContinuousClock.now
+            ProcessingMetrics.record(metricsRoot, stage.rawValue, String(describing: status), id: measurementID, since: now)
             var updated = processingTraces
             for id in sources {
                 if [.waiting, .unavailable, .running].contains(status) {

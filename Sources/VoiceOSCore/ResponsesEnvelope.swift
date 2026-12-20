@@ -1,14 +1,14 @@
 import Foundation
 
 /// Shared strict Responses envelope; payload validators remain purpose-specific.
-struct ResponsesEnvelope {
-    enum TerminalFailureDelivery { case rejected, typed }
+package struct ResponsesEnvelope {
+    package enum TerminalFailureDelivery { case rejected, typed }
     let status: ModelResponse.Status
-    let text: String?
+    package let text: String?
     let inputTokens: Int?
     let outputTokens: Int?
     var failureSummary: String? = nil
-    static func parse(_ data: Data, maxResponseBytes: Int = 262144, terminalFailureDelivery: TerminalFailureDelivery = .rejected) throws -> ResponsesEnvelope {
+    package static func parse(_ data: Data, maxResponseBytes: Int = 262144, terminalFailureDelivery: TerminalFailureDelivery = .rejected) throws -> ResponsesEnvelope {
         var knownInput: Int?, knownOutput: Int?
         do {
             guard data.count <= maxResponseBytes else { throw ModelPortFailure.rejected("响应超过 \(maxResponseBytes) 字节限制") }

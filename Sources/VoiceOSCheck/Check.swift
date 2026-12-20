@@ -9,6 +9,7 @@ struct Check {
         do {
             let args = Array(CommandLine.arguments.dropFirst())
             let usage = "usage: voiceos-check <read|board|note-status|search|import|import-personal-audio|ingest-podcast|task-context|transcribe|transcribe-qwen|export|restore> <data-dir> [arguments]\n       voiceos-check ax <dump|click|set-value|wait|scroll-to> --pid <pid> ..."
+            if args.first == "eval" { try await Evaluation.run(args); return }
             if args.first == "ax" {
                 try AXCommands.run(Array(args.dropFirst()))
                 return
