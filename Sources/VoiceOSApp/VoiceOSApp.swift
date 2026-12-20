@@ -1254,6 +1254,7 @@ final class ControlCenter: ObservableObject {
         guard store == nil, !starting else { return }
         starting = true
         defer { starting = false }
+        let initializationStart = ContinuousClock.now
         StartupTrace.mark("start.begin")
         startupIssue = ""
         do {
@@ -1299,6 +1300,7 @@ final class ControlCenter: ObservableObject {
             }
             await refresh(.full)
             StartupTrace.mark("start.refreshDone")
+            ProcessingMetrics.record(root, "启动刷新", "completed", since: initializationStart)
             await restoreTranscriptReviewFailures()
             do { if try await store.recoverRecordingFollowups() { await refresh(.full) } }
             catch { status = error.localizedDescription }

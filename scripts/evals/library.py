@@ -110,7 +110,35 @@ def freeze(root, output):
 
 def observe(db):
     one = lambda query: db.execute(query).fetchone()[0]
+    tasks = db.execute("""
+        SELECT a.intent_json, c.refs_json FROM actions a LEFT JOIN claims c ON c.id=a.claim_id
+        WHERE a.validity='current' AND a.kind='task' AND a.removed=0""").fetchall()
+    fields = ["due", "alerts", "priority"]
+    matched = {field: 0 for field in fields}
+    paired = traceable = 0
+    spans = {}
+
+    def located(ref):
+        key = (ref.get("sourceID"), ref.get("transcriptVersionID"))
+        if key not in spans:
+            data = db.execute("""SELECT v.spans_json FROM transcripts t JOIN transcript_versions v
+                ON v.id=t.current_version_id WHERE t.source_id=? AND t.current_version_id=?""", key).fetchone()
+            spans[key] = {item["id"] for item in json.loads(data[0])} if data else set()
+        return ref.get("spanID") in spans[key]
+
+    for row in tasks:
+        refs = json.loads(row["refs_json"] or "[]")
+        traceable += bool(refs) and all(located(ref) for ref in refs)
+        receipt = json.loads(row["intent_json"] or "{}").get("reminderFields") or {}
+        desired, observed = receipt.get("desired"), receipt.get("observed")
+        if isinstance(desired, dict) and isinstance(observed, dict):
+            paired += 1
+            for key in fields:
+                matched[key] += key in desired and desired[key] == observed.get(key)
     return {
+        "所有证据可定位到当前原文段的任务": f"{traceable}/{len(tasks)}",
+        "本地提醒有期望和回读快照的任务": f"{paired}/{len(tasks)}",
+        "配对快照中相同字段数（含默认值，不判正确性）": matched if paired else "未知",
         "库版本": one("PRAGMA user_version"),
         "在库录音": one("SELECT count(*) FROM sources WHERE kind='audio' AND state='saved'"),
         "音频转写任务状态": dict(db.execute("""

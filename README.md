@@ -261,3 +261,7 @@ Apple 提醒事项只显示核心待办，不自动添加备注链接；原话�
 在空目录运行仓库的 `scripts/finance/shortcuts.py`（Python 3，Mac），打开两个个人签名文件添加到快捷指令资料库。iPhone、Mac 需使用同一 iCloud，开启快捷指令和 iCloud 云盘同步。运行「VoiceOS 记一笔」听写一笔消费，或从一张图片的分享菜单选择「VoiceOS 截图记账」。首次使用按系统提示授权。快捷指令结束仅代表提交，入账以 Mac 总览为准。
 
 日常版启动后约每 12 秒查看 iCloud 云盘「快捷指令」根目录。仅处理 VoiceOS- 加九位数字的 txt 和 png，请勿在此放置同名无关文件。文字按文件修改时间入账，含糊的文字和主动分享的截图在总览核对，图片在 Mac 本地识别。已处理或跳过的原件移至同目录「VoiceOS 已处理」，仍保留在个人 iCloud。Mac 休眠、离线或 iCloud 同步延迟时不会即时更新。独立资料库不读取这个共享目录。
+
+## VoiceOS 评估 v1.0
+
+[评估规范与命令](docs/testing/VoiceOS-Evals-v1.md)定义测量口径、评分、证据与用户参与边界。仓库根目录运行 `python3 scripts/evals/run.py observe` 可只读汇总日常库。首次使用 `freeze` 固定本机样本，`audit` 检查存量，`run` 构建并在隔离库重放。默认不请求云端。个人资料、清单、评测报告和日志不进 Git。应用在各库内保留最多两份约 2 MiB 的本机阶段日志，记录运行时间、随机操作编号、构建号、阶段和状态。报告以本机 Markdown 与 JSON 保存，不自动上传。

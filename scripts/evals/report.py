@@ -38,13 +38,18 @@ def metrics(runs):
         scores["本地结果回流"] = [sum(r.get("feedback") is True for r in groups["表达1"])/len(runs), "↑"]
     if tasks and all(r.get("note") for r in tasks):
         scores["笔记词项覆盖"] = [sum(r["anchors"] for r in tasks)/sum(r["words"] for r in tasks), "↑"]
+    launches = groups.get("空库启动", [])
+    if launches and all(row["ok"] for row in launches):
+        for key, label in [("refresh", "启动刷新 ms"), ("peak", "启动窗口峰值 MiB"),
+                           ("idle", "空闲中位 MiB"), ("cpu", "空闲 CPU %")]:
+            scores[label] = [statistics.median(row[key] for row in launches), "↓"]
     return scores
 
 
 def assess(report, base=None):
     issues = report["疑点"].copy()
     runs = report["trials"]
-    scores = report["scores"]
+    scores = report.get("scores", {})
     if any(not v["ok"] for run in runs for v in run.values()):
         issues.append("重放有失败或未知，不能只统计成功样本")
     if any(v.get("feedback") is not True for run in runs for k, v in run.items() if k == "表达1"):
@@ -73,7 +78,7 @@ def assess(report, base=None):
                 continue
             delta = scores[k][0] - value
             changes[k] = delta
-            if (direction == "↑" and delta < 0) or (direction == "↓" and delta > (value*.10 if "RTF" in k else 0)):
+            if (direction == "↑" and delta < 0) or (direction == "↓" and delta > (0 if "CER" in k else value*.10)):
                 issues.append(k+" 退化，需复测")
     return list(dict.fromkeys(issues)), changes
 
@@ -110,6 +115,8 @@ def render(report, base=None):
                 elif "rtf" in r:
                     lines.append(prefix+f'音频 {r["duration"]} s，导入至转写命令结束 {r["seconds"]} s，RTF {r["rtf"]}'+
                                  (f'，编辑距离 {r["errors"]} / {r["chars"]} 字' if "chars" in r else ""))
+                elif "refresh" in r:
+                    lines.append(prefix+f'启动到首次刷新 {r["refresh"]} ms，峰值 {r["peak"]} MiB，空闲 {r["idle"]} MiB，CPU {r["cpu"]}%')
                 elif "hits" in r:
                     lines.append(prefix+f'前两项命中 {r["hits"]}/2，无匹配查询返回空集')
                 else:

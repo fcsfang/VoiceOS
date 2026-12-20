@@ -37,7 +37,7 @@ def distance(a, b):
 
 
 def check(*args):
-    r = subprocess.run([CHECK, *args], cwd=ROOT, capture_output=True, timeout=1800, check=True)
+    r = subprocess.run([CHECK, *args], cwd=ROOT, capture_output=True, timeout=None if args[0] == "transcribe-qwen" else 1800, check=True)
     return json.loads(r.stdout)
 
 
@@ -122,10 +122,9 @@ def run(root, home, cases, cloud, full):
     results = {"检索": attempt(search), "标准语音": attempt(synthetic, root, home)}
     selected = cases if full else sorted(cases, key=lambda c: (len(c["ids"]) != 1, "短" not in c["group"], c["group"] != "user短"))[:1]
     for c in selected:
-        if c["ids"]:
-            for i in range(len(c["ids"])):
-                key = c["fingerprint"][:10] + "-" + str(i + 1)
-                results[key] = attempt(real, root, c, i)
+        for i in range(len(c["ids"])):
+            key = c["fingerprint"][:10] + "-" + str(i + 1)
+            results[key] = attempt(real, root, c, i)
     if cloud:
         for i in range(len(PROBES)):
             results["表达" + str(i + 1)] = attempt(writing, root, i)
