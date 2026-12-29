@@ -64,7 +64,10 @@ extension VoiceOSStore {
             switch FinanceTransactionChannel(rawValue: row["channel"] ?? "") {
             case .wechat: channels[id] = "微信"
             case .alipay: channels[id] = "支付宝"
-            default: channels[id] = row["account"] ?? (row["channel"] == "manual" ? "手动记账" : "其他导入")
+            default:
+                let source = row["channel"] ?? ""
+                let known = ["交通银行", "招商银行", "美团月付", "京东白条", "抖音月付"]
+                channels[id] = row["account"] ?? (known.contains(source) ? source : (source == "manual" ? "手动记账" : "其他导入"))
             }
         }
         let pending = Set(try financeTransactionPairs(status: .suggested).flatMap { [$0.firstTransactionID, $0.secondTransactionID] })

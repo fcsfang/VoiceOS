@@ -15,7 +15,7 @@ extension EnvironmentValues {
 }
 
 enum FinanceTab: String, CaseIterable, Identifiable {
-    case overview = "总览", ledger = "收支", assets = "资产负债", planning = "现金流"
+    case overview = "总览", ledger = "流水"
     var id: String { rawValue }
 }
 

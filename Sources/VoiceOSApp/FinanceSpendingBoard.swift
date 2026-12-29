@@ -24,45 +24,94 @@ struct FinanceSpendingBoard: View {
         return names.filter { seen.insert($0).inserted }
     }
 
+    private enum Period: String, CaseIterable {
+        case week = "近7天", thirty = "近30天", current = "本月", previous = "上月", custom = "自定义"
+    }
+    @State private var period = Period.week
+    @State private var start = Calendar.current.date(byAdding: .day, value: -6, to: Date()) ?? Date()
+    @State private var end = Date()
+    @State private var prior: [FinanceSpendingEntry] = []
+    @State private var day: String?
+
+    private var dates: [String] {
+        let calendar = Calendar(identifier: .gregorian)
+        let today = TimestampFormatting.dayDate(data.today) ?? Date()
+        let first = calendar.dateInterval(of: .month, for: today)?.start ?? today
+        func shift(_ date: Date, _ n: Int) -> Date {
+            calendar.date(byAdding: .day, value: n, to: date) ?? date
+        }
+        let bounds: (Date, Date)
+        switch period {
+        case .week: bounds = (shift(today, -6), today)
+        case .thirty: bounds = (shift(today, -29), today)
+        case .current: bounds = (first, today)
+        case .previous: bounds = (calendar.date(byAdding: .month, value: -1, to: first) ?? first, shift(first, -1))
+        case .custom: bounds = (start, end)
+        }
+        let from = calendar.startOfDay(for: bounds.0)
+        let count = calendar.dateComponents([.day], from: from, to: calendar.startOfDay(for: bounds.1)).day ?? 0
+        return (0...max(0,count)).map { TimestampFormatting.dayString(shift(from, $0)) }
+    }
+
     var body: some View {
+        let days = dates
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Button { shift(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("上一个月")
-                Text(month).figure(18)
-                Button { shift(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("下一个月")
-                let current = TimestampFormatting.monthString(Date())
-                if month != current { Button("本月") { month = current } }
-                Spacer()
-                Text("人民币").font(.callout).foregroundStyle(.secondary)
+            Picker("统计区间", selection: $period) {
+                ForEach(Period.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden()
+            if period == .custom {
+                HStack {
+                    DatePicker("从", selection: $start, in: ...end, displayedComponents: .date)
+                    DatePicker("至", selection: $end, in: start...Date(), displayedComponents: .date)
+                }.fixedSize()
             }
             if failed {
                 Text("账本读取失败，请在管理中刷新")
             } else if let entries {
                 let checked = entries.filter { !$0.pending }
-                let pending = entries.count - checked.count
                 let filtered = checked.filter { channel == nil || $0.channel == channel }
-                totals(filtered, pending: pending)
-                if checked.isEmpty { history }
-                ChannelTable(names: channels, reports: data.statements.filter { $0.month == month }, hidden: hidden)
-                if !checked.isEmpty {
-                    detail(checked, filtered: filtered)
-                    history
+                totals(filtered, pending: entries.count - checked.count)
+                if !hidden && !filtered.isEmpty {
+                    SpendingTrend(days: days, entries: filtered, prior: prior.filter { channel == nil || $0.channel == channel }, day: $day)
                 }
+                if !checked.isEmpty { detail(checked, filtered: filtered) }
+                DisclosureGroup("渠道月报 · 未去重，单独按月查看") {
+                    HStack {
+                        Button { shift(-1) } label: { Image(systemName: "chevron.left") }
+                        Text(month)
+                        Button { shift(1) } label: { Image(systemName: "chevron.right") }
+                    }
+                    ChannelTable(names: channels, reports: data.statements.filter { $0.month == month }, hidden: hidden)
+                    history
+                }.padding(10)
             } else { ProgressView() }
         }
-        .task(id: month + refresh.uuidString) {
+        .task(id: days[0] + (days.last ?? "") + refresh.uuidString) {
             entries = nil
             failed = false
             category = nil
             channel = nil
+            day = nil
+            guard let store, let first = TimestampFormatting.dayDate(days[0]),
+                  let before = Calendar.current.date(byAdding: .day, value: -days.count, to: first),
+                  let last = days.last else { failed = true; return }
+            let lower = TimestampFormatting.dayString(before)
+            var cursor = Calendar(identifier: .gregorian).dateInterval(of: .month, for: before)?.start ?? before
+            var result: [FinanceSpendingEntry] = []
             do {
-                let result = try await store?.financeSpendingEntries(month: month)
-                guard !Task.isCancelled else { return }
-                entries = result
-                failed = result == nil
+                while TimestampFormatting.dayString(cursor) <= last {
+                    try Task.checkCancellation()
+                    result += try await store.financeSpendingEntries(month: TimestampFormatting.monthString(cursor))
+                    guard let next = Calendar(identifier: .gregorian).date(byAdding: .month, value: 1, to: cursor) else { break }
+                    cursor = next
+                }
+                try Task.checkCancellation()
+                prior = result.filter { !$0.pending && $0.transaction.day >= lower && $0.transaction.day < days[0] }
+                entries = result.filter { $0.transaction.day >= days[0] && $0.transaction.day <= last }
             } catch { if !Task.isCancelled { failed = true } }
         }
-        .onChange(of: hidden) { _, _ in category = nil; channel = nil }
+        .onChange(of: hidden) { _, _ in category = nil; channel = nil; day = nil }
+        .onChange(of: channel) { _, _ in day = nil }
     }
 
     @ViewBuilder private var history: some View {
@@ -80,12 +129,16 @@ struct FinanceSpendingBoard: View {
 
     private func totals(_ entries: [FinanceSpendingEntry], pending: Int) -> some View {
         let rows = entries.map(\.transaction)
+        let coverage = Set(rows.map(\.day)).count
         let income = rows.filter { $0.kind == .income }.reduce(Int64(0)) { $0 + $1.amountCents }
         let expense = rows.filter { $0.kind == .expense || $0.kind == .refund }.reduce(Int64(0)) { $0 + $1.amountCents }
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("已核对收支", systemImage: "checkmark.seal").font(.headline).foregroundStyle(BoardInk.jade)
+                Label(dates[0] + " — " + (dates.last ?? "") + " · 已记录", systemImage: "checkmark.seal").font(.headline).foregroundStyle(BoardInk.jade)
                 Spacer()
+                if !hidden && coverage < dates.count {
+                    Text("仅有 \(coverage) 天记录").font(.caption).foregroundStyle(BoardInk.clay)
+                }
                 if pending > 0 {
                     Button("\(pending) 笔待核对，暂未计入", action: review).buttonStyle(.link)
                 }
@@ -93,13 +146,18 @@ struct FinanceSpendingBoard: View {
             }
             if rows.contains(where: { $0.kind != .transfer }) {
                 HStack {
-                    metric("结余", income + expense, .primary)
+                    metric("净消费", -expense, .primary)
+                    if coverage == dates.count {
+                        metric("日均消费", Int64((-Double(expense) / Double(dates.count)).rounded()), BoardInk.blue)
+                    } else {
+                        metric("结余 · 已记录", income + expense, BoardInk.blue)
+                    }
                     metric("收入", income, BoardInk.jade)
-                    metric("净支出 · 已扣退款", -expense, BoardInk.clay)
+                    Text(hidden ? "—" : "\(rows.filter { $0.kind == .expense }.count) 笔消费").figure(16)
                 }
-                Text("仅汇总已入账且无待核对配对的流水，转账不计收支。").font(.caption).foregroundStyle(.secondary)
+                Text("净消费已扣退款，转账和还款不计入。仅统计已核对记录，未导入日期可能缺失。").font(.caption).foregroundStyle(.secondary)
             } else {
-                Text(rows.isEmpty ? "本月逐笔账单待补，暂不能计算实际收支。" : "目前只有转账，未计入实际收支。")
+                Text(rows.isEmpty ? "区间内逐笔账单待补，暂不能计算实际收支。" : "目前只有转账，未计入实际收支。")
                     .foregroundStyle(.secondary)
             }
         }.boardCard()
@@ -111,7 +169,7 @@ struct FinanceSpendingBoard: View {
         let spending = rows.filter { $0.kind == .expense || $0.kind == .refund }
         if !hidden {
             HStack {
-                Text("逐笔明细").font(.headline)
+                Text("消费构成").font(.headline)
                 Spacer()
                 Picker("来源", selection: $channel) {
                     Text("全部来源").tag(String?.none)
@@ -123,10 +181,10 @@ struct FinanceSpendingBoard: View {
         }
         if !spending.isEmpty && !hidden {
             let amounts = Dictionary(grouping: spending, by: \.category).mapValues { $0.reduce(Int64(0)) { $0 + $1.amountCents } }
-            let maximum = amounts.values.map { abs(Double($0)) }.max() ?? 0
+            let maximum = amounts.values.reduce(0.0) { $0 + max(0, -Double($1)) }
             VStack(spacing: 16) {
                 HStack {
-                    Text("支出分类").font(.headline)
+                    Text("分类占比 · 按正净支出").font(.headline)
                     Spacer()
                     Button("全部明细") { category = nil }.buttonStyle(.link).disabled(category == nil)
                 }
@@ -135,7 +193,8 @@ struct FinanceSpendingBoard: View {
                     Button { category = category == key ? nil : key } label: {
                         HStack(spacing: 14) {
                             Text(key).frame(width: 100, alignment: .leading).lineLimit(1)
-                            BoardBar(ratio: abs(Double(value)) / max(1, maximum), tint: value > 0 ? BoardInk.jade : BoardInk.clay)
+                            Text(value < 0 ? String(format: "%.1f%%", -Double(value) * 100 / max(1, maximum)) : "净退").font(.caption).frame(width: 52)
+                            BoardBar(ratio: max(0, -Double(value)) / max(1, maximum), tint: value > 0 ? BoardInk.jade : BoardInk.clay)
                             Text(FinanceMoney.signedCurrencyText(cents: value, hidden: hidden)).figure()
                                 .frame(width: 120, alignment: .trailing)
                         }.opacity(category == nil || category == key ? 1 : 0.5).contentShape(Rectangle())
@@ -143,30 +202,41 @@ struct FinanceSpendingBoard: View {
                 }
             }.boardCard()
         }
-        let visible = category.map { selected in spending.filter { $0.category == selected } } ?? rows
-        if !visible.isEmpty {
-            LazyVStack(alignment: .leading, spacing: 14) {
+        let visible = rows.filter { row in
+            (day == nil || day == row.day) && (category == nil || (row.category == category && (row.kind == .expense || row.kind == .refund)))
+        }
+        let sections = Dictionary(grouping: visible, by: \.day)
+        LazyVStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(category ?? "全部流水").font(.headline)
+                if let day { Button(boardDate(day) + " ×") { self.day = nil } }
+                Spacer()
+                Text("\(visible.count) 笔").foregroundStyle(.secondary)
+            }
+            ForEach(sections.keys.sorted(by: >), id: \.self) { date in
+                let items = sections[date] ?? []
+                let net = items.filter { $0.kind == .expense || $0.kind == .refund }.reduce(Int64(0)) { $0 - $1.amountCents }
                 HStack {
-                    Text(hidden ? "流水" : category ?? "全部流水").font(.headline)
+                    Text(date)
                     Spacer()
-                    Text("\(visible.count) 笔  ·  转账不计收支").foregroundStyle(.secondary)
-                }
+                    Text("净支出 " + FinanceMoney.currencyText(cents: net, currency: "CNY", hidden: hidden))
+                }.font(.callout.weight(.medium)).foregroundStyle(.secondary).padding(.top, 8)
                 Divider()
-                ForEach(visible.reversed(), id: \.transactionID) { row in
+                ForEach(items.reversed(), id: \.transactionID) { row in
                     HStack {
-                        Text(boardDate(row.day)).foregroundStyle(.secondary).frame(width: 68, alignment: .leading)
-                        if !hidden { Text(row.detail ?? row.category).lineLimit(1) }
-                        Spacer()
-                        if !hidden, let source = sources[row.transactionID] {
-                            Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if !hidden {
+                            Text(row.detail ?? row.category).lineLimit(1).help(row.detail ?? row.category)
+                            Spacer()
+                            Text(row.category + " · " + (sources[row.transactionID] ?? "")).font(.caption).foregroundStyle(.secondary)
                         }
-                        if row.kind == .transfer { Text("转账") }
+                        if row.kind == .transfer { Text("不计收支") }
                         if row.kind == .refund { Text("退款") }
                         Text(FinanceMoney.signedCurrencyText(cents: row.amountCents, hidden: hidden)).figure()
+                            .foregroundStyle(!hidden && row.amountCents > 0 ? BoardInk.jade : Color.primary)
                     }
                 }
-            }.boardCard().onChange(of: hidden) { _, _ in category = nil }
-        }
+            }
+        }.boardCard()
     }
 
     private func metric(_ name: String, _ cents: Int64, _ tint: Color) -> some View {

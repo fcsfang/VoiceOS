@@ -53,8 +53,6 @@ struct FinanceHomeView: View {
                 switch tab {
                 case .overview: overview(data)
                 case .ledger: FinanceSpendingBoard(store: model.store, month: $month, refresh: refreshToken, data: data) { manage(.ledger) }
-                case .assets: FinanceHoldingsBoard(data: data, compact: compact) { manage(.assets) }
-                case .planning: FinanceScheduleBoard(data: data) { manage(.assets) }
                 }
             } else { ProgressView().frame(maxWidth: .infinity, minHeight: 200) }
         }.task(id: refreshToken) { await load() }
@@ -73,13 +71,14 @@ struct FinanceHomeView: View {
     }
 
     private func overview(_ data: FinanceDashboardData) -> some View {
-        FinanceOverview(data: data, compact: compact, tab: $tab, month: $month) { id in
+        FinanceOverview(manage: { manage(.assets) }, data: data, compact: compact, tab: $tab, month: $month) { id in
             Task { await model.undoExpense(id) }
         }
     }
 }
 
 struct FinanceOverview: View {
+    let manage: () -> Void
     let data: FinanceDashboardData
     let compact: Bool
     @Binding var tab: FinanceTab
@@ -89,17 +88,9 @@ struct FinanceOverview: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Button { tab = .assets } label: {
-                WealthBanner(data: data, currency: data.primary, linked: true)
-            }.buttonStyle(.plain)
-            let layout = compact ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-            layout {
-                ForecastPreview(data: data) { tab = .planning }
-                RepaymentPreview(data: data) { tab = .planning }
-                    .frame(maxWidth: compact ? .infinity : 376)
-            }
+            FinanceHoldingsBoard(data: data, compact: compact, manage: manage)
             VStack(alignment: .leading, spacing: 14) {
-                BoardHeading(title: data.recent.isEmpty ? "收支记录" : "最近流水", link: "查看收支") {
+                BoardHeading(title: data.recent.isEmpty ? "收支记录" : "最近流水", link: "查看流水") {
                     month = TimestampFormatting.monthString(Date())
                     tab = .ledger
                 }
@@ -146,7 +137,6 @@ struct BoardHeading: View {
 struct WealthBanner: View {
     let data: FinanceDashboardData
     let currency: String
-    var linked = false
     @Environment(\.financeAmountsHidden) private var hidden
 
     var body: some View {
@@ -162,17 +152,16 @@ struct WealthBanner: View {
                 Text(currency).font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 3)
                     .background(.white.opacity(0.13), in: Capsule())
                 Spacer()
-                if linked && data.groups.count > 1 { Text("另有其他币种").font(.callout) }
-                if linked { Image(systemName: "arrow.up.right").vosFont(13, weight: .medium) }
             }
             Text(complete ? FinanceMoney.currencyText(cents: group?.netWorthCents ?? 0, currency: currency, hidden: hidden) : "待核对")
                 .figure(hidden || !complete ? 30 : 44).frame(height: 56)
             Text(status(rows)).vosFont(WorkspaceText.caption).foregroundStyle(.white.opacity(0.77))
             Rectangle().fill(.white.opacity(0.18)).frame(height: 1).padding(.vertical, 15)
             HStack(spacing: 12) {
+                metric("总资产", cash + rest, BoardInk.mint)
                 metric("现金", cash, BoardInk.mint)
                 metric(rest.contains { $0.account.kind == .otherAsset } ? "投资及其他" : "投资", rest, Color(red: 0.62, green: 0.8, blue: 1))
-                metric("待还总额", debt, Color(red: 1, green: 0.75, blue: 0.5))
+                metric("总负债", debt, Color(red: 1, green: 0.75, blue: 0.5))
             }
         }
         .foregroundStyle(.white).padding(.horizontal, WorkspaceMetrics.contentPadding).padding(.vertical, WorkspaceMetrics.cardPadding)
@@ -185,7 +174,8 @@ struct WealthBanner: View {
         guard let oldest = dates.min() else { return "还没有核对记录" }
         let prefix = dates.count < rows.count ? "\(rows.count - dates.count) 个账户待核对" :
             (rows.contains(where: \.derived) ? "含流水推算" : "\(rows.count) 个账户")
-        return prefix + (oldest == dates.max() ? "  ·  核对日期  " : "  ·  最早核对  ") + oldest
+        let latest = dates.max() ?? oldest
+        return prefix + "  ·  最近记录 " + latest + (oldest == latest ? "" : "  ·  最早 " + oldest)
     }
 
     private func metric(_ label: String, _ rows: [FinanceDashboardData.Holding], _ tint: Color) -> some View {
