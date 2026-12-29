@@ -1,5 +1,5 @@
 ---
-status: in_review
+status: done
 started: 2026-12-13
 updated: 2026-12-13
 branch: codex/finance-dashboard-20261213
@@ -12,6 +12,6 @@ owner: Codex
 ## 决策
 复用现有存储与财务口径，保留隐私模式、随手记及纠错。无历史时不虚构变化。
 ## 当前状态
-基于 3fea3df9，已完成原生界面和隔离验证。无关快捷指令生成器 PR #307 不在范围内。
+PR #308 已合入 b0e7aff3，签名日常版已安装并重启。无关快捷指令生成器 PR #307 不在范围内。
 ## 下一步
-审阅 [PR #308](https://github.com/fcsfang/VoiceOS/pull/308)，待授权合并。
+本次发布完成。
