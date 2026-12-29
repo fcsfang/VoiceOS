@@ -5,6 +5,7 @@ struct FinanceHoldingsBoard: View {
     typealias Holding = FinanceDashboardData.Holding
     let data: FinanceDashboardData
     let compact: Bool
+    @State private var schedule = false
     let manage: () -> Void
     @Environment(\.financeAmountsHidden) private var hidden
     @State private var showZeros = false
@@ -17,17 +18,40 @@ struct FinanceHoldingsBoard: View {
             let rows = data.holdings.filter { $0.account.currency == group.currency }
             WealthBanner(data: data, currency: group.currency)
             let trend = data.history(currency: group.currency)
-            if !hidden, trend.count > 1, let last = trend.last, let first = trend.first {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("净资产变化").font(.headline)
-                        Spacer()
-                        Text(FinanceMoney.signedCurrencyText(cents: last.cents - first.cents, currency: group.currency, hidden: hidden)).figure()
-                    }
-                    BalanceCurve(points: trend, highlight: last.day, currency: group.currency, historical: true)
-                        .frame(height: 110)
-                    Text("按核对次序排列，各账户沿用当时最近一次核对值。").font(.caption).foregroundStyle(.secondary)
-                }.boardCard()
+            if group.currency == data.primary {
+                let panels = compact ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 14))
+                panels {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("净资产趋势").font(.headline)
+                        if !hidden, trend.count > 1, let last = trend.last {
+                            BalanceCurve(points: trend, highlight: last.day, currency: group.currency, historical: true)
+                                .frame(height: 110)
+                            HStack {
+                                ForEach([7, 30], id: \.self) { days in
+                                    let date = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
+                                    let cutoff = TimestampFormatting.dayString(date)
+                                    let base = trend.last { $0.day <= cutoff }
+                                    VStack(alignment: .leading) {
+                                        Text(days == 7 ? "近 7 天变化" : "近 30 天变化").font(.caption)
+                                        if let base, base.day < last.day {
+                                            Text(FinanceMoney.signedCurrencyText(cents: last.cents - base.cents, currency: group.currency, hidden: hidden)).figure()
+                                            Text("对比 " + base.day).font(.caption)
+                                        } else { Text("记录不足").font(.caption) }
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }.foregroundStyle(.secondary)
+                        } else {
+                            Text(hidden ? "金额已隐藏" : "再核对一次全部账户后显示趋势").foregroundStyle(.secondary)
+                        }
+                    }.frame(height: 224, alignment: .topLeading).boardCard()
+                    RepaymentPreview(data: data) { schedule.toggle() }
+                }
+            }
+            if group.currency == data.primary {
+                DisclosureGroup("现金流与发薪前预测", isExpanded: $schedule) {
+                    if data.payday != nil { ForecastPreview(data: data, open: manage) }
+                    FinanceScheduleBoard(data: data, manage: manage)
+                }.padding(.horizontal, 6)
             }
             let assets = rows.filter { $0.account.kind != .liability }
             let debts = rows.filter { $0.account.kind == .liability }

@@ -8,7 +8,7 @@ struct ForecastPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            BoardHeading(title: "发薪前预计最低余额", action: open)
+            BoardHeading(title: "发薪前预计最低余额", link: "管理账户", action: open)
             if let low = data.payday {
                 Text(FinanceMoney.currencyText(cents: low.balance, currency: "CNY", hidden: hidden))
                     .figure(28).foregroundStyle(low.balance < 0 && !hidden ? BoardInk.clay : .primary)
